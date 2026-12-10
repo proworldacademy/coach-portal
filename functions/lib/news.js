@@ -37,14 +37,14 @@ async function forFamily(db, groups, today, players) {
 }
 /* A parent puts a player on the list for the next day of an event, or takes them off. */
 async function signup(db, who, body, players) {
-  const today = CAL.todayET(); const id = S.clean(body.id, 60); const snap = id ? await db.doc('familyNews/' + id).get() : null; if (!snap || !snap.exists) throw S.err(404, 'event', 'That event is gone.');
+  const today = CAL.todayET(CLOCK()); const id = S.clean(body.id, 60); const snap = id ? await db.doc('familyNews/' + id).get() : null; if (!snap || !snap.exists) throw S.err(404, 'event', 'That event is gone.');
   const x = shape(id, snap.data() || {}); const date = nextOf(x, today); if (!x.signup || !date) throw S.err(409, 'closed', 'Sign-up is closed for this one.');
   const p = (players || []).find((q) => q.id === S.clean(body.player, 80)); if (!p) throw S.err(404, 'player', 'Which player?');
   const ref = db.doc('eventSignups/' + sid(id, date, p.id));
   if (body.on === false) await ref.delete(); else await ref.set({ news: id, date, player: p.id, playerName: p.name || '', email: String(who.email).toLowerCase(), at: CLOCK() });
   return { ok: true, date, on: body.on !== false, title: x.title };
 }
-async function list(db) { const today = CAL.todayET(); const rows = (await all(db)).map((x) => Object.assign(x, { next: nextOf(x, today), repeatLabel: REPEAT_WORD[x.repeat] || '' })).sort(order);
+async function list(db) { const today = CAL.todayET(CLOCK()); const rows = (await all(db)).map((x) => Object.assign(x, { next: nextOf(x, today), repeatLabel: REPEAT_WORD[x.repeat] || '' })).sort(order);
   for (const x of rows) if (x.signup && x.next) x.going = (await signups(db, x.id, x.next)).map((g) => g.playerName || g.player).sort();
   return { today, coming: rows.filter((x) => live(x, today)), past: rows.filter((x) => !live(x, today)).slice(-20).reverse(), kinds: KINDS, groups: GROUPS }; }
 /* The evening before an event with a list: who is signed up, once per day of the event. The notices clock sends it. */
