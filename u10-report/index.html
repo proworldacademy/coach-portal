@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>U10 Player Report</title>
+<!-- PROWORLD — U10 Individual Player Development Report (Dec 10, 2026)
+     A standalone page for the coaches: no sign-in, nothing saved on the server, not part of the Coach Portal.
+     The coach picks Red, Orange or Green, fills the report on the phone, and gets a branded PDF to send to Kam.
+     Content is Kam's "Player Evaluation" Google Doc, word for word. Open straight at a level with ?level=red|orange|green. -->
+<link rel="stylesheet" href="/shared/brand.css">
+<style>
+  :root{
+    --navy:#0E2154; --text:#1A2C60; --mid:#55628A; --line:#E3E7F0; --soft:#F5F7FB; --bg:#FAFAF8;
+    --grad:linear-gradient(120deg,#EE852A 0%,#F387C5 100%);
+    --red:#E04040; --orange:#F08A2C; --green:#3FA84F; --lv:var(--red);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--text);font-family:"Aeonik Pro","Aeonik",system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
+  .disp{font-family:"Review Condensed",Impact,sans-serif;font-style:italic;font-weight:900;text-transform:uppercase;letter-spacing:.01em}
+  header{background:var(--grad);padding:20px 16px 18px;color:var(--navy)}
+  header img{height:20px;display:block}
+  header h1{font-size:34px;line-height:.95;margin-top:12px}
+  header p{font-size:13px;margin-top:6px;opacity:.85}
+  .tabs{display:flex;gap:8px;padding:14px 16px 0;position:sticky;top:0;background:var(--bg);z-index:5;padding-bottom:10px;border-bottom:1px solid var(--line)}
+  .tab{flex:1;border:2px solid var(--line);background:#fff;border-radius:12px;padding:10px 4px;font-weight:700;font-size:14px;color:var(--navy);display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+  .tab i{width:12px;height:12px;border-radius:50%;display:inline-block}
+  .tab.on{color:#fff;border-color:transparent}
+  main{max-width:640px;margin:0 auto;padding:14px 16px 120px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+  .card h2{font-size:20px;color:var(--navy);margin-bottom:4px}
+  .card h2 b{color:var(--lv)}
+  .hint{font-size:12.5px;color:var(--mid);line-height:1.45;margin-bottom:10px}
+  label.f{display:block;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--mid);margin:10px 0 5px}
+  input[type=text],input[type=date],input[type=number],textarea{width:100%;font:inherit;font-size:16px;color:var(--navy);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;background:#fff}
+  textarea{min-height:110px;resize:vertical;line-height:1.45}
+  input:focus,textarea:focus{outline:none;border-color:var(--lv)}
+  .row2{display:flex;gap:10px}.row2>div{flex:1}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:9px 14px;font-size:14px;font-weight:700;color:var(--navy);cursor:pointer}
+  .chip.on{background:var(--lv);border-color:var(--lv);color:#fff}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--mid);margin-bottom:8px}
+  .legend b{color:var(--navy)}
+  .grp{font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--lv);margin:14px 0 6px}
+  .skill{padding:10px 0;border-top:1px solid var(--line)}
+  .skill .n{font-size:14.5px;color:var(--navy);margin-bottom:7px;line-height:1.3}
+  .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .seg button{border:1.5px solid var(--line);background:#fff;border-radius:9px;padding:9px 0;font:inherit;font-size:13px;font-weight:700;color:var(--navy);cursor:pointer}
+  .seg button.on{background:var(--lv);border-color:var(--lv);color:#fff}
+  .skill.miss .n{color:#C2185B}
+  .opt{display:flex;gap:10px;align-items:flex-start;border:1.5px solid var(--line);border-radius:11px;padding:11px 12px;margin-top:8px;cursor:pointer;background:#fff}
+  .opt .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--line);flex:none;margin-top:1px}
+  .opt.on{border-color:var(--lv)}.opt.on .dot{border:6px solid var(--lv)}
+  .opt b{display:block;font-size:14.5px;color:var(--navy)}
+  .opt span{font-size:12.5px;color:var(--mid)}
+  .goal{display:flex;gap:8px;align-items:center;margin-top:8px}
+  .goal b{font-family:"Review Condensed",Impact,sans-serif;font-style:italic;font-size:20px;color:var(--lv);width:18px}
+  .bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:10px;z-index:9}
+  .bar button{flex:1;border:0;border-radius:12px;padding:15px;font:inherit;font-weight:700;font-size:15px;cursor:pointer}
+  .go{background:var(--navy);color:#fff}
+  .clear{flex:0 0 auto!important;background:var(--soft);color:var(--navy);padding:15px 18px!important}
+  .msg{font-size:13px;color:#C2185B;margin-top:8px;display:none}
+  .saved{font-size:12px;color:var(--mid);text-align:center;margin-top:-4px}
+  .howto{font-size:13px;color:var(--mid);line-height:1.5}
+  .howto b{color:var(--navy)}
+
+  /* ---------- the parent-facing report (rendered off-screen, turned into the PDF) ---------- */
+  #sheet{position:fixed;left:-10000px;top:0;width:816px;height:1056px;background:#fff;color:var(--text);overflow:hidden}
+  #sheet .hd{background:var(--grad);padding:26px 40px 20px;color:var(--navy);position:relative}
+  #sheet .hd img{height:20px}
+  #sheet .hd .k{position:absolute;right:40px;top:30px;font-size:9.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+  #sheet .hd h1{font-size:34px;line-height:1;margin-top:12px}
+  #sheet .hd .lvl{display:inline-block;margin-top:9px;background:var(--lv);color:#fff;font-weight:700;font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:5px 12px;border-radius:999px}
+  #sheet .meta{display:flex;gap:10px;padding:14px 40px 0}
+  #sheet .meta div{flex:1;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:7px 11px}
+  #sheet .meta small{display:block;font-size:8.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mid)}
+  #sheet .meta b{font-size:13px;color:var(--navy)}
+  #sheet .bd{padding:10px 40px 0}
+  #sheet h3{font-size:15px;color:var(--navy);margin:12px 0 5px}
+  #sheet h3 span{color:var(--lv)}
+  #sheet .sub{font-size:9.5px;color:var(--mid);margin-bottom:5px}
+  #sheet table{width:100%;border-collapse:collapse;font-size:10.5px}
+  #sheet th{font-size:9px;font-weight:700;letter-spacing:.08em;color:var(--mid);text-align:center;padding:3px 0;width:72px}
+  #sheet th:first-child{text-align:left;width:auto}
+  #sheet td{padding:4px 0;border-top:1px solid var(--line);text-align:center;color:var(--navy)}
+  #sheet td:first-child{text-align:left}
+  #sheet tr.g td{font-size:9px;font-weight:700;letter-spacing:.12em;color:var(--lv);border-top:0;padding-top:7px}
+  #sheet .pip{display:inline-block;width:11px;height:11px;border-radius:50%;border:1.5px solid #CFD5E3}
+  #sheet .pip.on{background:var(--lv);border-color:var(--lv)}
+  #sheet .rally{margin-top:8px;font-size:11px;color:var(--navy)}
+  #sheet .rally b{font-size:15px;color:var(--lv)}
+  #sheet .box{border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:11px;line-height:1.5;color:var(--text);white-space:pre-wrap;min-height:50px}
+  #sheet ol{list-style:none}
+  #sheet ol li{display:flex;gap:8px;font-size:11px;line-height:1.45;padding:4px 0;border-top:1px solid var(--line);color:var(--text)}
+  #sheet ol li:first-child{border-top:0}
+  #sheet ol li b{font-family:"Review Condensed",Impact,sans-serif;font-style:italic;color:var(--lv);font-size:14px;width:14px}
+  #sheet .prog{display:flex;gap:12px;align-items:stretch}
+  #sheet .prog .st{flex:1.4;border:1.5px solid var(--lv);border-radius:8px;padding:8px 12px}
+  #sheet .prog .nx{flex:1;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+  #sheet .prog small{display:block;font-size:8.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mid)}
+  #sheet .prog b{display:block;font-size:13px;color:var(--navy);margin-top:2px}
+  #sheet .prog span{font-size:10px;color:var(--mid)}
+  #sheet .ft{position:absolute;left:0;right:0;bottom:0}
+  #sheet .ft .ph{padding:0 40px 10px;font-size:9.5px;font-style:italic;color:var(--mid);line-height:1.45}
+  #sheet .ft .band{background:var(--grad);padding:11px 40px;display:flex;align-items:center;color:var(--navy)}
+  #sheet .ft .band .t{font-size:13px}
+  #sheet .ft .band .c{margin-left:auto;text-align:right;font-size:8.5px;line-height:1.5}
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.png" alt="PROWORLD">
+  <h1 class="disp">U10 Player<br>Development Report</h1>
+  <p>For coaches · fill in on your phone, then send the PDF to Kam</p>
+</header>
+<div class="tabs" id="tabs"></div>
+<main id="form"></main>
+<div class="bar"><button class="clear" id="clearBtn" type="button">Clear</button><button class="go" id="goBtn" type="button">Create the report PDF</button></div>
+<div id="sheet"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  // ── Kam's three reports, word for word ──
+  const PERSONAL = ["Energy, effort and focus", "Respect and cooperation", "Confidence and independence"];
+  const LEVELS = {
+    red: {
+      name: "Red Ball", color: "#E04040", stage: "Acquire & Stabilize Fundamentals",
+      current: ["Red L1", "Red L2"], next: ["Red L2", "Orange L1.5"],
+      tennis: ["Forehand and backhand fundamentals", "Ball tracking, timing and contact", "Ball control and rallying", "Self-feeding and serving", "Movement and recovery"],
+      athletic: ["Coordination and balance", "Agility and movement skills"],
+      status: ["Continuing to develop foundational skills.", "Working toward greater consistency and independence.", "Consistently demonstrating the expected developmental outcomes."],
+      close: "Progression is based on developmental readiness, not age. Every child develops at their own pace, and our goal is to build confident, coordinated young athletes who enjoy the game."
+    },
+    orange: {
+      name: "Orange Ball", color: "#F08A2C", stage: "Fundamentals Through Competition",
+      current: ["Orange L1", "Orange L1.5", "Orange L2"], next: ["Orange L1.5", "Orange L2", "Green L1"],
+      tennis: ["Forehand and backhand fundamentals", "Timing, spacing and contact", "Rally consistency and ball control", "Serving and returning", "Court movement and positioning", "Net play", "Point play and decision-making"],
+      athletic: ["Coordination and balance", "Agility and movement skills"],
+      status: ["Continuing to develop the skills expected at the current stage.", "Working toward greater consistency, control and independence.", "Consistently demonstrating the expected developmental outcomes."],
+      close: "Progression is based on developmental readiness, not age. Every child develops at their own pace, and our goal is to build confident, independent players who enjoy learning and competing."
+    },
+    green: {
+      name: "Green Ball", color: "#3FA84F", stage: "Rally Development & Yellow Ball Readiness",
+      current: ["Green L1", "Green L2"], next: ["Green L2", "Yellow Ball"],
+      tennis: ["Stroke technique and consistency", "Rally consistency and quality", "Ball control and variation (direction, depth, height, spin and pace)", "Serving and returning", "Full-court movement and positioning", "Net play and transitions", "Tactical decisions and independent match play"],
+      athletic: ["Coordination and balance", "Speed, agility and movement skills"],
+      status: ["Continuing to develop the skills expected at the current stage.", "Working toward greater consistency, tactical understanding and independence.", "Consistently demonstrating the expected developmental outcomes."],
+      close: "Progression is based on developmental readiness, not age. Every child develops at their own pace, and our goal is to build confident, independent players who are equipped for long-term development and competition."
+    }
+  };
+  const SCALE = [["E", "Emerging"], ["D", "Developing"], ["S", "Established"], ["N/A", "Not Yet Introduced"]];
+  const STATUS = ["Continue at Current Level", "Approaching Next-Level Readiness", "Ready to Advance"];
+
+  const $ = (s, r) => (r || document).querySelector(s);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+  };
+  const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+
+  let level = (new URLSearchParams(location.search).get("level") || store.get("u10r.level") || "red").toLowerCase();
+  if (!LEVELS[level]) level = "red";
+  let st = blank();
+
+  function blank() { return { player: "", date: today(), coach: store.get("u10r.coach") || "", current: "", ratings: {}, rally: "", strengths: "", goals: ["", "", ""], next: "", status: "" }; }
+  function draftKey() { return "u10r.draft." + level; }
+  function load() { const d = store.get(draftKey()); st = d ? Object.assign(blank(), d) : blank(); if (!st.coach) st.coach = store.get("u10r.coach") || ""; }
+  function save() { store.set(draftKey(), st); if (st.coach) store.set("u10r.coach", st.coach); }
+  function skills(L) { return [["Tennis Development", L.tennis], ["Athletic Development", L.athletic], ["Personal Development", PERSONAL]]; }
+
+  function renderTabs() {
+    $("#tabs").innerHTML = Object.keys(LEVELS).map((k) => {
+      const L = LEVELS[k], on = k === level;
+      return `<button class="tab${on ? " on" : ""}" data-lv="${k}" style="${on ? "background:" + L.color : ""}"><i style="background:${on ? "#fff" : L.color}"></i>${L.name.split(" ")[0]}</button>`;
+    }).join("");
+    document.documentElement.style.setProperty("--lv", LEVELS[level].color);
+  }
+
+  function chips(name, list, val) {
+    return `<div class="chips">${list.map((v) => `<button type="button" class="chip${v === val ? " on" : ""}" data-pick="${name}" data-v="${esc(v)}">${esc(v)}</button>`).join("")}</div>`;
+  }
+
+  function render() {
+    const L = LEVELS[level];
+    renderTabs();
+    let i = 0;
+    const rows = skills(L).map(([g, list]) => `<div class="grp">${g}</div>` + list.map((s) => {
+      const id = "s" + (i++), v = st.ratings[s];
+      return `<div class="skill" data-skill="${esc(s)}"><div class="n">${esc(s)}</div><div class="seg">${SCALE.map(([c]) => `<button type="button" class="${v === c ? "on" : ""}" data-rate="${esc(s)}" data-v="${c}">${c}</button>`).join("")}</div></div>`;
+    }).join("")).join("");
+    $("#form").innerHTML = `
+      <div class="card">
+        <h2 class="disp"><b>${L.name}</b> · ${esc(L.stage)}</h2>
+        <label class="f">Player</label><input type="text" id="player" autocomplete="off" placeholder="First and last name" value="${esc(st.player)}">
+        <div class="row2"><div><label class="f">Date</label><input type="date" id="date" value="${esc(st.date)}"></div>
+        <div><label class="f">Coach</label><input type="text" id="coach" autocomplete="off" placeholder="Your name" value="${esc(st.coach)}"></div></div>
+        <label class="f">Current level</label>${chips("current", L.current, st.current)}
+      </div>
+      <div class="card">
+        <h2 class="disp">01 · Developmental Progress</h2>
+        <p class="hint">Players are evaluated relative to the developmental expectations of their current level.</p>
+        <div class="legend">${SCALE.map(([c, t]) => `<span><b>${c}</b> ${t}</span>`).join("")}</div>
+        ${rows}
+        <label class="f">Current cooperative rally length</label>
+        <input type="number" inputmode="numeric" min="0" id="rally" placeholder="Consecutive balls" value="${esc(st.rally)}">
+      </div>
+      <div class="card">
+        <h2 class="disp">02 · Player Strengths &amp; Progress</h2>
+        <textarea id="strengths" placeholder="What is going well, and how the player has progressed">${esc(st.strengths)}</textarea>
+      </div>
+      <div class="card">
+        <h2 class="disp">03 · Individual Development Goals</h2>
+        <p class="hint">Our three priorities for your child's continued development:</p>
+        ${[0, 1, 2].map((n) => `<div class="goal"><b>${n + 1}</b><input type="text" data-goal="${n}" value="${esc(st.goals[n])}"></div>`).join("")}
+      </div>
+      <div class="card">
+        <h2 class="disp">04 · Level Progression</h2>
+        <label class="f">Next level</label>${chips("next", L.next, st.next)}
+        ${STATUS.map((s, n) => `<div class="opt${st.status === s ? " on" : ""}" data-status="${esc(s)}"><div class="dot"></div><div><b>${s}</b><span>${esc(L.status[n])}</span></div></div>`).join("")}
+        <p class="msg" id="msg"></p>
+      </div>
+      <div class="card howto">
+        <b>How this works:</b> tap <b>Create the report PDF</b> and send it to Kam (on your phone it opens the share menu: Slack, WhatsApp or e-mail). Kam checks it and sends it to the family with their level guide. Nothing is stored online; your draft stays on this phone until you clear it.
+      </div>`;
+  }
+
+  // ── input ──
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-lv],[data-rate],[data-pick],[data-status]");
+    if (!t) return;
+    if (t.dataset.lv) { save(); level = t.dataset.lv; store.set("u10r.level", level); load(); render(); window.scrollTo(0, 0); return; }
+    if (t.dataset.rate) { st.ratings[t.dataset.rate] = t.dataset.v; t.parentNode.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === t)); t.closest(".skill").classList.remove("miss"); }
+    if (t.dataset.pick) { st[t.dataset.pick] = t.dataset.v; t.parentNode.querySelectorAll(".chip").forEach((b) => b.classList.toggle("on", b === t)); }
+    if (t.dataset.status) { st.status = t.dataset.status; document.querySelectorAll("[data-status]").forEach((b) => b.classList.toggle("on", b === t)); }
+    save();
+  });
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t.dataset.goal) st.goals[+t.dataset.goal] = t.value;
+    else if (["player", "date", "coach", "rally", "strengths"].includes(t.id)) st[t.id] = t.value;
+    else return;
+    save();
+  });
+  $("#clearBtn").addEventListener("click", () => {
+    if (!confirm("Clear this " + LEVELS[level].name + " report and start a new one?")) return;
+    store.del(draftKey()); load(); render(); window.scrollTo(0, 0);
+  });
+
+  // ── checks before the PDF ──
+  function missing() {
+    const L = LEVELS[level], out = [];
+    if (!st.player.trim()) out.push("the player's name");
+    if (!st.coach.trim()) out.push("your name");
+    if (!st.current) out.push("the current level");
+    let skipped = 0;
+    skills(L).forEach(([, list]) => list.forEach((s) => { if (!st.ratings[s]) { skipped++; const el = document.querySelector(`.skill[data-skill="${CSS.escape(s)}"]`); if (el) el.classList.add("miss"); } }));
+    if (skipped) out.push(skipped + " skill rating" + (skipped > 1 ? "s" : ""));
+    if (!st.status) out.push("the level progression");
+    return out;
+  }
+
+  // ── the parent-facing sheet ──
+  function niceDate(v) { if (!v) return ""; const d = new Date(v + "T12:00:00"); return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }); }
+  function buildSheet() {
+    const L = LEVELS[level];
+    const tbl = skills(L).map(([g, list]) => `<tr class="g"><td colspan="5">${g.toUpperCase()}</td></tr>` +
+      list.map((s) => `<tr><td>${esc(s)}</td>${SCALE.map(([c]) => `<td><span class="pip${st.ratings[s] === c ? " on" : ""}"></span></td>`).join("")}</tr>`).join("")).join("");
+    const goals = st.goals.map((g, n) => `<li><b>${n + 1}</b><span>${esc(g) || "&nbsp;"}</span></li>`).join("");
+    const si = STATUS.indexOf(st.status);
+    $("#sheet").style.setProperty("--lv", L.color);
+    $("#sheet").innerHTML = `
+      <div class="hd"><img src="logo.png" alt=""><div class="k">Individual Player Development Report</div>
+        <h1 class="disp">${L.name}<br>${esc(L.stage)}</h1><div class="lvl">Current level · ${esc(st.current)}</div></div>
+      <div class="meta"><div><small>Player</small><b>${esc(st.player)}</b></div><div><small>Date</small><b>${esc(niceDate(st.date))}</b></div><div><small>Coach</small><b>${esc(st.coach)}</b></div></div>
+      <div class="bd">
+        <h3 class="disp"><span>01</span> · Developmental Progress</h3>
+        <div class="sub">Players are evaluated relative to the developmental expectations of their current level.</div>
+        <table><tr><th>DEVELOPMENTAL AREA</th>${SCALE.map(([c, t]) => `<th>${c}<br><span style="font-weight:400;letter-spacing:0">${t}</span></th>`).join("")}</tr>${tbl}</table>
+        <div class="rally">Current cooperative rally length: <b>${esc(st.rally || "—")}</b> consecutive balls</div>
+        <h3 class="disp"><span>02</span> · Player Strengths &amp; Progress</h3>
+        <div class="box">${esc(st.strengths.trim()) || "&nbsp;"}</div>
+        <h3 class="disp"><span>03</span> · Individual Development Goals</h3>
+        <div class="sub">Our three priorities for your child's continued development:</div>
+        <ol>${goals}</ol>
+        <h3 class="disp"><span>04</span> · Level Progression</h3>
+        <div class="prog"><div class="st"><small>Where your child is</small><b>${esc(st.status)}</b><span>${si >= 0 ? esc(L.status[si]) : ""}</span></div>
+          <div class="nx"><small>Next level</small><b>${esc(st.next || "—")}</b></div></div>
+      </div>
+      <div class="ft"><div class="ph">${esc(L.close)}</div>
+        <div class="band"><div class="t disp">Individually built. Fully connected.</div><div class="c"><b>proworldacademy.com</b> · +1 (561) 403-0008<br>651 Egret Cir, Delray Beach, FL 33444</div></div></div>`;
+  }
+
+  function fileName() {
+    const n = st.player.trim().replace(/[^\w\s-]/g, "").replace(/\s+/g, "_") || "Player";
+    return `${n}_${LEVELS[level].name.replace(" ", "_")}_Report_${st.date || today()}.pdf`;
+  }
+
+  $("#goBtn").addEventListener("click", async () => {
+    const m = $("#msg"), miss = missing();
+    if (miss.length) { m.textContent = "Still missing: " + miss.join(", ") + "."; m.style.display = "block"; m.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    m.style.display = "none";
+    const btn = $("#goBtn"); btn.disabled = true; btn.textContent = "Making the PDF…";
+    try {
+      buildSheet();
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      await Promise.all([...document.querySelectorAll("#sheet img")].map((im) => im.complete ? 1 : new Promise((r) => { im.onload = im.onerror = r; })));
+      const canvas = await html2canvas($("#sheet"), { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false });
+      const pdf = new window.jspdf.jsPDF({ unit: "pt", format: "letter" });
+      pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 612, 792);
+      const blob = pdf.output("blob"), name = fileName();
+      const file = new File([blob], name, { type: "application/pdf" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: name, text: `${st.player} · ${LEVELS[level].name} report` }); }
+        catch (e) { if (e && e.name !== "AbortError") pdf.save(name); }
+      } else {
+        pdf.save(name);
+      }
+    } catch (e) {
+      alert("The PDF could not be made on this device. Please try again, or try from another browser.");
+    } finally {
+      btn.disabled = false; btn.textContent = "Create the report PDF";
+    }
+  });
+
+  load(); render();
+})();
+</script>
+</body>
+</html>
