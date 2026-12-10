@@ -11,108 +11,117 @@
      Content is Kam's "Player Evaluation" Google Doc, word for word. Open straight at a level with ?level=red|orange|green. -->
 <link rel="stylesheet" href="/shared/brand.css">
 <style>
+  /* The App look (shared/app-look.css): grey page with a lime and an orchid glow, frosted white cards, one lime accent, ink type. */
   :root{
-    --navy:#0E2154; --text:#1A2C60; --mid:#55628A; --line:#E3E7F0; --soft:#F5F7FB; --bg:#FAFAF8;
-    --grad:linear-gradient(120deg,#EE852A 0%,#F387C5 100%);
+    --bg:#F1F1ED; --ink:#0A0A0A; --ink2:#3B3D38; --muted:#7A7A76; --line:#E6E6E1; --line2:#DCDCD6;
+    --card:rgba(255,255,255,.82); --lime:#E2FE78; --orchid:#E286E4; --soft:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.05);
+    --glow:0 0 0 4px rgba(226,254,120,.32),0 10px 28px rgba(190,230,60,.38);
     --red:#E04040; --orange:#F08A2C; --green:#3FA84F; --lv:var(--red);
   }
   *{box-sizing:border-box;margin:0;padding:0}
-  html,body{background:var(--bg);color:var(--text);font-family:"Aeonik Pro","Aeonik",system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
-  .disp{font-family:"Review Condensed",Impact,sans-serif;font-style:italic;font-weight:900;text-transform:uppercase;letter-spacing:.01em}
-  header{background:var(--grad);padding:20px 16px 18px;color:var(--navy)}
-  header img{height:20px;display:block}
-  header h1{font-size:34px;line-height:.95;margin-top:12px}
-  header p{font-size:13px;margin-top:6px;opacity:.85}
-  .tabs{display:flex;gap:8px;padding:14px 16px 0;position:sticky;top:0;background:var(--bg);z-index:5;padding-bottom:10px;border-bottom:1px solid var(--line)}
-  .tab{flex:1;border:2px solid var(--line);background:#fff;border-radius:12px;padding:10px 4px;font-weight:700;font-size:14px;color:var(--navy);display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
-  .tab i{width:12px;height:12px;border-radius:50%;display:inline-block}
-  .tab.on{color:#fff;border-color:transparent}
-  main{max-width:640px;margin:0 auto;padding:14px 16px 120px}
-  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
-  .card h2{font-size:20px;color:var(--navy);margin-bottom:4px}
-  .card h2 b{color:var(--lv)}
-  .hint{font-size:12.5px;color:var(--mid);line-height:1.45;margin-bottom:10px}
-  label.f{display:block;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--mid);margin:10px 0 5px}
-  input[type=text],input[type=date],input[type=number],textarea{width:100%;font:inherit;font-size:16px;color:var(--navy);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;background:#fff}
+  html{background:var(--bg)}
+  body{font-family:"Aeonik Pro","Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--ink);-webkit-text-size-adjust:100%;min-height:100vh;
+    background:radial-gradient(900px 520px at 105% -8%,rgba(226,254,120,.34),transparent 62%),radial-gradient(820px 520px at -8% 108%,rgba(226,134,228,.18),transparent 62%),var(--bg);background-attachment:fixed}
+  .disp{font-family:"Review Condensed","Barlow Condensed","Arial Narrow",Impact,sans-serif;font-style:italic;font-weight:800;text-transform:uppercase;letter-spacing:.005em}
+  .logo{height:22px;width:150px;background:var(--logo-black) left center/contain no-repeat}
+  header{max-width:640px;margin:0 auto;padding:22px 16px 6px}
+  header h1{font-size:46px;line-height:.9;margin-top:16px}
+  header p{font-size:13.5px;margin-top:8px;color:var(--muted)}
+  .tabs{display:flex;gap:6px;max-width:640px;margin:10px auto 0;padding:6px;position:sticky;top:8px;z-index:5;background:rgba(255,255,255,.72);border-radius:999px;box-shadow:var(--soft);-webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3);width:calc(100% - 32px)}
+  .tab{flex:1;border:0;background:transparent;border-radius:999px;padding:10px 4px;font:700 14px "Aeonik Pro",sans-serif;color:var(--ink);display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;transition:background .25s,box-shadow .25s}
+  .tab i{width:11px;height:11px;border-radius:50%;display:inline-block}
+  .tab.on{background:var(--lime);box-shadow:var(--glow)}
+  main{max-width:640px;margin:0 auto;padding:14px 16px 130px}
+  .card{background:var(--card);border-radius:22px;box-shadow:var(--soft);padding:18px;margin-bottom:14px;-webkit-backdrop-filter:blur(18px) saturate(1.2);backdrop-filter:blur(18px) saturate(1.2)}
+  .card h2{font-size:24px;line-height:1;color:var(--ink);margin-bottom:6px}
+  .card h2 .ball{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--lv);margin-right:7px;vertical-align:1px}
+  .hint{font-size:13px;color:var(--muted);line-height:1.45;margin-bottom:10px}
+  label.f{display:block;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin:12px 0 6px}
+  input[type=text],input[type=date],input[type=number],textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);border:0;border-radius:14px;padding:12px 14px;background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
   textarea{min-height:110px;resize:vertical;line-height:1.45}
-  input:focus,textarea:focus{outline:none;border-color:var(--lv)}
-  .row2{display:flex;gap:10px}.row2>div{flex:1}
+  input:focus,textarea:focus{outline:none;box-shadow:inset 0 0 0 2px #C9E85A,0 0 0 4px rgba(226,254,120,.35)}
+  .row2{display:flex;gap:10px}.row2>div{flex:1;min-width:0}
   .chips{display:flex;flex-wrap:wrap;gap:8px}
-  .chip{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:9px 14px;font-size:14px;font-weight:700;color:var(--navy);cursor:pointer}
-  .chip.on{background:var(--lv);border-color:var(--lv);color:#fff}
-  .legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--mid);margin-bottom:8px}
-  .legend b{color:var(--navy)}
-  .grp{font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--lv);margin:14px 0 6px}
-  .skill{padding:10px 0;border-top:1px solid var(--line)}
-  .skill .n{font-size:14.5px;color:var(--navy);margin-bottom:7px;line-height:1.3}
-  .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-  .seg button{border:1.5px solid var(--line);background:#fff;border-radius:9px;padding:9px 0;font:inherit;font-size:13px;font-weight:700;color:var(--navy);cursor:pointer}
-  .seg button.on{background:var(--lv);border-color:var(--lv);color:#fff}
+  .chip{border:0;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06);border-radius:999px;padding:10px 15px;font:700 14px "Aeonik Pro",sans-serif;color:var(--ink);cursor:pointer;transition:background .2s,box-shadow .2s}
+  .chip.on{background:var(--lime);box-shadow:var(--glow)}
+  .legend{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+  .legend span{font-size:12px;color:var(--ink2);background:#EFEFEA;border-radius:999px;padding:5px 10px}
+  .legend b{color:var(--ink)}
+  .grp{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ink);margin:16px 0 4px}
+  .grp:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--lv)}
+  .skill{padding:11px 0;border-top:1px solid var(--line)}
+  .skill .n{font-size:14.5px;color:var(--ink);margin-bottom:8px;line-height:1.3}
+  .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#EFEFEA;border-radius:999px;padding:4px}
+  .seg button{border:0;background:transparent;border-radius:999px;padding:9px 0;font:700 13px "Aeonik Pro",sans-serif;color:var(--ink2);cursor:pointer;transition:background .2s,box-shadow .2s}
+  .seg button.on{background:var(--lime);color:var(--ink);box-shadow:0 0 14px rgba(226,254,120,.6)}
   .skill.miss .n{color:#C2185B}
-  .opt{display:flex;gap:10px;align-items:flex-start;border:1.5px solid var(--line);border-radius:11px;padding:11px 12px;margin-top:8px;cursor:pointer;background:#fff}
-  .opt .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--line);flex:none;margin-top:1px}
-  .opt.on{border-color:var(--lv)}.opt.on .dot{border:6px solid var(--lv)}
-  .opt b{display:block;font-size:14.5px;color:var(--navy)}
-  .opt span{font-size:12.5px;color:var(--mid)}
-  .goal{display:flex;gap:8px;align-items:center;margin-top:8px}
-  .goal b{font-family:"Review Condensed",Impact,sans-serif;font-style:italic;font-size:20px;color:var(--lv);width:18px}
-  .bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:10px;z-index:9}
-  .bar button{flex:1;border:0;border-radius:12px;padding:15px;font:inherit;font-weight:700;font-size:15px;cursor:pointer}
-  .go{background:var(--navy);color:#fff}
-  .clear{flex:0 0 auto!important;background:var(--soft);color:var(--navy);padding:15px 18px!important}
-  .msg{font-size:13px;color:#C2185B;margin-top:8px;display:none}
-  .saved{font-size:12px;color:var(--mid);text-align:center;margin-top:-4px}
-  .howto{font-size:13px;color:var(--mid);line-height:1.5}
-  .howto b{color:var(--navy)}
+  .skill.miss .seg{box-shadow:inset 0 0 0 1.5px #F06A5E}
+  .opt{display:flex;gap:12px;align-items:flex-start;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06);border-radius:16px;padding:12px 14px;margin-top:8px;cursor:pointer;transition:box-shadow .2s}
+  .opt .dot{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line2);flex:none;margin-top:1px}
+  .opt.on{box-shadow:0 0 0 2px #C9E85A,var(--glow)}.opt.on .dot{background:var(--lime);box-shadow:inset 0 0 0 6px var(--ink)}
+  .opt b{display:block;font-size:14.5px;color:var(--ink)}
+  .opt span{font-size:12.5px;color:var(--muted)}
+  .goal{display:flex;gap:10px;align-items:center;margin-top:8px}
+  .goal b{font-family:"Review Condensed",Impact,sans-serif;font-style:italic;font-size:22px;width:22px;height:30px;line-height:30px;text-align:center;border-radius:8px;background:var(--lime);flex:none}
+  .bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:10px;z-index:9;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3);box-shadow:0 -1px 0 var(--line)}
+  .bar button{border:0;border-radius:999px;padding:15px 18px;font:700 15px "Aeonik Pro",sans-serif;cursor:pointer}
+  .go{flex:1;background:var(--lime);color:var(--ink);box-shadow:0 6px 18px rgba(190,230,60,.45)}
+  .go:disabled{opacity:.6}
+  .clear{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+  .msg{font-size:13px;color:#C2185B;margin-top:10px;display:none}
+  .howto{font-size:13px;color:var(--ink2);line-height:1.5}
 
-  /* ---------- the parent-facing report (rendered off-screen, turned into the PDF) ---------- */
-  #sheet{position:fixed;left:-10000px;top:0;width:816px;height:1056px;background:#fff;color:var(--text);overflow:hidden}
-  #sheet .hd{background:var(--grad);padding:26px 40px 20px;color:var(--navy);position:relative}
-  #sheet .hd img{height:20px}
-  #sheet .hd .k{position:absolute;right:40px;top:30px;font-size:9.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
-  #sheet .hd h1{font-size:34px;line-height:1;margin-top:12px}
-  #sheet .hd .lvl{display:inline-block;margin-top:9px;background:var(--lv);color:#fff;font-weight:700;font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:5px 12px;border-radius:999px}
-  #sheet .meta{display:flex;gap:10px;padding:14px 40px 0}
-  #sheet .meta div{flex:1;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:7px 11px}
-  #sheet .meta small{display:block;font-size:8.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mid)}
-  #sheet .meta b{font-size:13px;color:var(--navy)}
-  #sheet .bd{padding:10px 40px 0}
-  #sheet h3{font-size:15px;color:var(--navy);margin:12px 0 5px}
-  #sheet h3 span{color:var(--lv)}
-  #sheet .sub{font-size:9.5px;color:var(--mid);margin-bottom:5px}
+  /* ---------- the parent-facing report (rendered off-screen, turned into the PDF), same look ---------- */
+  #sheet{position:fixed;left:-10000px;top:0;width:816px;height:1056px;overflow:hidden;color:var(--ink);
+    background:radial-gradient(620px 360px at 104% -6%,rgba(226,254,120,.5),transparent 62%),radial-gradient(560px 360px at -6% 106%,rgba(226,134,228,.22),transparent 62%),#F1F1ED}
+  #sheet .hd{padding:30px 40px 6px;position:relative}
+  #sheet .hd .logo{height:20px;width:140px}
+  #sheet .hd .k{position:absolute;right:40px;top:34px;font-size:9.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  #sheet .hd h1{font-size:38px;line-height:.92;margin-top:14px}
+  #sheet .hd .lvl{display:inline-flex;align-items:center;gap:7px;margin-top:10px;background:var(--lime);font-weight:700;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:6px 13px;border-radius:999px}
+  #sheet .hd .lvl i{width:10px;height:10px;border-radius:50%;background:var(--lv)}
+  #sheet .meta{display:flex;gap:10px;padding:12px 40px 0}
+  #sheet .meta div{flex:1;background:rgba(255,255,255,.85);border-radius:14px;padding:8px 12px;box-shadow:var(--soft)}
+  #sheet .meta small{display:block;font-size:8.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  #sheet .meta b{font-size:13px}
+  #sheet .bd{margin:10px 40px 0;background:rgba(255,255,255,.88);border-radius:20px;box-shadow:var(--soft);padding:4px 18px 12px}
+  #sheet h3{font-size:16px;margin:11px 0 4px}
+  #sheet h3 span{background:var(--lime);padding:0 5px;border-radius:4px;margin-right:2px}
+  #sheet .sub{font-size:9.5px;color:var(--muted);margin-bottom:4px}
   #sheet table{width:100%;border-collapse:collapse;font-size:10.5px}
-  #sheet th{font-size:9px;font-weight:700;letter-spacing:.08em;color:var(--mid);text-align:center;padding:3px 0;width:72px}
+  #sheet th{font-size:9px;font-weight:700;letter-spacing:.06em;color:var(--muted);text-align:center;padding:2px 0;width:70px;line-height:1.25}
   #sheet th:first-child{text-align:left;width:auto}
-  #sheet td{padding:4px 0;border-top:1px solid var(--line);text-align:center;color:var(--navy)}
+  #sheet td{padding:3.5px 0;border-top:1px solid var(--line);text-align:center}
   #sheet td:first-child{text-align:left}
-  #sheet tr.g td{font-size:9px;font-weight:700;letter-spacing:.12em;color:var(--lv);border-top:0;padding-top:7px}
-  #sheet .pip{display:inline-block;width:11px;height:11px;border-radius:50%;border:1.5px solid #CFD5E3}
-  #sheet .pip.on{background:var(--lv);border-color:var(--lv)}
-  #sheet .rally{margin-top:8px;font-size:11px;color:var(--navy)}
-  #sheet .rally b{font-size:15px;color:var(--lv)}
-  #sheet .box{border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:11px;line-height:1.5;color:var(--text);white-space:pre-wrap;min-height:50px}
+  #sheet tr.g td{font-size:9px;font-weight:700;letter-spacing:.12em;border-top:0;padding-top:7px}
+  #sheet tr.g td i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--lv);margin-right:5px}
+  #sheet .pip{display:inline-block;width:12px;height:12px;border-radius:50%;background:#EFEFEA}
+  #sheet .pip.on{background:var(--lime);box-shadow:0 0 0 1.5px #A8C93A}
+  #sheet .rally{margin-top:7px;font-size:11px}
+  #sheet .rally b{font-size:13px;background:var(--lime);padding:1px 7px;border-radius:999px}
+  #sheet .box{background:#F7F7F3;border-radius:12px;padding:9px 12px;font-size:11px;line-height:1.5;white-space:pre-wrap;min-height:48px}
   #sheet ol{list-style:none}
-  #sheet ol li{display:flex;gap:8px;font-size:11px;line-height:1.45;padding:4px 0;border-top:1px solid var(--line);color:var(--text)}
+  #sheet ol li{display:flex;gap:9px;align-items:baseline;font-size:11px;line-height:1.45;padding:4px 0;border-top:1px solid var(--line)}
   #sheet ol li:first-child{border-top:0}
-  #sheet ol li b{font-family:"Review Condensed",Impact,sans-serif;font-style:italic;color:var(--lv);font-size:14px;width:14px}
-  #sheet .prog{display:flex;gap:12px;align-items:stretch}
-  #sheet .prog .st{flex:1.4;border:1.5px solid var(--lv);border-radius:8px;padding:8px 12px}
-  #sheet .prog .nx{flex:1;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
-  #sheet .prog small{display:block;font-size:8.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mid)}
-  #sheet .prog b{display:block;font-size:13px;color:var(--navy);margin-top:2px}
-  #sheet .prog span{font-size:10px;color:var(--mid)}
-  #sheet .ft{position:absolute;left:0;right:0;bottom:0}
-  #sheet .ft .ph{padding:0 40px 10px;font-size:9.5px;font-style:italic;color:var(--mid);line-height:1.45}
-  #sheet .ft .band{background:var(--grad);padding:11px 40px;display:flex;align-items:center;color:var(--navy)}
-  #sheet .ft .band .t{font-size:13px}
-  #sheet .ft .band .c{margin-left:auto;text-align:right;font-size:8.5px;line-height:1.5}
+  #sheet ol li b{font-family:"Review Condensed",Impact,sans-serif;font-style:italic;font-size:13px;background:var(--lime);width:18px;text-align:center;border-radius:5px;flex:none}
+  #sheet .prog{display:flex;gap:10px}
+  #sheet .prog .st{flex:1.4;background:var(--lime);border-radius:14px;padding:9px 13px}
+  #sheet .prog .nx{flex:1;background:#F7F7F3;border-radius:14px;padding:9px 13px}
+  #sheet .prog small{display:block;font-size:8.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2)}
+  #sheet .prog b{display:block;font-size:13px;margin-top:2px}
+  #sheet .prog span{font-size:10px;color:var(--ink2)}
+  #sheet .ft{position:absolute;left:40px;right:40px;bottom:22px}
+  #sheet .ft .ph{font-size:9.5px;font-style:italic;color:var(--muted);line-height:1.45;margin-bottom:10px}
+  #sheet .ft .band{display:flex;align-items:center;border-top:1px solid var(--line2);padding-top:10px}
+  #sheet .ft .band .t{font-size:14px}
+  #sheet .ft .band .c{margin-left:auto;text-align:right;font-size:8.5px;line-height:1.5;color:var(--ink2)}
 </style>
 </head>
 <body>
 <header>
-  <img src="logo.png" alt="PROWORLD">
+  <div class="logo" role="img" aria-label="PROWORLD"></div>
   <h1 class="disp">U10 Player<br>Development Report</h1>
-  <p>For coaches · fill in on your phone, then send the PDF to Kam</p>
+  <p>For coaches · fill it in on your phone, then send the PDF to Kam.</p>
 </header>
 <div class="tabs" id="tabs"></div>
 <main id="form"></main>
@@ -177,7 +186,7 @@
   function renderTabs() {
     $("#tabs").innerHTML = Object.keys(LEVELS).map((k) => {
       const L = LEVELS[k], on = k === level;
-      return `<button class="tab${on ? " on" : ""}" data-lv="${k}" style="${on ? "background:" + L.color : ""}"><i style="background:${on ? "#fff" : L.color}"></i>${L.name.split(" ")[0]}</button>`;
+      return `<button class="tab${on ? " on" : ""}" data-lv="${k}"><i style="background:${L.color}"></i>${L.name.split(" ")[0]}</button>`;
     }).join("");
     document.documentElement.style.setProperty("--lv", LEVELS[level].color);
   }
@@ -196,7 +205,7 @@
     }).join("")).join("");
     $("#form").innerHTML = `
       <div class="card">
-        <h2 class="disp"><b>${L.name}</b> · ${esc(L.stage)}</h2>
+        <h2 class="disp"><span class="ball"></span>${L.name}<br>${esc(L.stage)}</h2>
         <label class="f">Player</label><input type="text" id="player" autocomplete="off" placeholder="First and last name" value="${esc(st.player)}">
         <div class="row2"><div><label class="f">Date</label><input type="date" id="date" value="${esc(st.date)}"></div>
         <div><label class="f">Coach</label><input type="text" id="coach" autocomplete="off" placeholder="Your name" value="${esc(st.coach)}"></div></div>
@@ -269,14 +278,14 @@
   function niceDate(v) { if (!v) return ""; const d = new Date(v + "T12:00:00"); return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }); }
   function buildSheet() {
     const L = LEVELS[level];
-    const tbl = skills(L).map(([g, list]) => `<tr class="g"><td colspan="5">${g.toUpperCase()}</td></tr>` +
+    const tbl = skills(L).map(([g, list]) => `<tr class="g"><td colspan="5"><i></i>${g.toUpperCase()}</td></tr>` +
       list.map((s) => `<tr><td>${esc(s)}</td>${SCALE.map(([c]) => `<td><span class="pip${st.ratings[s] === c ? " on" : ""}"></span></td>`).join("")}</tr>`).join("")).join("");
     const goals = st.goals.map((g, n) => `<li><b>${n + 1}</b><span>${esc(g) || "&nbsp;"}</span></li>`).join("");
     const si = STATUS.indexOf(st.status);
     $("#sheet").style.setProperty("--lv", L.color);
     $("#sheet").innerHTML = `
-      <div class="hd"><img src="logo.png" alt=""><div class="k">Individual Player Development Report</div>
-        <h1 class="disp">${L.name}<br>${esc(L.stage)}</h1><div class="lvl">Current level · ${esc(st.current)}</div></div>
+      <div class="hd"><div class="logo"></div><div class="k">Individual Player Development Report</div>
+        <h1 class="disp">${L.name}<br>${esc(L.stage)}</h1><div class="lvl"><i></i>Current level · ${esc(st.current)}</div></div>
       <div class="meta"><div><small>Player</small><b>${esc(st.player)}</b></div><div><small>Date</small><b>${esc(niceDate(st.date))}</b></div><div><small>Coach</small><b>${esc(st.coach)}</b></div></div>
       <div class="bd">
         <h3 class="disp"><span>01</span> · Developmental Progress</h3>
