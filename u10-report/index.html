@@ -151,7 +151,7 @@
 </head>
 <body>
 <header>
-  <img class="logo" src="logo.png" alt="PROWORLD">
+  <img class="logo" src="/u10-report/logo.png" alt="PROWORLD">
   <h1 class="disp">U10 Player<br>Development Report</h1>
   <p>Fill a report on your phone and send the PDF to Kam. Kam tracks who is done on the master list.</p>
 </header>
@@ -318,7 +318,7 @@
     const si = STATUS.indexOf(st.status);
     $("#sheet").style.setProperty("--lv", L.color);
     $("#sheet").innerHTML = `
-      <div class="hd"><img class="logo" src="logo.png" alt=""><div class="k">Individual Player Development Report</div>
+      <div class="hd"><img class="logo" src="/u10-report/logo.png" alt=""><div class="k">Individual Player Development Report</div>
         <h1 class="disp">${L.name}<br>${esc(L.stage)}</h1><div class="lvl"><i></i>Current level · ${esc(st.current)}</div></div>
       <div class="meta"><div><small>Player</small><b>${esc(st.player)}</b></div><div><small>Date</small><b>${esc(niceDate(st.date))}</b></div><div><small>Coach</small><b>${esc(st.coach)}</b></div></div>
       <div class="bd">
