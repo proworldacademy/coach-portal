@@ -77,8 +77,8 @@
   #listView{display:none;max-width:640px;margin:0 auto;padding:14px 16px 60px}
   body.list #listView{display:block}
   .stats{display:flex;gap:8px;margin-bottom:12px}
-  .stats div{flex:1;background:var(--card);border-radius:18px;box-shadow:var(--soft);padding:12px;text-align:center}
-  .stats b{display:block;font-family:"Review Condensed",Impact,sans-serif;font-style:italic;font-size:30px;line-height:1}
+  .stats div{flex:1;background:var(--card);border-radius:18px;box-shadow:var(--soft);padding:12px 4px;text-align:center}
+  .stats b{display:block;font-family:"Review Condensed",Impact,sans-serif;font-style:italic;font-size:28px;line-height:1}
   .stats span{font-size:11.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.08em}
   .stats .lime{background:var(--lime);box-shadow:var(--glow)}
   .filters{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px}
@@ -104,48 +104,52 @@
   .empty{font-size:13.5px;color:var(--muted);padding:14px 0;text-align:center}
 
   /* ---------- the parent-facing report (rendered off-screen, turned into the PDF), same look ---------- */
-  #sheet{position:fixed;left:-10000px;top:0;width:816px;height:1056px;overflow:hidden;color:var(--ink);
+  #sheet{position:fixed;left:-10000px;top:0;width:816px;height:1056px;overflow:hidden;color:var(--ink);display:flex;flex-direction:column;
     background:radial-gradient(620px 360px at 104% -6%,rgba(226,254,120,.5),transparent 62%),radial-gradient(560px 360px at -6% 106%,rgba(226,134,228,.22),transparent 62%),#F1F1ED}
-  #sheet .hd{padding:30px 40px 6px;position:relative}
+  #sheet .hd{padding:26px 40px 4px;position:relative;flex:none}
   #sheet .hd .logo{height:22px;width:auto}
-  #sheet .hd .k{position:absolute;right:40px;top:34px;font-size:9.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-  #sheet .hd h1{font-size:38px;line-height:.92;margin-top:14px}
-  #sheet .hd .lvl{display:inline-flex;align-items:center;gap:7px;margin-top:10px;background:var(--lime);font-weight:700;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:6px 13px;border-radius:999px}
+  #sheet .hd .k{position:absolute;right:40px;top:30px;font-size:9.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  #sheet .hd h1{font-size:36px;line-height:.95;margin-top:12px}
+  #sheet .hd .stg{font-size:17px;line-height:1;margin-top:3px;color:var(--ink2)}
+  #sheet .hd .lvl{display:inline-flex;align-items:center;gap:7px;margin-top:8px;background:var(--lime);font-weight:700;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:6px 13px;border-radius:999px}
   #sheet .hd .lvl i{width:10px;height:10px;border-radius:50%;background:var(--lv)}
-  #sheet .meta{display:flex;gap:10px;padding:12px 40px 0}
-  #sheet .meta div{flex:1;background:rgba(255,255,255,.85);border-radius:14px;padding:8px 12px;box-shadow:var(--soft)}
+  #sheet .meta{display:flex;gap:10px;padding:10px 40px 0;flex:none}
+  #sheet .meta div{flex:1;background:rgba(255,255,255,.85);border-radius:14px;padding:6px 12px;box-shadow:var(--soft)}
   #sheet .meta small{display:block;font-size:8.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
   #sheet .meta b{font-size:13px}
-  #sheet .bd{margin:10px 40px 0;background:rgba(255,255,255,.88);border-radius:20px;box-shadow:var(--soft);padding:4px 18px 12px}
-  #sheet h3{font-size:16px;margin:11px 0 4px}
+  #sheet .bd{margin:8px 40px 0;background:rgba(255,255,255,.9);border-radius:20px;box-shadow:var(--soft);padding:2px 18px 12px;flex:none}
+  #sheet h3{font-size:15px;margin:9px 0 3px}
   #sheet h3 span{background:var(--lime);padding:0 5px;border-radius:4px;margin-right:2px}
-  #sheet .sub{font-size:9.5px;color:var(--muted);margin-bottom:4px}
+  #sheet .sub{font-size:9.5px;color:var(--muted);margin-bottom:3px}
   #sheet table{width:100%;border-collapse:collapse;font-size:10.5px}
   #sheet th{font-size:9px;font-weight:700;letter-spacing:.06em;color:var(--muted);text-align:center;padding:2px 0;width:70px;line-height:1.25}
   #sheet th:first-child{text-align:left;width:auto}
-  #sheet td{padding:3.5px 0;border-top:1px solid var(--line);text-align:center}
+  #sheet td{padding:2.5px 0;border-top:1px solid var(--line);text-align:center}
   #sheet td:first-child{text-align:left}
-  #sheet tr.g td{font-size:9px;font-weight:700;letter-spacing:.12em;border-top:0;padding-top:7px}
+  #sheet tr.g td{font-size:9px;font-weight:700;letter-spacing:.12em;border-top:0;padding-top:5px}
   #sheet tr.g td i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--lv);margin-right:5px}
-  #sheet .pip{display:inline-block;width:12px;height:12px;border-radius:50%;background:#EFEFEA}
-  #sheet .pip.on{background:var(--lime);box-shadow:0 0 0 1.5px #A8C93A}
-  #sheet .rally{margin-top:7px;font-size:11px}
+  #sheet .pip{display:inline-block;width:12px;height:12px;border-radius:50%;background:#ECECE7}
+  #sheet .pip.on{width:14px;height:14px;background:var(--ink);box-shadow:0 0 0 3px var(--lime);vertical-align:-1px}
+  #sheet .rally{margin-top:6px;font-size:11px}
   #sheet .rally b{font-size:13px;background:var(--lime);padding:1px 7px;border-radius:999px}
-  #sheet .box{background:#F7F7F3;border-radius:12px;padding:9px 12px;font-size:11px;line-height:1.5;white-space:pre-wrap;min-height:48px}
+  #sheet .box{background:#F7F7F3;border-radius:12px;padding:8px 12px;font-size:11px;line-height:1.45;white-space:pre-wrap;min-height:36px}
   #sheet ol{list-style:none}
-  #sheet ol li{display:flex;gap:9px;align-items:baseline;font-size:11px;line-height:1.45;padding:4px 0;border-top:1px solid var(--line)}
+  #sheet ol li{display:flex;gap:9px;align-items:baseline;font-size:11px;line-height:1.4;padding:3px 0;border-top:1px solid var(--line)}
   #sheet ol li:first-child{border-top:0}
   #sheet ol li b{font-family:"Review Condensed",Impact,sans-serif;font-style:italic;font-size:13px;background:var(--lime);width:18px;text-align:center;border-radius:5px;flex:none}
   #sheet .prog{display:flex;gap:10px}
-  #sheet .prog .st{flex:1.4;background:var(--lime);border-radius:14px;padding:9px 13px}
-  #sheet .prog .nx{flex:1;background:#F7F7F3;border-radius:14px;padding:9px 13px}
+  #sheet .prog .st{flex:1.4;background:var(--lime);border-radius:14px;padding:8px 13px}
+  #sheet .prog .nx{flex:1;background:#F7F7F3;border-radius:14px;padding:8px 13px}
   #sheet .prog small{display:block;font-size:8.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2)}
   #sheet .prog b{display:block;font-size:13px;margin-top:2px}
   #sheet .prog span{font-size:10px;color:var(--ink2)}
-  #sheet .ft{position:absolute;left:40px;right:40px;bottom:22px}
-  #sheet .ft .ph{font-size:9.5px;font-style:italic;color:var(--muted);line-height:1.45;margin-bottom:10px}
+  #sheet .ft{margin-top:auto;padding:12px 40px 22px;flex:none}
+  #sheet .ft .ph{font-size:9.5px;font-style:italic;color:var(--muted);line-height:1.45;margin-bottom:9px}
   #sheet .ft .band{display:flex;align-items:center;border-top:1px solid var(--line2);padding-top:10px}
   #sheet .ft .band .t{font-size:14px}
+  #sheet.tight td{padding:1.5px 0}
+  #sheet.tight h3{margin:6px 0 2px}
+  #sheet.tight .box{font-size:10.5px;line-height:1.35}
   #sheet .ft .band .c{margin-left:auto;text-align:right;font-size:8.5px;line-height:1.5;color:var(--ink2)}
 </style>
 </head>
@@ -319,7 +323,7 @@
     $("#sheet").style.setProperty("--lv", L.color);
     $("#sheet").innerHTML = `
       <div class="hd"><img class="logo" src="/u10-report/logo.png" alt=""><div class="k">Individual Player Development Report</div>
-        <h1 class="disp">${L.name}<br>${esc(L.stage)}</h1><div class="lvl"><i></i>Current level · ${esc(st.current)}</div></div>
+        <h1 class="disp">${L.name}</h1><div class="stg disp">${esc(L.stage)}</div><div class="lvl"><i></i>Current level · ${esc(st.current)}</div></div>
       <div class="meta"><div><small>Player</small><b>${esc(st.player)}</b></div><div><small>Date</small><b>${esc(niceDate(st.date))}</b></div><div><small>Coach</small><b>${esc(st.coach)}</b></div></div>
       <div class="bd">
         <h3 class="disp"><span>01</span> · Developmental Progress</h3>
@@ -352,6 +356,7 @@
     try {
       buildSheet();
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      const sh = $("#sheet"); sh.classList.remove("tight"); if (sh.scrollHeight > sh.clientHeight + 1) sh.classList.add("tight");
       await Promise.all([...document.querySelectorAll("#sheet img")].map((im) => im.complete ? 1 : new Promise((r) => { im.onload = im.onerror = r; })));
       const canvas = await html2canvas($("#sheet"), { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false });
       const pdf = new window.jspdf.jsPDF({ unit: "pt", format: "letter" });
@@ -426,27 +431,28 @@
         ${LIST.err ? `<p class="err">${esc(LIST.err)}</p>` : ""}</div>`;
       return;
     }
-    const all = rows(), done = all.filter((r) => r.done).length, signed = all.filter((r) => r.signed).length;
+    const all = rows(), done = all.filter((r) => r.done).length, signed = all.filter((r) => r.signed).length, sent = all.filter((r) => r.sent).length;
     const q = LIST.q.toLowerCase();
-    const shown = all.filter((r) => (LIST.filter === "all" || (LIST.filter === "todo" ? !r.signed : r.ball === LIST.filter)) && (!q || r.name.toLowerCase().includes(q)));
+    const shown = all.filter((r) => (LIST.filter === "all" || (LIST.filter === "todo" ? !r.signed : LIST.filter === "unsent" ? !r.sent : r.ball === LIST.filter)) && (!q || r.name.toLowerCase().includes(q)));
     const f = (k, t) => `<button type="button" class="chip${LIST.filter === k ? " on" : ""}" data-lf="${k}">${t}</button>`;
     v.innerHTML = `
-      <div class="stats"><div><b>${all.length}</b><span>Players</span></div><div><b>${done}</b><span>Report done</span></div><div class="lime"><b>${signed}</b><span>Signed off</span></div></div>
+      <div class="stats"><div><b>${all.length}</b><span>Players</span></div><div><b>${done}</b><span>Done</span></div><div><b>${signed}</b><span>Signed off</span></div><div class="lime"><b>${sent}</b><span>Sent</span></div></div>
       <div class="card">
         <h2 class="disp">10 &amp; Under · master list</h2>
-        <p class="hint">From the 10 &amp; Under roster in the app. Set each player's ball, tap <b>Report</b> to fill theirs, then sign it off when it is checked. Signed in as ${esc(LIST.me)} · <a href="#" id="signOut" style="color:var(--muted)">sign out</a></p>
+        <p class="hint">From the 10 &amp; Under roster in the app. Set each player's ball, tap <b>Report</b> to fill theirs, <b>Sign off</b> when it is checked, then <b>Sent</b> once the family has it (sent or handed over in person). Signed in as ${esc(LIST.me)} · <a href="#" id="signOut" style="color:var(--muted)">sign out</a></p>
         <input type="text" id="lq" placeholder="Search a player" value="${esc(LIST.q)}">
-        <div class="filters">${f("all", "All")}${f("todo", "Not signed off")}${f("red", "Red")}${f("orange", "Orange")}${f("green", "Green")}</div>
+        <div class="filters">${f("all", "All")}${f("todo", "Not signed off")}${f("unsent", "Not sent")}${f("red", "Red")}${f("orange", "Orange")}${f("green", "Green")}</div>
         ${LIST.err ? `<p class="err">${esc(LIST.err)}</p>` : ""}
         <div>${shown.length ? shown.map((r) => `
           <div class="prow" data-id="${esc(r.id)}">
             <div class="who"><b>${esc(r.name)}</b>
-              <small>${r.signed ? `Signed off by ${esc(r.signedBy || "")} · ${shortDate(r.signedAt)}` : r.done ? `Report done · ${shortDate(r.doneAt)}${r.doneBy ? " · " + esc(r.doneBy) : ""}` : "Not done yet"}${r.manual ? " · added by hand" : ""}</small>
+              <small>${r.sent ? `Sent to the family · ${shortDate(r.sentAt)}${r.sentBy ? " · " + esc(r.sentBy) : ""}` : r.signed ? `Signed off by ${esc(r.signedBy || "")} · ${shortDate(r.signedAt)}` : r.done ? `Report done · ${shortDate(r.doneAt)}${r.doneBy ? " · " + esc(r.doneBy) : ""}` : "Not done yet"}${r.manual ? " · added by hand" : ""}</small>
               <div class="balls">${Object.keys(LEVELS).map((k) => `<button type="button" class="${r.ball === k ? "on" : ""}" style="background:${LEVELS[k].color}" data-ball="${k}" aria-label="${LEVELS[k].name}"></button>`).join("")}</div></div>
             <div class="acts">
-              ${r.signed ? `<button type="button" class="pill signed" data-act="unsign">✓ Signed off</button>`
+              ${r.sent ? `<button type="button" class="pill signed" data-act="unsend">✓ Sent</button>`
+                : r.signed ? `<button type="button" class="pill" data-act="send">Sent</button>`
                 : `<button type="button" class="pill${r.done ? " done" : ""}" data-act="${r.done ? "sign" : "report"}">${r.done ? "Sign off" : "Report"}</button>`}
-              <span style="display:flex;gap:4px">${r.done && !r.signed ? `<button type="button" class="pill x" data-act="undone">Not done</button>` : ""}${!r.done && !r.signed ? `<button type="button" class="pill x" data-act="done">Mark done</button>` : ""}<button type="button" class="pill x" data-act="remove" aria-label="Remove">✕</button></span>
+              <span style="display:flex;gap:4px">${r.signed && !r.sent ? `<button type="button" class="pill x" data-act="unsign">Undo sign-off</button>` : ""}${r.done && !r.signed ? `<button type="button" class="pill x" data-act="undone">Not done</button>` : ""}${!r.done && !r.signed ? `<button type="button" class="pill x" data-act="done">Mark done</button>` : ""}<button type="button" class="pill x" data-act="remove" aria-label="Remove">✕</button></span>
             </div>
           </div>`).join("") : `<p class="empty">${all.length ? "Nobody here with this filter." : "No players yet. Add them below."}</p>`}</div>
       </div>
@@ -494,6 +500,8 @@
     else if (act === "undone") mark(id, { done: false });
     else if (act === "sign") mark(id, { name: r.name, signed: true, signedAt: Date.now(), signedBy: LIST.me });
     else if (act === "unsign") { if (confirm(`Undo the sign-off for ${r.name}?`)) mark(id, { signed: false }); }
+    else if (act === "send") mark(id, { name: r.name, sent: true, sentAt: Date.now(), sentBy: LIST.me });
+    else if (act === "unsend") { if (confirm(`Mark ${r.name}'s report as not sent yet?`)) mark(id, { sent: false }); }
     else if (act === "remove") { if (confirm(`Remove ${r.name} from the master list? You can put them back at the bottom.`)) mark(id, { name: r.name, removed: true }); }
   });
   document.addEventListener("input", (e) => { if (e.target.id === "lq") { LIST.q = e.target.value; const pos = e.target.selectionStart; renderList(); const q = $("#lq"); if (q) { q.focus(); q.setSelectionRange(pos, pos); } } });

@@ -220,13 +220,13 @@ service cloud.firestore {
     match /journal/{id} { allow read, write: if portal(); }
     match /goals/{id}   { allow read, write: if portal(); }
     // The 10 & Under master list on /u10-report (Dec 10, 2026, for Kam): one entry per player (the roster's player id, or a new id
-    // for a name added by hand) with the ball, report done and signed off. Anyone on the Coach Portal or Admin; no deletes, a removed
+    // for a name added by hand) with the ball, report done, signed off and sent to the family. Anyone on the Coach Portal or Admin; no deletes, a removed
     // player is only marked removed so it can be put back.
     match /u10Checklist/{id} {
       allow read: if portal() || backend();
       allow create, update: if (portal() || backend())
         && request.resource.data.keys().hasOnly(['name', 'ball', 'manual', 'addedBy', 'addedAt', 'done', 'doneAt', 'doneBy',
-                                                 'signed', 'signedAt', 'signedBy', 'removed', 'updatedAt', 'updatedBy']);
+                                                 'signed', 'signedAt', 'signedBy', 'sent', 'sentAt', 'sentBy', 'removed', 'updatedAt', 'updatedBy']);
     }
     // The weekly contact tracker (Nov 1, 2026): one record per player per week ({playerId}_{Monday}), ticked by the coach on
     // the portal; the engine (runs) may read it for the weekly reminders and write a JustCall-sourced tick later.
