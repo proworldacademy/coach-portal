@@ -129,7 +129,7 @@
   #sheet tr.g td{font-size:9px;font-weight:700;letter-spacing:.12em;border-top:0;padding-top:5px}
   #sheet tr.g td i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--lv);margin-right:5px}
   #sheet .pip{display:inline-block;width:12px;height:12px;border-radius:50%;background:#ECECE7}
-  #sheet .pip.on{width:14px;height:14px;background:var(--ink);box-shadow:0 0 0 3px var(--lime);vertical-align:-1px}
+  #sheet .pip.on{width:14px;height:14px;background:var(--lime);box-shadow:0 0 0 2px var(--ink);vertical-align:-1px}
   #sheet .rally{margin-top:6px;font-size:11px}
   #sheet .rally b{font-size:13px;background:var(--lime);padding:1px 7px;border-radius:999px}
   #sheet .box{background:#F7F7F3;border-radius:12px;padding:8px 12px;font-size:11px;line-height:1.45;white-space:pre-wrap;min-height:36px}
@@ -143,8 +143,8 @@
   #sheet .prog small{display:block;font-size:8.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2)}
   #sheet .prog b{display:block;font-size:13px;margin-top:2px}
   #sheet .prog span{font-size:10px;color:var(--ink2)}
-  #sheet .ft{margin-top:auto;padding:12px 40px 22px;flex:none}
-  #sheet .ft .ph{font-size:9.5px;font-style:italic;color:var(--muted);line-height:1.45;margin-bottom:9px}
+  #sheet .ft{margin-top:auto;padding:18px 40px 20px;flex:none}
+  #sheet .ft .ph{font-size:9px;font-style:italic;color:var(--muted);line-height:1.45;margin-top:9px;text-align:center}
   #sheet .ft .band{display:flex;align-items:center;border-top:1px solid var(--line2);padding-top:10px}
   #sheet .ft .band .t{font-size:14px}
   #sheet.tight td{padding:1.5px 0}
@@ -339,8 +339,9 @@
         <div class="prog"><div class="st"><small>Where your child is</small><b>${esc(st.status)}</b><span>${si >= 0 ? esc(L.status[si]) : ""}</span></div>
           <div class="nx"><small>Next level</small><b>${esc(st.next || "—")}</b></div></div>
       </div>
-      <div class="ft"><div class="ph">${esc(L.close)}</div>
-        <div class="band"><div class="t disp">Individually built. Fully connected.</div><div class="c"><b>proworldacademy.com</b> · +1 (561) 403-0008<br>651 Egret Cir, Delray Beach, FL 33444</div></div></div>`;
+      <div class="ft">
+        <div class="band"><div class="t disp">Individually built. Fully connected.</div><div class="c"><b>proworldacademy.com</b> · +1 (561) 403-0008<br>651 Egret Cir, Delray Beach, FL 33444</div></div>
+        <div class="ph">${esc(L.close)}</div></div>`;
   }
 
   function fileName() {
