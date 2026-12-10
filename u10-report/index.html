@@ -23,7 +23,7 @@
   body{font-family:"Aeonik Pro","Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--ink);-webkit-text-size-adjust:100%;min-height:100vh;
     background:radial-gradient(900px 520px at 105% -8%,rgba(226,254,120,.34),transparent 62%),radial-gradient(820px 520px at -8% 108%,rgba(226,134,228,.18),transparent 62%),var(--bg);background-attachment:fixed}
   .disp{font-family:"Review Condensed","Barlow Condensed","Arial Narrow",Impact,sans-serif;font-style:italic;font-weight:800;text-transform:uppercase;letter-spacing:.005em}
-  .logo{height:22px;width:150px;background:var(--logo-black) left center/contain no-repeat}
+  .logo{height:26px;width:auto;display:block}
   header{max-width:640px;margin:0 auto;padding:22px 16px 6px}
   header h1{font-size:46px;line-height:.9;margin-top:16px}
   header p{font-size:13.5px;margin-top:8px;color:var(--muted)}
@@ -70,12 +70,44 @@
   .clear{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
   .msg{font-size:13px;color:#C2185B;margin-top:10px;display:none}
   .howto{font-size:13px;color:var(--ink2);line-height:1.5}
+  .views{display:flex;gap:6px;max-width:640px;margin:14px auto 0;width:calc(100% - 32px);background:#E9E9E4;border-radius:999px;padding:4px}
+  .views button{flex:1;border:0;background:transparent;border-radius:999px;padding:10px;font:700 14px "Aeonik Pro",sans-serif;color:var(--ink2);cursor:pointer}
+  .views button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  body.list .tabs,body.list #form,body.list .bar{display:none}
+  #listView{display:none;max-width:640px;margin:0 auto;padding:14px 16px 60px}
+  body.list #listView{display:block}
+  .stats{display:flex;gap:8px;margin-bottom:12px}
+  .stats div{flex:1;background:var(--card);border-radius:18px;box-shadow:var(--soft);padding:12px;text-align:center}
+  .stats b{display:block;font-family:"Review Condensed",Impact,sans-serif;font-style:italic;font-size:30px;line-height:1}
+  .stats span{font-size:11.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.08em}
+  .stats .lime{background:var(--lime);box-shadow:var(--glow)}
+  .filters{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px}
+  .filters .chip{padding:8px 12px;font-size:13px}
+  .prow{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+  .prow:first-child{border-top:0}
+  .prow .who{flex:1;min-width:0}
+  .prow .who b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .prow .who small{font-size:12px;color:var(--muted)}
+  .balls{display:flex;gap:5px;margin-top:6px}
+  .balls button{width:24px;height:24px;border-radius:50%;border:0;cursor:pointer;opacity:.25;box-shadow:inset 0 0 0 2px rgba(0,0,0,.08)}
+  .balls button.on{opacity:1;box-shadow:0 0 0 2px #fff,0 0 0 4px rgba(0,0,0,.12)}
+  .acts{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+  .pill{border:0;border-radius:999px;padding:8px 12px;font:700 12.5px "Aeonik Pro",sans-serif;cursor:pointer;white-space:nowrap;background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+  .pill.done{background:#EFEFEA}
+  .pill.signed{background:var(--lime);box-shadow:var(--glow)}
+  .pill.x{background:transparent;box-shadow:none;color:var(--muted);padding:4px 6px}
+  .addrow{display:flex;gap:8px}
+  .addrow input{flex:1}
+  .addrow button{flex:none}
+  .signin input{margin-bottom:8px}
+  .err{font-size:13px;color:#C2185B;margin-top:6px}
+  .empty{font-size:13.5px;color:var(--muted);padding:14px 0;text-align:center}
 
   /* ---------- the parent-facing report (rendered off-screen, turned into the PDF), same look ---------- */
   #sheet{position:fixed;left:-10000px;top:0;width:816px;height:1056px;overflow:hidden;color:var(--ink);
     background:radial-gradient(620px 360px at 104% -6%,rgba(226,254,120,.5),transparent 62%),radial-gradient(560px 360px at -6% 106%,rgba(226,134,228,.22),transparent 62%),#F1F1ED}
   #sheet .hd{padding:30px 40px 6px;position:relative}
-  #sheet .hd .logo{height:20px;width:140px}
+  #sheet .hd .logo{height:22px;width:auto}
   #sheet .hd .k{position:absolute;right:40px;top:34px;font-size:9.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
   #sheet .hd h1{font-size:38px;line-height:.92;margin-top:14px}
   #sheet .hd .lvl{display:inline-flex;align-items:center;gap:7px;margin-top:10px;background:var(--lime);font-weight:700;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:6px 13px;border-radius:999px}
@@ -119,13 +151,15 @@
 </head>
 <body>
 <header>
-  <div class="logo" role="img" aria-label="PROWORLD"></div>
+  <img class="logo" src="logo.png" alt="PROWORLD">
   <h1 class="disp">U10 Player<br>Development Report</h1>
-  <p>For coaches · fill it in on your phone, then send the PDF to Kam.</p>
+  <p>Fill a report on your phone and send the PDF to Kam. Kam tracks who is done on the master list.</p>
 </header>
+<div class="views" id="views"><button type="button" data-view="report" class="on">Fill a report</button><button type="button" data-view="list">Master list</button></div>
 <div class="tabs" id="tabs"></div>
 <main id="form"></main>
 <div class="bar"><button class="clear" id="clearBtn" type="button">Clear</button><button class="go" id="goBtn" type="button">Create the report PDF</button></div>
+<section id="listView"></section>
 <div id="sheet"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
@@ -284,7 +318,7 @@
     const si = STATUS.indexOf(st.status);
     $("#sheet").style.setProperty("--lv", L.color);
     $("#sheet").innerHTML = `
-      <div class="hd"><div class="logo"></div><div class="k">Individual Player Development Report</div>
+      <div class="hd"><img class="logo" src="logo.png" alt=""><div class="k">Individual Player Development Report</div>
         <h1 class="disp">${L.name}<br>${esc(L.stage)}</h1><div class="lvl"><i></i>Current level · ${esc(st.current)}</div></div>
       <div class="meta"><div><small>Player</small><b>${esc(st.player)}</b></div><div><small>Date</small><b>${esc(niceDate(st.date))}</b></div><div><small>Coach</small><b>${esc(st.coach)}</b></div></div>
       <div class="bd">
@@ -323,6 +357,7 @@
       const pdf = new window.jspdf.jsPDF({ unit: "pt", format: "letter" });
       pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 612, 792);
       const blob = pdf.output("blob"), name = fileName();
+      if (st.listId && LIST.markDone) LIST.markDone(st.listId, level);
       const file = new File([blob], name, { type: "application/pdf" });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try { await navigator.share({ files: [file], title: name, text: `${st.player} · ${LEVELS[level].name} report` }); }
@@ -336,6 +371,134 @@
       btn.disabled = false; btn.textContent = "Create the report PDF";
     }
   });
+
+  // ── The master list (Kam): the 10 & Under roster from the app, plus anyone added by hand ──
+  // Needs the PROWORLD sign-in, because it shows player names. Saved in the database (u10Checklist/<player id>),
+  // so every signed-in coach and director sees the same list on any device. The report form above stays open to everyone.
+  const CFG = { apiKey: "AIzaSyBauu-JZZKCzex-PpTjBpD4QuTSWIkVEs4", authDomain: "proworld-coach-portal.web.app", projectId: "proworld-coach-portal", appId: "1:999676464496:web:fa726be60d8da0112393b5" };
+  const SDK = "https://www.gstatic.com/firebasejs/12.19.0/";
+  const LIST = { ready: false, user: null, me: "", roster: [], marks: {}, filter: "all", q: "", err: "", busy: false, unsub: null };
+  let fb = null;
+  function loadScript(src) { return new Promise((ok, no) => { const x = document.createElement("script"); x.src = src; x.onload = ok; x.onerror = no; document.head.appendChild(x); }); }
+  async function firebaseUp() {
+    if (fb) return fb;
+    if (!window.firebase) { await loadScript(SDK + "firebase-app-compat.js"); await loadScript(SDK + "firebase-auth-compat.js"); await loadScript(SDK + "firebase-firestore-compat.js"); }
+    if (!firebase.apps.length) firebase.initializeApp(CFG);
+    fb = { auth: firebase.auth(), db: firebase.firestore() };
+    fb.auth.onAuthStateChanged(async (u) => {
+      LIST.user = u; LIST.err = "";
+      if (LIST.unsub) { LIST.unsub(); LIST.unsub = null; }
+      if (u) {
+        try { const me = await fb.db.doc("staff/" + String(u.email).toLowerCase()).get(); LIST.me = (me.exists && me.data().name) || u.email; } catch (e) { LIST.me = u.email; }
+        try {
+          const ps = await fb.db.collection("players").where("group", "==", "u10").get();
+          LIST.roster = ps.docs.map((d) => ({ id: d.id, name: (d.data().name || "").trim(), status: d.data().status || "" })).filter((p) => p.name && p.status !== "inactive");
+        } catch (e) { LIST.roster = []; LIST.err = "Your sign-in can't open the roster. Ask Antonio to tick the Coach Portal for you."; }
+        LIST.unsub = fb.db.collection("u10Checklist").onSnapshot((snap) => { LIST.marks = {}; snap.forEach((d) => { LIST.marks[d.id] = d.data(); }); renderList(); },
+          () => { LIST.err = "Your sign-in can't open the master list yet."; renderList(); });
+      }
+      LIST.ready = true; renderList();
+    });
+    return fb;
+  }
+  function rows() {
+    const out = [], seen = {};
+    LIST.roster.forEach((p) => { seen[p.id] = 1; out.push(Object.assign({ id: p.id, name: p.name, roster: true }, LIST.marks[p.id] || {}, { name: (LIST.marks[p.id] && LIST.marks[p.id].name) || p.name })); });
+    Object.keys(LIST.marks).forEach((id) => { if (!seen[id] && LIST.marks[id].manual) out.push(Object.assign({ id }, LIST.marks[id])); });
+    return out.filter((r) => !r.removed).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const shortDate = (t) => { try { return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" }); } catch (e) { return ""; } };
+  async function mark(id, data) {
+    if (!fb || !LIST.user) return;
+    try { await fb.db.collection("u10Checklist").doc(id).set(Object.assign({ updatedAt: Date.now(), updatedBy: LIST.me }, data), { merge: true }); }
+    catch (e) { LIST.err = "That didn't save. Check your connection and try again."; renderList(); }
+  }
+  LIST.markDone = (id, lv) => { const r = LIST.marks[id] || {}; if (!r.done) mark(id, { done: true, doneAt: Date.now(), doneBy: LIST.me, ball: r.ball || lv }); };
+  function renderList() {
+    const v = $("#listView");
+    if (!LIST.ready) { v.innerHTML = `<div class="card"><p class="empty">Opening the master list…</p></div>`; return; }
+    if (!LIST.user) {
+      v.innerHTML = `<div class="card signin"><h2 class="disp">Master list</h2>
+        <p class="hint">Sign in with your PROWORLD e-mail and password, the same as the app.</p>
+        <input type="text" id="em" autocomplete="username" inputmode="email" placeholder="E-mail">
+        <input type="password" id="pw" autocomplete="current-password" placeholder="Password" style="width:100%;font:inherit;font-size:16px;border:0;border-radius:14px;padding:12px 14px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);margin-bottom:8px">
+        <button class="pill signed" id="signIn" type="button" style="width:100%;padding:13px">Sign in</button>
+        ${LIST.err ? `<p class="err">${esc(LIST.err)}</p>` : ""}</div>`;
+      return;
+    }
+    const all = rows(), done = all.filter((r) => r.done).length, signed = all.filter((r) => r.signed).length;
+    const q = LIST.q.toLowerCase();
+    const shown = all.filter((r) => (LIST.filter === "all" || (LIST.filter === "todo" ? !r.signed : r.ball === LIST.filter)) && (!q || r.name.toLowerCase().includes(q)));
+    const f = (k, t) => `<button type="button" class="chip${LIST.filter === k ? " on" : ""}" data-lf="${k}">${t}</button>`;
+    v.innerHTML = `
+      <div class="stats"><div><b>${all.length}</b><span>Players</span></div><div><b>${done}</b><span>Report done</span></div><div class="lime"><b>${signed}</b><span>Signed off</span></div></div>
+      <div class="card">
+        <h2 class="disp">10 &amp; Under · master list</h2>
+        <p class="hint">From the 10 &amp; Under roster in the app. Set each player's ball, tap <b>Report</b> to fill theirs, then sign it off when it is checked. Signed in as ${esc(LIST.me)} · <a href="#" id="signOut" style="color:var(--muted)">sign out</a></p>
+        <input type="text" id="lq" placeholder="Search a player" value="${esc(LIST.q)}">
+        <div class="filters">${f("all", "All")}${f("todo", "Not signed off")}${f("red", "Red")}${f("orange", "Orange")}${f("green", "Green")}</div>
+        ${LIST.err ? `<p class="err">${esc(LIST.err)}</p>` : ""}
+        <div>${shown.length ? shown.map((r) => `
+          <div class="prow" data-id="${esc(r.id)}">
+            <div class="who"><b>${esc(r.name)}</b>
+              <small>${r.signed ? `Signed off by ${esc(r.signedBy || "")} · ${shortDate(r.signedAt)}` : r.done ? `Report done · ${shortDate(r.doneAt)}${r.doneBy ? " · " + esc(r.doneBy) : ""}` : "Not done yet"}${r.manual ? " · added by hand" : ""}</small>
+              <div class="balls">${Object.keys(LEVELS).map((k) => `<button type="button" class="${r.ball === k ? "on" : ""}" style="background:${LEVELS[k].color}" data-ball="${k}" aria-label="${LEVELS[k].name}"></button>`).join("")}</div></div>
+            <div class="acts">
+              ${r.signed ? `<button type="button" class="pill signed" data-act="unsign">✓ Signed off</button>`
+                : `<button type="button" class="pill${r.done ? " done" : ""}" data-act="${r.done ? "sign" : "report"}">${r.done ? "Sign off" : "Report"}</button>`}
+              <span style="display:flex;gap:4px">${r.done && !r.signed ? `<button type="button" class="pill x" data-act="undone">Not done</button>` : ""}${!r.done && !r.signed ? `<button type="button" class="pill x" data-act="done">Mark done</button>` : ""}<button type="button" class="pill x" data-act="remove" aria-label="Remove">✕</button></span>
+            </div>
+          </div>`).join("") : `<p class="empty">${all.length ? "Nobody here with this filter." : "No players yet. Add them below."}</p>`}</div>
+      </div>
+      <div class="card"><h2 class="disp" style="font-size:20px">Add a player</h2>
+        <div class="addrow"><input type="text" id="addName" placeholder="First and last name"><button type="button" class="pill signed" id="addBtn">Add</button></div>
+        ${Object.values(LIST.marks).some((m) => m.removed) ? `<p class="hint" style="margin:10px 0 0">Removed players: ${Object.keys(LIST.marks).filter((id) => LIST.marks[id].removed).map((id) => `<a href="#" data-restore="${esc(id)}" style="color:var(--ink)">${esc(LIST.marks[id].name || id)}</a>`).join(", ")} <span style="color:var(--muted)">(tap to put back)</span></p>` : ""}
+      </div>`;
+  }
+  function startReport(r) {
+    const lv = r.ball || level;
+    save(); level = lv; store.set("u10r.level", level); load();
+    if (st.player && st.player !== r.name && !confirm(`Start ${r.name}'s report? The unfinished ${LEVELS[level].name} report for ${st.player} will be cleared.`)) return;
+    if (st.player !== r.name) { st = blank(); st.player = r.name; }
+    st.listId = r.id; save(); setView("report"); render(); window.scrollTo(0, 0);
+  }
+  function setView(vw) {
+    document.body.classList.toggle("list", vw === "list");
+    document.querySelectorAll("#views button").forEach((b) => b.classList.toggle("on", b.dataset.view === vw));
+    if (vw === "list") { renderList(); firebaseUp().catch(() => { LIST.ready = true; LIST.err = "The list couldn't load. Check your connection."; renderList(); }); }
+  }
+  document.addEventListener("click", async (e) => {
+    const t = e.target;
+    const vb = t.closest("#views button"); if (vb) { setView(vb.dataset.view); return; }
+    if (t.id === "signIn") {
+      const em = $("#em").value.trim(), pw = $("#pw").value;
+      if (!em || !pw) { LIST.err = "Type your e-mail and password."; renderList(); return; }
+      try { await fb.auth.signInWithEmailAndPassword(em, pw); } catch (er) { LIST.err = "That e-mail and password didn't work."; renderList(); }
+      return;
+    }
+    if (t.id === "signOut") { e.preventDefault(); fb && fb.auth.signOut(); return; }
+    const lf = t.closest("[data-lf]"); if (lf) { LIST.filter = lf.dataset.lf; renderList(); return; }
+    const rs = t.closest("[data-restore]"); if (rs) { e.preventDefault(); mark(rs.dataset.restore, { removed: false }); return; }
+    if (t.id === "addBtn") {
+      const n = $("#addName").value.trim(); if (!n) return;
+      const ref = fb.db.collection("u10Checklist").doc();
+      await mark(ref.id, { name: n, manual: true, addedBy: LIST.me, addedAt: Date.now() }); return;
+    }
+    const row = t.closest(".prow"); if (!row) return;
+    const id = row.dataset.id, r = rows().find((x) => x.id === id); if (!r) return;
+    const b = t.closest("[data-ball]"); if (b) { mark(id, { name: r.name, ball: r.ball === b.dataset.ball ? "" : b.dataset.ball }); return; }
+    const a = t.closest("[data-act]"); if (!a) return;
+    const act = a.dataset.act;
+    if (act === "report") startReport(r);
+    else if (act === "done") mark(id, { name: r.name, done: true, doneAt: Date.now(), doneBy: LIST.me });
+    else if (act === "undone") mark(id, { done: false });
+    else if (act === "sign") mark(id, { name: r.name, signed: true, signedAt: Date.now(), signedBy: LIST.me });
+    else if (act === "unsign") { if (confirm(`Undo the sign-off for ${r.name}?`)) mark(id, { signed: false }); }
+    else if (act === "remove") { if (confirm(`Remove ${r.name} from the master list? You can put them back at the bottom.`)) mark(id, { name: r.name, removed: true }); }
+  });
+  document.addEventListener("input", (e) => { if (e.target.id === "lq") { LIST.q = e.target.value; const pos = e.target.selectionStart; renderList(); const q = $("#lq"); if (q) { q.focus(); q.setSelectionRange(pos, pos); } } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.target.id === "addName")) $("#addBtn").click(); if (e.key === "Enter" && e.target.id === "pw") $("#signIn").click(); });
+  if (new URLSearchParams(location.search).get("view") === "list") setView("list");
 
   load(); render();
 })();
