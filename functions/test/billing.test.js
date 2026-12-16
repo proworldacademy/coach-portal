@@ -507,3 +507,22 @@ test('Full Time sells the 2027 plans; ITF Pro sells the Fall 2026 Full Time pric
   assert.ok(ft.quote.dueCents > 0 && ft.quote.dueCents < 245000);
   assert.ok(!SYNC.expectedProducts().some((x) => /ITF Pro/.test(x.name)), 'the sync does not rename the Full Time product');
 });
+
+/* ── the customized plan (ITF Pro) ── */
+test('customized plan: an owner sets a monthly price for one ITF Pro player; the family gets a subscription Checkout with its own price', async () => {
+  const stripe = fakeStripe({ prices: PRICES.slice(), products: PRODUCTS });
+  const who = { email: 'owner@example.com', owner: true };
+  const out = await CHECKOUT.createCustomSession(stripe, Object.assign({ monthly: 1800, days: ['Wed', 'Mon'], label: 'Tournament schedule', note: 'Top-200 junior, travels half the month.', _today: '2026-12-16', idempotency: 'c1' }, family), who);
+  assert.match(out.url, /^https:\/\/checkout\.stripe\.com\//);
+  const made = stripe._calls.find((c) => c.name === 'prices.create').args;
+  assert.equal(made.unit_amount, 180000); assert.deepEqual(made.recurring, { interval: 'month' }); assert.equal(made.product, 'prod_VSwdkFe4BriwDa'); assert.equal(made.lookup_key, undefined); assert.equal(made.metadata.kind, 'custom');
+  const p = stripe._calls.find((c) => c.name === 'checkout.sessions.create').args.params;
+  assert.equal(p.mode, 'subscription'); assert.equal(p.line_items[0].price, out.price);
+  assert.equal(p.subscription_data.proration_behavior, 'create_prorations'); assert.equal(CAL.dateOfUnixET(p.subscription_data.billing_cycle_anchor), '2027-01-01');
+  const m = p.subscription_data.metadata;
+  assert.deepEqual([m.program, m.plan, m.custom, m.monthly_usd, m.days, m.by, m.plan_label], ['itf', 'custom', 'yes', '1800', 'Mon,Wed', 'staff:owner@example.com', 'Tournament schedule']);
+  assert.match(m.custom_note, /Top-200/); assert.match(p.custom_text.submit.message, /\$1,800 a month/);
+  assert.deepEqual([out.record.monthly, out.record.program, out.record.player], [1800, 'itf', 'Ava Torres']);
+  await assert.rejects(() => CHECKOUT.createCustomSession(stripe, Object.assign({ monthly: 0, note: 'x' }, family), who), /monthly price/);
+  await assert.rejects(() => CHECKOUT.createCustomSession(stripe, Object.assign({ monthly: 1800 }, family), who), /why this price/);
+});

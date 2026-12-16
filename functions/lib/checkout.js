@@ -162,6 +162,41 @@ async function createMonthlySession(stripe, body, opts) {
   return { url: session.url, id: session.id, quote: Object.assign({ lines: q.lines, dueCents: off(q.dueCents), then: q.then, startLabel: q.startLabel, anchor: q.anchor, mode: q.mode }, sib ? { discount: { label: sibLabel, percent: sib, offCents: q.dueCents - off(q.dueCents) } } : {}) };
 }
 
+/* The customized plan (owner, Dec 16, 2026): a pro or high-level player has a schedule and a price the academy sets for them:
+   "we handle it in the backend. We create a customized price for them, and that's it." For ITF Pro only. An owner gives the family,
+   the player, the monthly price, the days and a note; the family gets a link to Stripe Checkout. The plan starts the day they pay:
+   Stripe charges the rest of this month by the day, then the full price on the 1st of every month, on the same card.
+   The price is a real Stripe price made for this one player on the Full Time product (never a catalog price, no lookup key), so the
+   invoice, the Admin list and the family's Billing page all show it. Nothing is hidden: who set it, when and why is kept in
+   customPlans (see index.js) and on the plan's own metadata. */
+const CUSTOM = { program: 'itf', min: 1, max: 20000 };
+async function createCustomSession(stripe, body, who) {
+  const { player, parent, playerName } = validatePeople(Object.assign({}, body, { agree: true }));
+  const prog = CAT.program(CUSTOM.program); if (!prog) throw S.err(500, 'program', 'ITF Pro is not in the catalog.');
+  const usd = Math.round(Number(body.monthly) * 100) / 100;
+  if (!Number.isFinite(usd) || usd < CUSTOM.min || usd > CUSTOM.max) throw S.err(400, 'monthly', `A monthly price from $${CUSTOM.min} to $${CUSTOM.max.toLocaleString('en-US')}.`);
+  const days = (Array.isArray(body.days) ? body.days : []).filter((d) => DOWS.includes(d)).sort((x, y) => DOWS.indexOf(x) - DOWS.indexOf(y));
+  const label = S.clean(body.label, 80) || 'Customized program';
+  const note = S.clean(body.note, 300);
+  if (!note) throw S.err(400, 'note', 'Say in a few words why this price (it is kept with the plan).');
+  const today = body._today || CAL.todayET(); const anchor = CAL.unixET(CAL.nextFirst(today), 6, 0);
+  const customer = await S.findOrCreateCustomer(stripe, parent);
+  const price = await stripe.prices.create({ currency: 'usd', unit_amount: Math.round(usd * 100), recurring: { interval: 'month' }, product: prog.product, nickname: `${prog.short} · ${label} · ${playerName}`.slice(0, 250),
+    metadata: { kind: 'custom', program: prog.id, player: playerName, by: (who && who.email) || '', source: 'proworld-backend' } });
+  const meta = { kind: 'program', custom: 'yes', program: prog.id, program_name: prog.name, plan: 'custom', plan_label: label, monthly_usd: String(usd), days: days.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: 'no', start: today, anchor: String(anchor), qbo_class: prog.qbo, source: 'proworld-backend', by: 'staff:' + ((who && who.email) || ''), custom_note: note };
+  const description = `${prog.short} · ${label}${days.length ? ' · ' + days.join('/') : ''} · ${playerName}`;
+  const money2 = '$' + usd.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(usd) ? 0 : 2 });
+  const session = await stripe.checkout.sessions.create({
+    mode: 'subscription', customer: customer.id, customer_update: { name: 'auto', address: 'auto' }, payment_method_types: ['card'], billing_address_collection: 'auto',
+    line_items: [{ price: price.id, quantity: 1 }],
+    subscription_data: { billing_cycle_anchor: anchor, proration_behavior: 'create_prorations', description, metadata: meta },
+    custom_text: { submit: { message: `${prog.short}, ${label}: ${money2} a month. Today you pay the rest of this month by the day; then ${money2} on the 1st of every month on this card. Cancel from your account any time before the 1st.`.slice(0, 1190) } },
+    success_url: `${SITE}/enroll/done?s={CHECKOUT_SESSION_ID}`, cancel_url: `${SITE}/enroll?p=${prog.id}`,
+    metadata: Object.assign({ price: price.id, description }, meta)
+  }, { idempotencyKey: body.idempotency ? 'custom_' + S.clean(body.idempotency, 60) : undefined });
+  return { url: session.url, id: session.id, price: price.id, record: { player: playerName, parent: parent.name, email: parent.email, program: prog.id, label, monthly: usd, days, note, session: session.id, price: price.id } };
+}
+
 /* ── the plan behind a paid start-month payment ──
    Finds the subscription already created for a session (by its metadata), or creates it: the family's plan on the saved card, anchored
    to the 1st recorded on the session, no proration. Safe to call any number of times (the thank-you page, the nightly sweep, a staff retry). */
@@ -306,4 +341,4 @@ async function sessionStatus(stripe, id, log, ctx) {
 // the clock, replaceable by the tests (their fixtures live in October 2026 and must not age)
 let CLOCK = () => Date.now();
 function _setClock(f) { CLOCK = f || (() => Date.now()); }
-module.exports = { _setClock, monthlyQuote, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
+module.exports = { _setClock, monthlyQuote, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
