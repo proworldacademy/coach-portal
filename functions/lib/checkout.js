@@ -110,12 +110,17 @@ async function createMonthlySession(stripe, body, opts) {
   const sched = plan.days >= prog.days.length ? prog.days : days.sort((a, b) => DOWS.indexOf(a) - DOWS.indexOf(b));
   const q = monthlyQuote(prog.id, plan.id, body.start, body._today, body._now);
   const customer = await S.findOrCreateCustomer(stripe, parent);
-  const pct = siblingPercent(opts); const sib = pct && await hasSibling(stripe, customer.id, playerName) ? pct : 0;
-  const coupon = sib ? await siblingCoupon(stripe, sib) : '';
+  const pct = siblingPercent(opts); let sib = pct && await hasSibling(stripe, customer.id, playerName) ? pct : 0;
+  /* If Stripe will not give the coupon (the key lacks the permission), the family is not stopped: it enrolls at the full price and the
+     plan is flagged, so Admin gives the discount by hand. Owners see the refusal in Admin, Sibling discount. */
+  let coupon = '', sibMissed = '';
+  if (sib) { try { coupon = await siblingCoupon(stripe, sib); } catch (e) { if (e && e.status) throw e; sibMissed = `sibling discount ${sib}% was not applied (Stripe refused the coupon): give it by hand`; } }
+  if (sibMissed) sib = 0;
   const sibLabel = sib ? `${SIBLING.name} ${sib}%` : '';
   const off = (cents) => (sib ? Math.round(cents * (100 - sib) / 100) : cents);
   const meta = { kind: 'program', program: prog.id, program_name: prog.name, plan: plan.id, plan_label: plan.label, days: sched.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', start: q.start, anchor: q.anchorUnix ? String(q.anchorUnix) : '', qbo_class: prog.qbo, source: 'proworld-backend', by: parent.by };
   if (sib) { meta.sibling = String(sib); meta.coupon = coupon; }
+  if (sibMissed) meta.needs_review = sibMissed;
   const description = `${prog.short} · ${plan.label}${sched.length && plan.days < prog.days.length ? ' · ' + sched.join('/') : ''} · ${playerName}`;
   const rules = CAL.RULES.late_policy;
   const late = q.mode === 'cycle' ? '' : ` If a payment is not received by the ${rules.grace_until_day}th, a $${rules.late_fee_usd} late fee applies; training pauses on the ${rules.suspend_day}th and the spot is released on the ${rules.remove_day}th if still unpaid.`;
@@ -341,4 +346,4 @@ async function sessionStatus(stripe, id, log, ctx) {
 // the clock, replaceable by the tests (their fixtures live in October 2026 and must not age)
 let CLOCK = () => Date.now();
 function _setClock(f) { CLOCK = f || (() => Date.now()); }
-module.exports = { _setClock, monthlyQuote, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
+module.exports = { _setClock, monthlyQuote, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
