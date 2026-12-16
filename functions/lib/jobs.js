@@ -137,6 +137,11 @@ async function applyLatePolicy(stripe, today, log, ctx) {
       const monthName = CAL.MONTHS_LONG[CAL.parts(created).m];
       const customer = S.customerId(inv.customer);
       const meta = inv.metadata || {};
+      /* The staff test plan ($3 every 3 days) runs the same steps on a short clock and a $1 fee, so the whole chain can be tested in a week
+         without a $50 charge: notice the day after, $1 fee on day 2, hold on day 3, cancelled on day 5 (Antonio, Dec 15, 2026). */
+      const subMeta = ((inv.parent || {}).subscription_details || {}).metadata || (inv.subscription_details || {}).metadata || {};
+      const staffTest = subMeta.program === 'tester' || ((inv.lines || {}).data || []).some((l) => /Tester Program/i.test(String(l.description || '')));
+      const P = staffTest ? { fee: 1, feeAge: 2, holdAge: 3, removeAge: 5 } : { fee: LATE.late_fee_usd, feeAge: LATE.late_fee_day - 1, holdAge: LATE.suspend_day - 1, removeAge: LATE.remove_day - 1 };
       const family = ctx.db ? await phoneOf(stripe, customer) : null;
       const player = ctx.db ? await ROSTER.findBySubscription(ctx.db, subId) : null;
       const words = { phone: family ? family.phone : '', month: monthName, cents: inv.amount_due, url: inv.hosted_invoice_url || '', player: meta.player || '' };
@@ -147,9 +152,9 @@ async function applyLatePolicy(stripe, today, log, ctx) {
         report.failed.push({ invoice: inv.id, customer });
         log(`payment failed notice ${inv.id} (${monthName})`);
       }
-      if (age >= LATE.late_fee_day - 1 && !meta.late_fee) {
+      if (age >= P.feeAge && !meta.late_fee) {
         const fee = await stripe.invoices.create({ customer, collection_method: 'charge_automatically', auto_advance: true, pending_invoice_items_behavior: 'exclude', description: `Late fee — ${monthName} tuition`, metadata: { kind: 'late_fee', for_invoice: inv.id, player: meta.player || '' } }, { idempotencyKey: `latefee_inv_${inv.id}` });
-        await stripe.invoiceItems.create({ customer, invoice: fee.id, amount: LATE.late_fee_usd * 100, currency: 'usd', description: `Late fee — ${monthName} tuition unpaid after the ${LATE.grace_until_day}th`, metadata: { kind: 'late_fee', for_invoice: inv.id } }, { idempotencyKey: `latefee_item_${inv.id}` });
+        await stripe.invoiceItems.create({ customer, invoice: fee.id, amount: P.fee * 100, currency: 'usd', description: staffTest ? 'Late fee — staff test plan unpaid' : `Late fee — ${monthName} tuition unpaid after the ${LATE.grace_until_day}th`, metadata: { kind: 'late_fee', for_invoice: inv.id } }, { idempotencyKey: `latefee_item_${inv.id}` });
         await stripe.invoices.finalizeInvoice(fee.id);
         try { await stripe.invoices.pay(fee.id); } catch (e) { log(`late fee ${fee.id} not collected yet: ${e.message}`); }
         await stripe.invoices.update(inv.id, { metadata: { late_fee: fee.id, late_fee_on: today } });
@@ -157,14 +162,14 @@ async function applyLatePolicy(stripe, today, log, ctx) {
         log(`late fee ${fee.id} for ${inv.id} (${monthName})`);
         if (ctx.db) await ROSTER.tell(ctx.db, 'late_fee', player, words);
       }
-      if (age >= LATE.suspend_day - 1 && !meta.hold) {
+      if (age >= P.holdAge && !meta.hold) {
         await stripe.subscriptions.update(subId, { metadata: { hold: 'true', hold_since: today, hold_invoice: inv.id } });
         await stripe.invoices.update(inv.id, { metadata: { hold: today } });
         report.holds.push({ invoice: inv.id, subscription: subId });
         log(`hold ${subId} (${inv.id} unpaid since ${created})`);
         if (ctx.db) { const p = await ROSTER.setPlan(ctx.db, subId, { hold: true, holdReason: 'unpaid', holdSince: today, holdInvoice: inv.id, invoiceUrl: inv.hosted_invoice_url || '' }, { log }); await ROSTER.tell(ctx.db, 'hold', p || player, Object.assign({ reason: 'unpaid' }, words)); }
       }
-      if (age >= LATE.remove_day - 1 && !meta.cancelled) {
+      if (age >= P.removeAge && !meta.cancelled) {
         await stripe.subscriptions.cancel(subId, { cancellation_details: { comment: `Unpaid ${monthName} tuition after the ${LATE.remove_day}th — spot released.` } });
         await stripe.invoices.update(inv.id, { metadata: { cancelled: today } });
         report.cancelled.push({ invoice: inv.id, subscription: subId });
