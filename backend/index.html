@@ -434,28 +434,33 @@ const CAMPS=[
 ];
 
 const PROGRAMS=[
-  {id:'fulltime',name:'Full Time Program | Fall 2026',short:'Full Time',cls:'Full Time',category:'Full day program',sport:'Tennis + Fitness + Mental performance',ages:'Ages 10–18',time:'7:45 AM–7:00 PM',days:['Mon','Tue','Wed','Thu','Fri'],
+  {id:'fulltime',name:'Full Time Program',short:'Full Time',cls:'Full Time',category:'Full day program',sport:'Tennis + Fitness + Mental performance',ages:'Ages 13 and over',time:'7:45 AM–7:00 PM',days:['Mon','Tue','Wed','Thu','Fri'],
    blurb:'The complete four-pillar system, every day: '+FOUR_PILLARS+'.',levels:null,
-   plans:[{id:'core',label:'CORE Program (Half Day – 5 Days/week)',sub:'Monthly · half day, 5 days a week',days:5,monthly:2950},{id:'intensive',label:'INTENSIVE Program 9 (Full Day)',sub:'Monthly · full day, 5 days a week',days:5,monthly:3950}],
-   weekly:[{id:'core_w',label:'CORE Program | Weekly',price:725},{id:'intensive_w',label:'INTENSIVE Program | Weekly',price:1100}],
+   plans:[{id:'halfday',label:'Half Day',sub:'Monthly · 2 hours tennis + 1 hour fitness a day, mornings',days:5,monthly:2450},{id:'fullday',label:'Full Day',sub:'Monthly · 4 hours tennis + fitness a day, mornings and afternoons',days:5,monthly:3650},{id:'fulldayprivates',label:'Full Day + Privates',sub:'Monthly · Full Day plus 8 private lessons a month',days:5,monthly:4600}],
+   weekly:[{id:'halfday_w',label:'Half Day | Weekly',price:725},{id:'fullday_w',label:'Full Day | Weekly',price:1095},{id:'fulldayprivates_w',label:'Full Day + Privates | Weekly',price:1345}],
+   packs:[{sessions:10,label:'10 FLEX Sessions | Tennis Only',price:995}],dropin:150,dropinLabel:'Flex session (Tennis)'},
+  {id:'itf',name:'ITF Pro',short:'ITF Pro',cls:'Full Time',category:'Full day program',sport:'Tennis + Fitness + Mental performance',ages:'Ages 13 and over',time:'7:45 AM–7:00 PM',days:['Mon','Tue','Wed','Thu','Fri'],
+   blurb:'For players on the ITF and pro pathway: the full four-pillar day, built around the tournament calendar.',levels:null,
+   plans:[{id:'core',label:'Half Day (5 days a week)',sub:'Monthly · half day, 5 days a week',days:5,monthly:2950},{id:'intensive',label:'Full Day (5 days a week)',sub:'Monthly · full day, 5 days a week',days:5,monthly:3950}],
+   weekly:[{id:'core_w',label:'Half Day | Weekly',price:725},{id:'intensive_w',label:'Full Day | Weekly',price:1100}],
    packs:[{sessions:10,label:'10 FLEX Sessions | Tennis Only',price:995}],dropin:115,dropinLabel:'Drop in (Tennis Only)'},
-  {id:'afterschool',name:'Afterschool | Fall 2026',short:'Afterschool',cls:'Afterschool',category:'Afterschool program',sport:'Tennis + Fitness',ages:'Ages 10–18',time:'4:00–7:00 PM',days:['Mon','Tue','Wed','Thu','Fri'],
+  {id:'afterschool',name:'Afterschool',short:'Afterschool',cls:'Afterschool',category:'Afterschool program',sport:'Tennis + Fitness',ages:'Ages 10–18',time:'4:00–7:00 PM',days:['Mon','Tue','Wed','Thu','Fri'],
    blurb:'Three hours a day: technical training, athletic fitness and match play.',levels:null,
    plans:[{id:'2',label:'2 Days per week',days:2,monthly:695},{id:'3',label:'3 Days per week',days:3,monthly:980},{id:'5',label:'5 Days per week',days:5,monthly:1500}],
    weekly:null,packs:[{sessions:10,label:'10 FLEX Sessions | Tennis Only',price:995}],dropin:115,dropinLabel:'Drop in (Tennis Only)'},
-  {id:'u10adv',name:'10 & Under Advanced | Fall 2026',short:'10U Advanced',cls:'U10',category:'10 & under',sport:'Tennis',ages:'10 & under',time:'4:30–6:00 PM',days:['Mon','Tue','Wed','Thu','Fri'],
+  {id:'u10adv',name:'U10 Advanced',short:'U10 Advanced',cls:'U10',category:'10 & under',sport:'Tennis',ages:'10 & under',time:'4:30–6:00 PM',days:['Mon','Tue','Wed','Thu','Fri'],
    blurb:'The competitive 10 & under group: orange and green ball, match play every week.',levels:null,
    plans:[{id:'2',label:'2 Days per Week',days:2,monthly:525},{id:'3',label:'3 Days per Week',days:3,monthly:745},{id:'5',label:'5 Days per Week',days:5,monthly:1125}],weekly:null,packs:null,dropin:75,dropinLabel:'1 Session'},
-  {id:'u10path',name:'10 & Under Pathway | Fall 2026',short:'10U Pathway',cls:'U10',category:'10 & under',sport:'Tennis',ages:'10 & under',time:'4:30–6:00 PM',days:['Mon','Tue','Wed','Thu','Fri'],
+  {id:'u10path',name:'U10 Pathway',short:'U10 Pathway',cls:'U10',category:'10 & under',sport:'Tennis',ages:'10 & under',time:'4:30–6:00 PM',days:['Mon','Tue','Wed','Thu','Fri'],
    blurb:'Red, orange and green ball. The ProWorld way into the game.',levels:null,
    plans:[{id:'2',label:'2 Days per Week',days:2,monthly:375},{id:'3',label:'3 Days per Week',days:3,monthly:510},{id:'5',label:'5 Days per Week',days:5,monthly:750}],weekly:null,packs:null,dropin:60,dropinLabel:'1 Session'},
-  {id:'tots',name:'4 & Under | Fall 2026',short:'4 & Under',cls:'U10',category:'10 & under',sport:'Tennis',ages:'Ages 2–4',time:'4:30–5:15 PM',days:['Mon','Tue','Wed','Thu','Fri'],
+  {id:'tots',name:'Tots',short:'Tots',cls:'U10',category:'10 & under',sport:'Tennis',ages:'Ages 2–4',time:'4:30–5:15 PM',days:['Mon','Tue','Wed','Thu','Fri'],
    blurb:'ProWorld TOTS: first racquet, first rallies.',levels:null,
    plans:[{id:'2',label:'2 Days per Week',days:2,monthly:250},{id:'3',label:'3 Days per Week',days:3,monthly:330}],weekly:null,packs:null,dropin:40,dropinLabel:'1 Session'},
-  {id:'fitness',name:'Fitness | Fall 2026',short:'Fitness',cls:'Fitness',category:'Fitness',sport:'Fitness',ages:'All ages',time:'By session',days:['Mon','Tue','Wed','Thu','Fri'],
+  {id:'fitness',name:'Fitness',short:'Fitness',cls:'Fitness',category:'Fitness',sport:'Fitness',ages:'All ages',time:'By session',days:['Mon','Tue','Wed','Thu','Fri'],
    blurb:'Athletic fitness with the strength coaches. Sold by the session.',levels:null,
    plans:[],weekly:null,packs:[{sessions:1,label:'1 Session',price:50},{sessions:5,label:'5 Sessions',price:240},{sessions:10,label:'10 Sessions',price:425}],dropin:50,dropinLabel:'1 Session'},
-  {id:'soccer',name:'Soccer | Fall 2026 (5 - 12yrs)',short:'Soccer',cls:'Soccer',category:'Soccer',sport:'Soccer',ages:'Ages 5–12',time:'Tue/Thu 5:00–6:30 PM · Sat 9:00–10:30 AM',days:['Tue','Thu','Sat'],
+  {id:'soccer',name:'Soccer (5 - 12yrs)',short:'Soccer',cls:'Soccer',category:'Soccer',sport:'Soccer',ages:'Ages 5–12',time:'Tue/Thu 5:00–6:30 PM · Sat 9:00–10:30 AM',days:['Tue','Thu','Sat'],
    blurb:'Small-sided training on the turf, 60 minutes of soccer plus 30 of athletic fitness. Technique, speed, decisions. The first session is free.',levels:null,
    plans:[{id:'4',label:'4 Sessions / month',sub:'Monthly · 1 session a week',days:1,monthly:175},{id:'8',label:'8 Sessions / month',sub:'Monthly · 2 sessions a week',days:2,monthly:320},{id:'12',label:'12 Sessions / month',sub:'Monthly · 3 sessions a week',days:3,monthly:420}],weekly:null,packs:null,dropin:50,dropinLabel:'DROP IN',trial:'FREE Trial Session'},
   /* the academy's own staff test: a real card, $3 every 3 days (never on the 1st), reached only through /enroll?p=tester — hidden from the Enroll tab's lists */
@@ -464,6 +469,23 @@ const PROGRAMS=[
    plans:[{id:'3d',label:'Every 3 days',sub:'Renews every 3 days · staff test',days:5,monthly:3,every:{interval:'day',count:3}},{id:'mo',label:'Tester Monthly',sub:'Charged on the 1st · staff test',days:5,monthly:1}],weekly:null,packs:null,dropin:null,dropinLabel:''},
 ];
 const PROG=id=>PROGRAMS.find(p=>p.id===id);
+/* The programs on sale come from the engine's catalog, like the camps (Dec 16, 2026: "update everything"): the names, plans, weeks,
+   packs and drop-in of every program are replaced by what the enrollment page sells, and a program this page did not know (ITF Pro)
+   is added. The list above is only what shows in the first second, before the catalog answers. */
+function syncPrograms(c){
+  if(!c||!Array.isArray(c.programs)||!c.programs.length)return;
+  for(const x of c.programs){
+    let P=PROGRAMS.find(p=>p.id===x.id);
+    if(!P){const like=PROGRAMS.find(p=>p.short===x.short)||PROGRAMS.find(p=>p.id==='fulltime')||PROGRAMS[0];P={id:x.id,cls:like.cls,category:like.category,levels:null};const at=PROGRAMS.findIndex(p=>p.id==='fulltime');PROGRAMS.splice(at<0?PROGRAMS.length:at+1,0,P)}
+    Object.assign(P,{name:x.name,short:x.short,sport:x.sport,ages:x.ages,time:x.time,days:x.days,blurb:x.blurb,hidden:x.hidden===true,
+      plans:(x.plans||[]).map(pl=>Object.assign({id:pl.id,label:pl.label,sub:pl.sub,days:pl.days,monthly:pl.monthly},pl.every?{every:pl.every}:{})),
+      weekly:(x.weekly||[]).length?x.weekly.map(w=>({id:w.id,label:w.label,price:w.price})):null,
+      packs:(x.packs||[]).length?x.packs.map(k=>({sessions:k.sessions,label:k.label,price:k.price})):null});
+    if(x.dropin){P.dropin=x.dropin.price;P.dropinLabel=x.dropin.label}else{P.dropin=null}
+    if(x.trial)P.trial=x.trial.label;
+  }
+  try{if(typeof render==='function')render()}catch(e){/* the next draw has it */}
+}
 /* Private lessons — the Play by Point pro tiers. Price per player; with 2+ players the price is each. */
 const LESSON_TIERS={
   'TIER 150':{1:{30:75,60:150,90:225,120:300},2:{30:56.25,60:112.5,90:168.75,120:225}},
@@ -1153,7 +1175,7 @@ function playerSheet(app,pid){const p=playerById(pid);if(!p)return;if(!p.contact
   smsPlayerBlock(pid);
 }
 function slugId(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'player'}
-const GROUP_OF={fulltime:'ft',afterschool:'as',u10adv:'u10',u10path:'u10',tots:'u10',soccer:'',fitness:''};
+const GROUP_OF={fulltime:'ft',itf:'ft',afterschool:'as',u10adv:'u10',u10path:'u10',tots:'u10',soccer:'',fitness:''};
 function addPlayerSheet(app){openModal(`<h3>Add player</h3><p class="sub">From a Pipedrive lead or a walk-in. A try-out goes on the Try-outs list in the Coach Portal; an enrolled player goes on the roster now (Coach Portal, attendance, Monday with the morning sync) and the coaches are told. The family finishes with the enrollment link.</p><div class="form"><div class="field"><label for="n-first">Player first name</label><input id="n-first"></div><div class="field"><label for="n-last">Last name</label><input id="n-last"></div><div class="field"><label for="n-prog">Program</label><select id="n-prog">${PROGRAMS.map(p=>`<option value="${p.id}">${p.name}</option>`).join('')}</select></div><div class="field"><label for="n-coach">Coach (optional)</label><input id="n-coach" list="n-coaches"><datalist id="n-coaches">${COACHES.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></div><div class="field"><label for="n-parent">Parent</label><input id="n-parent"></div><div class="field"><label for="n-phone">Mobile</label><input id="n-phone" type="tel"></div><div class="field wide"><label for="n-email">Email</label><input id="n-email" type="email"></div><div class="field wide"><label for="n-note">Note for the front desk (goes to Monday)</label><input id="n-note" maxlength="300"></div><div class="field wide"><label>Status</label><div class="chips"><button class="chip" data-st="tryout" aria-pressed="true">Try-out first</button><button class="chip" data-st="active" aria-pressed="false">Enrolled (then send the payment link)</button></div></div></div><div class="actions"><button class="btn" id="m-save">Add</button><button class="btn ghost" id="m-close">Back</button></div>`);
   let st='tryout';$('#modal').querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{st=b.dataset.st;$('#modal').querySelectorAll('[data-st]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
   $('#m-save').onclick=async()=>{const first=$('#n-first').value.trim(),last=$('#n-last').value.trim();const name=(first+' '+last).trim();if(!first){toast('Add the player\'s name.');return}const prog=$('#n-prog').value;const P=PROG(prog);const t=Date.now();const by=DB.ctx.name||DB.ctx.email;const parent=$('#n-parent').value.trim(),phone=$('#n-phone').value.trim(),email=$('#n-email').value.trim(),coach=$('#n-coach').value.trim(),note=$('#n-note').value.trim();const btn=$('#m-save');btn.disabled=true;
@@ -1641,7 +1663,7 @@ function pickRole(ctx){
 function monthStart(){return iso(new Date(TODAY.getFullYear(),TODAY.getMonth(),1))}
 async function connect(ctx){
   DB.ctx=ctx;DB.fs=PWAuth.fs();if(!DB.fs){render();return}
-  fetch('/api/catalog',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(c=>{CATL=c;if(c&&Array.isArray(c.camps)&&c.camps.length){CAMPS.splice(0,CAMPS.length,...c.camps.map(x=>({id:x.id,name:x.name,dates:x.dates,ages:x.ages,d:x.blurb,options:x.options.map(o=>({id:o.id,l:o.label,p:o.price}))})));if(state.view==='account')render()}}).catch(()=>{});   // the camps on sale come from the engine's catalog (winter, spring, summer land here on their own)
+  fetch('/api/catalog',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(c=>{CATL=c;syncPrograms(c);if(c&&Array.isArray(c.camps)&&c.camps.length){CAMPS.splice(0,CAMPS.length,...c.camps.map(x=>({id:x.id,name:x.name,dates:x.dates,ages:x.ages,d:x.blurb,options:x.options.map(o=>({id:o.id,l:o.label,p:o.price}))})));if(state.view==='account')render()}}).catch(()=>{});   // the camps on sale come from the engine's catalog (winter, spring, summer land here on their own)
   const fs=DB.fs;let lastRoster=-1;
   const rerender=(why)=>{if(!DB.ready)return;if(state.view==='privates'||state.view==='enroll'||state.view==='messages'){if(why!=='players'||state.players.length===lastRoster)return}if(why==='players')lastRoster=state.players.length;render()};
   try{const d=await fs.doc('backend/state').get();if(d.exists)applyShared(d.data())}catch(e){console.error('backend/state',e)}
