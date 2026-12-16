@@ -168,3 +168,25 @@ test('the weekly review: what families asked, from the app and the website, with
   assert.equal(r.topics[0].topic, 'Prices and billing'); assert.equal(r.topics[0].n, 3); assert.ok(r.topics.some((t) => t.topic === 'Courts'));
   assert.equal(r.unanswered.length, 1); assert.match(B.headline(r), /4 questions .* 1 sent to Admin, 1 waiting/);
 });
+
+test('a client with a card on file pays with it, without the payment page; a refused card falls back to the page', async () => {
+  const db = fresh(); C._clock(null); SCH._clock(null); const CALm = require('../lib/calendar'); const d = CALm.addDays(C.nowET(Date.now()).date, 3); const out = { email: 'pat@example.test', name: 'Pat Example' }; const said = []; const mail = []; let ok = true; let has = true; const charged = [];
+  const deps = { checkout: async (o) => ({ url: 'https://pay.example/' + o.id, id: 'cs_1' }), paid: async () => ({ paid: true, intent: 'pi_page' }), refund: async (o) => { said.push('refund ' + o.intent); return { id: 're_1' }; },
+    card: async () => (has ? { customer: 'cus_secret', pm: 'pm_secret', brand: 'Visa', last4: '4417' } : null), charge: async (o) => { charged.push(o.cents); return ok ? { ok: true, intent: 'pi_card' } : { ok: false }; }, tellDesk: async (t) => said.push(t), tellFamily: async (e, m) => mail.push(m.text) };
+  // the sheet is told which card, and nothing more than the brand and the last four digits
+  const l = await SCH.rentList(db, out, deps); assert.deepEqual(l.card, { brand: 'Visa', last4: '4417' }); assert.ok(!/cus_secret|pm_secret/.test(JSON.stringify(l)));
+  assert.equal((await SCH.rentList(db, Object.assign({ member: true }, out), deps)).card, undefined);                    // an academy family pays nothing, so no card is shown
+  // not chosen: the payment page, as before
+  const p = await SCH.rentBook(db, out, { date: d, start: 9, court: '5' }, deps); assert.match(p.pay, /pay\.example/); assert.equal(charged.length, 0); await SCH.rentCancel(db, out, { id: p.id }, deps);
+  // chosen: charged at once, confirmed, told once
+  const b = await SCH.rentBook(db, out, { date: d, start: 10, dur: 90, court: '5', card: true }, deps); assert.equal(b.charged, true); assert.equal(b.pay, undefined); assert.deepEqual(charged, [3000]); assert.ok(!/cus_secret|pm_secret/.test(JSON.stringify(b)));
+  const row = (await SCH.rentList(db, out, deps)).list[0]; assert.equal(row.pending, false); assert.equal(row.paid, 3000);
+  assert.equal(said.filter((t) => /Paid \$30\.00 by card \(the card on file\)/.test(String(t))).length, 1); assert.match(mail[0], /Visa ending 4417/);
+  assert.equal((await SCH.rentConfirm(db, out, { id: b.id }, deps)).status, 'confirmed'); assert.equal(said.filter((t) => /Paid \$30\.00/.test(String(t))).length, 1);
+  // canceled 24 hours or more ahead: that same payment is refunded
+  const c = await SCH.rentCancel(db, out, { id: b.id }, deps); assert.equal(c.refunded, true); assert.ok(said.includes('refund pi_card'));
+  // the bank says no: the court stays held and the payment page opens
+  ok = false; const f = await SCH.rentBook(db, out, { date: d, start: 12, court: '6', card: true }, deps); assert.match(f.pay, /pay\.example/); assert.equal(f.cardFailed, true); assert.equal((await SCH.rentList(db, out, deps)).list[0].pending, true);
+  // no card on file any more: the page, and no charge is tried
+  await SCH.rentCancel(db, out, { id: f.id }, deps); has = false; const n = charged.length; const g = await SCH.rentBook(db, out, { date: d, start: 14, court: '6', card: true }, deps); assert.match(g.pay, /pay\.example/); assert.equal(charged.length, n);
+});
