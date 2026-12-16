@@ -526,3 +526,15 @@ test('customized plan: an owner sets a monthly price for one ITF Pro player; the
   await assert.rejects(() => CHECKOUT.createCustomSession(stripe, Object.assign({ monthly: 0, note: 'x' }, family), who), /monthly price/);
   await assert.rejects(() => CHECKOUT.createCustomSession(stripe, Object.assign({ monthly: 1800 }, family), who), /why this price/);
 });
+
+test('sibling discount: when Stripe refuses the coupon the family still enrolls, at the full price, and the plan is flagged', async () => {
+  const stripe = fakeStripe({ prices: PRICES.slice(), products: PRODUCTS, subscriptions: [] });
+  const base = { kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13 };
+  const first = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, base, family, { idempotency: 'r1' }));
+  stripe._db.subscriptions.push({ id: 'sub_r', customer: stripe._db.customers[0].id, status: 'active', metadata: { kind: 'program', player: 'Ava Torres' }, items: { data: [] } });
+  stripe.coupons.create = async () => { throw Object.assign(new Error('The provided key does not have the required permissions.'), { type: 'StripePermissionError' }); };
+  const out = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, base, family, { player: { first: 'Ben', last: 'Torres', dob: '2016-03-01' }, idempotency: 'r2' }));
+  assert.equal(out.quote.discount, undefined); assert.equal(out.quote.dueCents, first.quote.dueCents);
+  const calls = stripe._calls.filter((c) => c.name === 'checkout.sessions.create'); const p = calls[calls.length - 1].args.params;
+  assert.match(p.metadata.needs_review, /sibling discount 10% was not applied/); assert.equal(p.metadata.sibling, undefined);
+});

@@ -565,8 +565,10 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
           await ref.set({ siblingPercent: Math.round(n * 100) / 100, siblingBy: who.email, siblingAt: Date.now() }, { merge: true });
           logger.info('sibling discount set', { percent: n, by: who.email });
         }
-        const d = await ref.get(); const v = d.exists ? (d.data() || {}).siblingPercent : undefined;
-        return send(res, 200, { percent: v === undefined ? base : Number(v), standard: base });
+        const d = await ref.get(); const v = d.exists ? (d.data() || {}).siblingPercent : undefined; const pct = v === undefined ? base : Number(v);
+        /* the coupon the discount needs: made now if it is missing, so a refusal by Stripe is seen here and not by a family at checkout */
+        let coupon = pct > 0 ? 'ready' : 'off'; if (pct > 0) { try { await CHECKOUT.siblingCoupon(stripe, pct); } catch (e) { coupon = 'Stripe did not accept the coupon: ' + String(e.message || e.type || '').slice(0, 240); logger.error('sibling coupon refused', { type: e.type, message: e.message }); } }
+        return send(res, 200, { percent: pct, standard: base, coupon });
       }
       if (route === 'GET /admin/ledger') {
         const pid = S.clean(req.query.player, 60); if (!pid) throw S.err(400, 'player', 'Which player?');
@@ -604,7 +606,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* A customized plan for one ITF Pro player: an owner sets the monthly price; the family gets a Checkout link. Kept in customPlans. */
       if (route === 'POST /admin/custom-plan') {
         if (!who.owner) throw S.err(403, 'owner', 'A customized price is set by an owner.');
-        const out = await CHECKOUT.createCustomSession(stripe, b, who);
+        let out; try { out = await CHECKOUT.createCustomSession(stripe, b, who); } catch (e) { if (e.status) throw e; logger.error('custom plan: Stripe refused', { type: e.type, message: e.message }); throw S.err(502, 'stripe', 'Stripe did not accept it: ' + String(e.message || e.type || 'no reason given').slice(0, 300)); }   // owners only: the real reason, not the family wording
         try { await ctx.db.collection('customPlans').add(Object.assign({}, out.record, { by: who.email, at: Date.now(), state: 'link sent' })); } catch (e) { logger.warn('custom plan: the record was not kept', { message: e.message }); }
         logger.info('custom plan link', { session: out.id, monthly: out.record.monthly, by: who.email });
         return send(res, 200, { url: out.url, id: out.id, monthly: out.record.monthly, label: out.record.label, player: out.record.player });
