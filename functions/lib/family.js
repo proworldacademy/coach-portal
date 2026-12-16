@@ -542,7 +542,7 @@ function renewOf(p, today) {
   const prog = CAT.PROGRAMS.find((x) => nm(x.name) === nm(en.programName));
   const plan = String(en.pbp.plan || ''); const first = CAL.parts(today); const start = `${first.m === 11 ? first.y + 1 : first.y}-${String(first.m === 11 ? 1 : first.m + 2).padStart(2, '0')}-01`;
   const month = CAL.MONTHS_LONG[first.m === 11 ? 0 : first.m + 1];
-  const base = { month, start, programName: en.programName || '', planName: plan };
+  const base = { month, start, programName: CAT.display(en.programName || ''), planName: plan };
   if (!prog || en.pbp.bySession) return Object.assign(base, { online: false });
   let pick = null;
   if (prog.id === 'fulltime') pick = /intensive/i.test(plan) ? 'intensive' : /core/i.test(plan) && /month/i.test(plan) ? 'core' : null;
@@ -584,7 +584,7 @@ async function me(db, stripe, who, opts) {
       coach: firstName(p.coach), coach2: firstName(p.coach2), coaches: coachesOf(p).map((c) => ({ key: c.key, name: c.name })), status: p.status || 'active', source: p.source || '',
       renew: renewOf(p, today),
       enroll: en.program || en.subscription || en.programName || (Array.isArray(en.days) && en.days.length) ? {   // a player brought over from Play by Point has days and a program name, no plan here yet
-        program: en.program || '', time: (en.pbp && en.pbp.time) || en.time || '', times: require('./coachcal').timesByDay(en), programName: en.programName || (prog ? prog.name : ''), programShort: en.programShort || (prog ? prog.short : ''), plan: en.plan || '', planLabel: en.planLabel || '', days: Array.isArray(en.days) ? en.days : [], start: en.start || '', monthly: en.monthly || null, status: en.status || '', hold: !!en.hold, holdReason: en.holdReason || '', endsOn: en.endsOn || null, next: en.next || null, subscription: en.subscription || '' } : null,
+        program: en.program || '', time: (en.pbp && en.pbp.time) || en.time || '', times: require('./coachcal').timesByDay(en), programName: CAT.display(en.programName || (prog ? prog.name : '')), programShort: CAT.display(en.programShort || (prog ? prog.short : '')), plan: en.plan || '', planLabel: en.planLabel || '', days: Array.isArray(en.days) ? en.days : [], start: en.start || '', monthly: en.monthly || null, status: en.status || '', hold: !!en.hold, holdReason: en.holdReason || '', endsOn: en.endsOn || null, next: en.next || null, subscription: en.subscription || '' } : null,
       purchases: (Array.isArray(p.purchases) ? p.purchases : []).slice(-10).reverse().map((x) => ({ at: x.at, label: x.label, cents: x.cents, kind: x.kind, sessions: x.sessions || 0, hours: x.hours || 0 })),
       attendance: att[p.id],
       flex: isFlex(p), sessions: menuOf(p), people: await perH[p.id].people(),

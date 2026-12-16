@@ -161,11 +161,18 @@ function oneTimeLines() {
 function program(id) { return PROGRAMS.find((p) => p.id === id) || null; }
 function plan(programId, planId) { const p = program(programId); return p ? p.plans.find((x) => x.id === String(planId)) || null : null; }
 /* What the public page and the backend need, without Stripe ids. */
-function publicCatalog() {
-  return { programs: PROGRAMS.map((p) => ({ id: p.id, name: p.name, short: p.short, sport: p.sport, ages: p.ages, time: p.time, days: p.days, blurb: p.blurb, hidden: p.hidden === true,
+/* The names a family reads (Antonio, Dec 16, 2026: "match the website"; plan R-002): no term label, and the young groups under
+   the website's names: Tots (ages 2 to 4), U10 Pathway (5 to 10), U10 Advanced (7 to 10). The catalog `name` stays as it is:
+   it is the Stripe product name and the key the Play by Point import matches on. */
+const DISPLAY = { u10adv: { name: 'U10 Advanced', short: 'U10 Advanced', ages: 'Ages 7–10' }, u10path: { name: 'U10 Pathway', short: 'U10 Pathway', ages: 'Ages 5–10' }, tots: { name: 'Tots', short: 'Tots', ages: 'Ages 2–4' } };
+function display(name) {
+  return String(name || '').replace(/\s*\|\s*Fall 2026/i, '').replace(/^10\s*&\s*Under\s+(Advanced|Pathway)\b/i, 'U10 $1').replace(/^10U\s+(Advanced|Pathway)\b/i, 'U10 $1').replace(/^4\s*&\s*Under\b/i, 'Tots').trim();
+}
+function publicCatalog(today) {
+  return { programs: PROGRAMS.map((p) => ({ id: p.id, name: (DISPLAY[p.id] || {}).name || display(p.name), short: (DISPLAY[p.id] || {}).short || display(p.short), sport: p.sport, ages: (DISPLAY[p.id] || {}).ages || p.ages, time: p.time, days: p.days, blurb: p.blurb, hidden: p.hidden === true,
     plans: p.plans.map(({ id, label, sub, days, monthly, every }) => Object.assign({ id, label, sub, days, monthly }, every ? { every } : {})), weekly: (p.weekly || []).map(({ id, label, price, lookup }) => ({ id, label, price, lookup })),
     packs: (p.packs || []).map(({ id, sessions, label, price, lookup }) => ({ id, sessions, label, price, lookup })), dropin: p.dropin ? { label: p.dropin.label, price: p.dropin.price, lookup: p.dropin.lookup } : null, trial: p.trial ? { label: p.trial.label, price: p.trial.price, lookup: p.trial.lookup } : null })),
-    camps: CAMPS.map((c) => ({ id: c.id, name: c.name, dates: c.dates, ages: c.ages, blurb: c.blurb, options: c.options.map(({ id, label, price, lookup }) => ({ id, label, price, lookup })) })),
+    camps: CAMPS.filter((c) => !today || !c.to || c.to >= today).map((c) => ({ id: c.id, name: c.name, dates: c.dates, ages: c.ages, blurb: c.blurb, options: c.options.map(({ id, label, price, lookup }) => ({ id, label, price, lookup })) })),
     lessonPackages: LESSON_PACKAGES.map(({ id, label, hours, price }) => ({ id, label, hours, price })), pros: PROS, tiers: Object.fromEntries(Object.entries(LESSON_TIERS).map(([k, v]) => [k, { 1: v[1], 2: v[2], 3: v[3], 4: v[4] }])) };
 }
 
@@ -175,4 +182,4 @@ function campsComing(today) {
   for (const c of CAMPS) { if (!c.to || c.to < today) continue; const title = String(c.name).split('|').pop().trim(); const g = by.get(title) || { title, from: c.from, to: c.to, dates: String(c.dates || '').split('·')[0].trim(), ids: [] }; g.ids.push(c.id); if (c.from < g.from) g.from = c.from; by.set(title, g); }
   return Array.from(by.values()).sort((a, b) => (a.from < b.from ? -1 : 1));
 }
-module.exports = { campsComing, PROGRAMS, CAMPS, LESSON_PACKAGES, LESSON_TIERS, PROS, COURTS, MEMBERSHIP, oneTimeLines, program, plan, publicCatalog, cycleOf, cycleWord };
+module.exports = { campsComing, PROGRAMS, CAMPS, LESSON_PACKAGES, LESSON_TIERS, PROS, COURTS, MEMBERSHIP, oneTimeLines, program, plan, publicCatalog, display, cycleOf, cycleWord };
