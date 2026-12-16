@@ -522,7 +522,7 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
   function dictateCard() {
     if (!ctx.owner) return; const box = $("dictate-card"); if (!box || box.dataset.on) return; box.dataset.on = "1"; box.hidden = false;
     const state = (t, bad) => { $("dictate-state").innerHTML = t ? '<b style="color:' + (bad ? "#B42318" : "inherit") + '">' + esc(t) + "</b>" : ""; };
-    api("dictate").then((j) => state(j && j.ready ? "Set. The microphone shows on the text boxes." : "Not set yet: no microphone shows.", !(j && j.ready))).catch(() => state(""));
+    api("dictate").then((j) => state(j && j.ready ? "Set. The microphone shows on the text boxes." : "No key saved: the microphone still works in Chrome, Edge and Safari, with the browser's own dictation, free. A key is only needed for the phone app and browsers that cannot listen.", false)).catch(() => state(""));
     $("dictate-form").addEventListener("submit", async (e) => { e.preventDefault(); const key = $("dictate-key").value.trim(); if (!key) { state("Paste the key first.", true); return; }
       try { await api("dictate", { key }); $("dictate-key").value = ""; try { sessionStorage.removeItem("pw-dictate"); } catch (x) { /* fine */ } state("Set. The microphone shows on the text boxes."); } catch (x) { state(x.message || String(x), true); } });
   }
