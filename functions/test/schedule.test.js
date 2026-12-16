@@ -186,7 +186,18 @@ test('a client with a card on file pays with it, without the payment page; a ref
   // canceled 24 hours or more ahead: that same payment is refunded
   const c = await SCH.rentCancel(db, out, { id: b.id }, deps); assert.equal(c.refunded, true); assert.ok(said.includes('refund pi_card'));
   // the bank says no: the court stays held and the payment page opens
-  ok = false; const f = await SCH.rentBook(db, out, { date: d, start: 12, court: '6', card: true }, deps); assert.match(f.pay, /pay\.example/); assert.equal(f.cardFailed, true); assert.equal((await SCH.rentList(db, out, deps)).list[0].pending, true);
+    ok = false; const f = await SCH.rentBook(db, out, { date: d, start: 12, court: '6', card: true }, deps); assert.match(f.pay, /pay\.example/); assert.equal(f.cardFailed, true); assert.equal((await SCH.rentList(db, out, deps)).list[0].pending, true);
   // no card on file any more: the page, and no charge is tried
   await SCH.rentCancel(db, out, { id: f.id }, deps); has = false; const n = charged.length; const g = await SCH.rentBook(db, out, { date: d, start: 14, court: '6', card: true }, deps); assert.match(g.pay, /pay\.example/); assert.equal(charged.length, n);
+});
+
+test('a refund the card processor refuses is written down and left to the admin team, never called refunded', async () => {
+  const db = fresh(); C._clock(null); SCH._clock(null); const CALm = require('../lib/calendar'); const d = CALm.addDays(C.nowET(Date.now()).date, 3); const out = { email: 'pat@example.test', name: 'Pat Example' }; const said = []; const mail = [];
+  const deps = { checkout: async (o) => ({ url: 'https://pay.example/' + o.id, id: 'cs_1' }), paid: async () => ({ paid: true, intent: 'pi_1' }), refund: async () => { const e = new Error('The provided key does not have the required permissions'); e.type = 'StripePermissionError'; throw e; }, tellDesk: async (t) => said.push(t), tellFamily: async (e, m) => mail.push(m.text) };
+  const b = await SCH.rentBook(db, out, { date: d, start: 10, court: '5' }, deps); await SCH.rentConfirm(db, out, { id: b.id }, deps);
+  const pending = (await SCH.rentList(db, out)).list; assert.equal(pending[0].until, 0, 'a paid court is not on hold');
+  const c = await SCH.rentCancel(db, out, { id: b.id }, deps); assert.equal(c.paid, true); assert.equal(c.refunded, false);
+  assert.ok(said.some((t) => /REFUND NEEDED: \$20\.00/.test(t))); assert.ok(mail.some((t) => /being handled by the admin team/.test(t)));
+  assert.equal(db._docs.get('rentals/' + b.id).refundError, 'StripePermissionError');
+  const b2 = await SCH.rentBook(db, out, { date: CALm.addDays(d, 1), start: 10, court: '5' }, deps); assert.ok((await SCH.rentList(db, out)).list[0].until > Date.now(), 'a court waiting for payment says until when it is held'); assert.ok(b2.pay);
 });
