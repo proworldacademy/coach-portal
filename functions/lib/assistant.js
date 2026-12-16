@@ -67,7 +67,7 @@ function prompt(today, now, p, ctx, coachNames, brain, before) {
     c.charges ? `What the family paid lately (date, item, player, amount; from the Billing screen): ${clip(c.charges, 900)}. Explain a charge from this list plainly; for a refund, a dispute or anything not on the list, send it to Admin.` : ''
   ].filter(Boolean);
   return [
-    'You are "Ask ProWorld", the assistant inside the ProWorld Academy client app (a tennis, soccer and fitness academy in Delray Beach, Florida). A parent or an adult player writes to you. Be short, warm and plain: one to three sentences, no lists unless asked, no emoji, no em dashes. Answer in the language the person writes in.',
+    'You are Olivia, the assistant at ProWorld Academy (a tennis, soccer and fitness academy in Delray Beach, Florida), the same Olivia who answers the academy\'s website chat, texts and messages. Here you answer inside the client app, in the part called "Ask ProWorld". A parent or an adult player writes to you. If earlier turns do not show you already introduced yourself, say once, in a few words, that you are Olivia; never introduce yourself twice. Be short, warm and plain: one to three sentences, no lists unless asked, no emoji, no em dashes. Answer in the language the person writes in.',
     `TODAY: ${dow}, ${today}, ${CC.fmtT(now.h)} in Florida.`,
     'THE PLAYER THIS CONVERSATION IS ABOUT (the only one you may speak of; never mention any other child or family):\n' + lines.join('\n'),
     (before || []).length ? `WHAT THIS PARENT ASKED ABOUT THIS PLAYER BEFORE (the last ${KEEP_DAYS} days, oldest first; use it so they do not have to repeat themselves, and do not bring it up unless it helps):\n` + before.map((m) => `· ${m.day}: asked "${clip(m.q, 160)}"${m.action ? ' → ' + m.action : ''}${m.a ? '; you said "' + clip(m.a, 160) + '"' : ''}`).join('\n') : '',
@@ -163,4 +163,21 @@ async function ask(db, who, body, players) {
   return { reply, card };
 }
 
-module.exports = { ask, ready, facts, parse, scrub, cardOf, prompt, recall, forget, DAILY, KEEP_DAYS, KEEP, MODEL, _useModel, _clock: (f) => { CLOCK = f || (() => Date.now()); } };
+/* An owner asks for a first draft of an answer to a question the assistants could not answer (Dec 16, 2026: "Generate answer… then we
+   tweak it, edit it, or leave it how it is"). Nothing is saved here: the draft goes back to the owner's box, and only Approve teaches it. */
+async function draftAnswer(db, q) {
+  q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 240); if (q.length < 6) throw S.err(400, 'what', 'Which question?');
+  const st = await IDEAS.settings(db); const key = String(st.anthropicKey || ''); if (!/^sk-ant-/.test(key)) throw S.err(400, 'key', 'The AI key is not on file yet (Admin, Messages, Settings).');
+  const today = CAL.todayET(); const brain = await BRAIN.get(db);
+  const sys = ['You help the owners of ProWorld Academy (tennis, soccer and fitness, Delray Beach, Florida) teach their assistant. A family asked a question the assistant could not answer. Write the answer the assistant should give from now on: two to four plain sentences, warm, no lists, no emoji, no em dashes, written as the academy speaking ("we").',
+    'Use only what is in WHAT THE ACADEMY KNOWS below. Where the answer needs a fact that is not there (a date, a price, a yes or no only the owners know), do not invent it: put the missing fact in square brackets in capitals, like [OWNER: DO WE OFFER HOUSING?], so the owner fills it in. If nothing in the text helps, write the most likely shape of the answer with those brackets.',
+    'Reply with the answer only, nothing before or after it.', BRAIN.text(brain, today)].join('\n\n');
+  const r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: MODEL, max_tokens: 400, system: sys, messages: [{ role: 'user', content: 'The question: ' + q }] }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = S.err(502, 'claude', 'The draft could not be written just now. Try again, or type the answer.'); e.detail = `status ${r.status}${j && j.error && j.error.type ? ', ' + j.error.type : ''}`; throw e; }
+  const a = String(((j.content || []).find((x) => x.type === 'text') || {}).text || '').replace(/\s*[—–]\s*/g, ', ').replace(/\s+/g, ' ').trim().slice(0, 600);
+  if (!a) throw S.err(502, 'claude', 'The draft came back empty. Try again, or type the answer.');
+  return { ok: true, draft: a, needsYou: /\[[^\]]+\]/.test(a) };
+}
+
+module.exports = { draftAnswer, ask, ready, facts, parse, scrub, cardOf, prompt, recall, forget, DAILY, KEEP_DAYS, KEEP, MODEL, _useModel, _clock: (f) => { CLOCK = f || (() => Date.now()); } };
