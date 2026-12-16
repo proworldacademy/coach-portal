@@ -213,3 +213,21 @@ test('court price: $20 an hour for everybody; free courts are a setting, off by 
   assert.equal(await SCH.rentFree(db, true, null), true);                                   // the membership setting turned on
   assert.equal(await SCH.rentFree(db, false, null), false);                                 // still not for an outside renter
 });
+
+test('F-101: the same court and hour reserved twice in a day gets its own payment request each time', async () => {
+  const db = fresh(); const CALm = require('../lib/calendar'); const d = CALm.addDays(CALm.todayET(), 2); const out = { email: 'pat@example.test', name: 'Pat Example' }; const seen = [];
+  const deps = { checkout: async (o) => { seen.push(o); return { url: 'https://pay.example/' + o.id, id: 'cs_' + seen.length }; }, paid: async () => ({ paid: false }), tellDesk: async () => {}, tellFamily: async () => {} };
+  const a = await SCH.rentBook(db, out, { date: d, start: 7, dur: 60, court: '1' }, deps); await SCH.rentCancel(db, out, { id: a.id }, deps);
+  SCH._clock(() => NOW + 60000);   // a minute later
+  const b = await SCH.rentBook(db, out, { date: d, start: 7, dur: 60, court: '1' }, deps); SCH._clock(() => NOW); assert.equal(a.id, b.id, 'the same court and hour is the same booking id');
+  assert.ok(seen[0].at && seen[1].at && seen[0].at !== seen[1].at, 'each hold carries its own time');
+  assert.notEqual(SCH.rentKey.page(seen[0]), SCH.rentKey.page(seen[1])); assert.notEqual(SCH.rentKey.card(seen[0]), SCH.rentKey.card(seen[1]));
+  assert.equal(SCH.rentKey.page(seen[0]), SCH.rentKey.page(Object.assign({}, seen[0])), 'a repeat of the very same request is still recognised');
+  assert.notEqual(SCH.rentKey.refund({ id: a.id, intent: 'pi_1' }), SCH.rentKey.refund({ id: a.id, intent: 'pi_2' }), 'a second payment of the same slot can be refunded too');
+  // when the payment page cannot be opened, the reason is kept for the owners and the court is free again
+  const bad = Object.assign({}, deps, { checkout: async () => { const e = new Error('no'); e.type = 'StripeIdempotencyError'; throw e; } });
+  await SCH.rentCancel(db, out, { id: b.id }, deps);
+  await assert.rejects(SCH.rentBook(db, out, { date: d, start: 7, dur: 60, court: '1' }, bad), (e) => e.status === 502);
+  assert.equal((await db.doc('rentals/' + a.id).get()).data().payError, 'StripeIdempotencyError');
+  assert.ok((await SCH.rentSlots(db, out, { date: d, start: 7, dur: 60 })).courts.some((c) => c.id === '1'));
+});

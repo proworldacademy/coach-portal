@@ -627,7 +627,9 @@ async function enrollInfo(db, stripe, who, opts) {
   try { const bill = await billing(stripe, customers, opts.today || CAL.todayET()); running = (bill.subscriptions || []).filter((x) => RUNNING_PLAN.includes(x.status) && x.player).map((x) => String(x.player).trim().toLowerCase()); } catch (e) { running = []; }
   list.forEach((x) => { x.plan = running.includes(x.name.toLowerCase()); });
   const pct = Number(opts.siblingPercent) || 0;
-  return { parent: { name: (main && main.name) || who.name || guardian || '', email: (main && main.email) || who.email, phone }, players: list, running, sibling: running.length && pct > 0 && pct < 100 ? pct : 0, card: customers.some((c) => c.hasCard) };
+  /* The parent's own name (F-100, Dec 16, 2026): the profile first, as Home greets them and the invoice names them; the name Stripe holds is the
+     cardholder's (the test family showed "Lorenzo Cava") and is only the last resort. */
+  return { parent: { name: S.clean(opts.profileName || who.name || guardian || (main && main.name) || '', 100), email: (main && main.email) || who.email, phone }, players: list, running, sibling: running.length && pct > 0 && pct < 100 ? pct : 0, card: customers.some((c) => c.hasCard) };
 }
 
 /* ── the family's Stripe account page (card, invoices, receipts) ── */

@@ -213,6 +213,14 @@ async function rentPaid(ref, id, x, email, intent, deps, how) {
   try { if (deps.tellFamily) await deps.tellFamily(email, { subject: `Court reserved: ${when}`, text: ['Hello,', '', 'Your court is reserved and paid.', '', `When: ${when} (${x.dur} minutes)`, `Where: ${where}`, `Paid: ${usd(x.price)}${how ? ' with ' + how : ''}`, '', 'To cancel, open the app and tap Cancel beside the court. Canceled 24 hours or more before it starts, the card is refunded in full. Later than that it is not refunded.', '', 'ProWorld Academy · 651 Egret Cir, Delray Beach', '(561) 403-0008'].join('\n'), push: { title: 'Court reserved', body: `${when}, ${where}.`, url: '/family', tag: id } }); } catch (e) { /* same */ }
   return { when, where };
 }
+/* F-101 (Dec 16, 2026): Stripe remembers a request key for 24 hours and refuses the same key with other details. The keys were built from the
+   court, day and hour alone, so reserving the same court and time twice in a day failed ("The payment page could not be opened"), and a second
+   payment with the card on file would have been answered with the first, already refunded, payment. Every hold now has its own keys. */
+const rentKey = {
+  page: (o) => `court_${o.id}_${o.cents}_${o.at}`,
+  card: (o) => `court_card_${o.id}_${o.cents}_${o.at}`,
+  refund: (o) => `court_refund_${o.id}_${o.intent}`
+};
 async function rentBook(db, who, body, deps) {
   await rentSweep(db); const r = await rentRules(db); const today = CAL.todayET(); const now = CC.nowET(); const date = String(body.date || ''); const start = Number(body.start); const dur = rentDur(body.dur, r);
   if (!isDate(date) || date < today || date > CAL.addDays(today, r.aheadDays) || !Number.isFinite(start)) throw S.err(400, 'slot', 'Pick a day and a time.');
@@ -223,21 +231,22 @@ async function rentBook(db, who, body, deps) {
   const id = 'rent_' + date.replace(/-/g, '') + '_' + court + '_' + String(Math.round(start * 100)).padStart(4, '0'); const ref = db.doc('rentals/' + id);
   const name = who.name || email; let held = null; const paid = !who.member; const cents = paid ? Math.round(r.hourCents * dur / 60) : 0;
   if (paid && !(deps && deps.checkout)) throw S.err(503, 'pay', 'Card payments are not available right now. Please try again in a moment.');
+  const at = CLOCK();   // when this hold was made: it tells two holds of the same court and hour apart (F-101)
   await db.runTransaction(async (t) => {
     held = await COURTS.holdIn(t, db, { date, court, start, durMin: dur, ref: id, what: 'rental', label: 'Rental · ' + name, player: name, by: email });
-    t.set(ref, { email, name, date, start, dur, court, price: cents, status: paid ? 'pending' : 'confirmed', expires: paid ? CLOCK() + r.holdMin * 60000 : 0, at: CLOCK() });
+    t.set(ref, { email, name, date, start, dur, court, price: cents, status: paid ? 'pending' : 'confirmed', expires: paid ? CLOCK() + r.holdMin * 60000 : 0, at });
   });
   const when = CC.whenText(date, start);
   /* Not an academy family: the court is held while they pay by card. It is theirs once the payment is through. */
   if (paid && body.card) {
     /* they chose the card on file: charged now, no payment page. If the bank says no or wants a check, the payment page opens instead. */
     const card = await rentCard(who, deps); let done = null;
-    if (card) { try { done = await deps.charge({ id, email, name, cents, card, label: `Court rental · ${held.courtName} · ${when} (${dur} min)` }); } catch (e) { done = null; } }
+    if (card) { try { done = await deps.charge({ id, at, email, name, cents, card, label: `Court rental · ${held.courtName} · ${when} (${dur} min)` }); } catch (e) { done = null; } }
     if (done && done.ok) { const how = cardOut(card).brand + ' ending ' + card.last4; await rentPaid(ref, id, { name, date, start, dur, court, price: cents }, email, done.intent, deps, how); return { ok: true, id, charged: true, cents, card: cardOut(card), time: fmtT(start), courtName: held.courtName }; }
   }
   if (paid) {
-    try { const pay = await deps.checkout({ id, email, name, cents, minutes: r.holdMin, label: `Court rental · ${held.courtName} · ${when} (${dur} min)` }); await ref.set({ payUrl: pay.url, session: pay.id }, { merge: true }); return Object.assign({ ok: true, id, pay: pay.url, cents, time: fmtT(start), courtName: held.courtName, holdMin: r.holdMin }, body.card ? { cardFailed: true } : {}); }
-    catch (e) { await ref.set({ status: 'canceled', canceledAt: CLOCK(), canceledBy: 'checkout failed' }, { merge: true }); try { await COURTS.release(db, id); } catch (x) { /* next sweep */ } throw S.err(502, 'pay', 'The payment page could not be opened. The court was not reserved. Please try again.'); }
+    try { const pay = await deps.checkout({ id, at, email, name, cents, minutes: r.holdMin, label: `Court rental · ${held.courtName} · ${when} (${dur} min)` }); await ref.set({ payUrl: pay.url, session: pay.id }, { merge: true }); return Object.assign({ ok: true, id, pay: pay.url, cents, time: fmtT(start), courtName: held.courtName, holdMin: r.holdMin }, body.card ? { cardFailed: true } : {}); }
+    catch (e) { await ref.set({ status: 'canceled', canceledAt: CLOCK(), canceledBy: 'checkout failed', payError: String((e && (e.code || e.type || e.message)) || '').slice(0, 120) }, { merge: true }); try { await COURTS.release(db, id); } catch (x) { /* next sweep */ } throw S.err(502, 'pay', 'The payment page could not be opened. The court was not reserved. Please try again.'); }
   }
   try { if (deps && deps.tellDesk) await deps.tellDesk(`Court reserved in the app: ${name}, ${when} (${dur} min), ${held.courtName}.`); } catch (e) { /* nicety */ }
   try { if (deps && deps.tellFamily) await deps.tellFamily(email, { subject: `Court reserved: ${when}`, text: [`Hello${who.name ? ' ' + first(who.name) : ''},`, '', 'Your court is reserved.', '', `When: ${when} (${dur} minutes)`, `Where: ${held.courtName}`, '', 'You can cancel it in the app any time before it starts.', '', 'ProWorld Academy'].join('\n'), push: { title: 'Court reserved', body: `${when}, ${held.courtName}.`, url: '/family', tag: id } }); } catch (e) { /* same */ }
@@ -394,5 +403,5 @@ async function nightly(db, log) {
 async function planAuto(db, who, body) { if (!who.owner) throw S.err(403, 'owner', 'Only an owner switches the nightly plan.'); await db.doc('settings/courtPlan').set({ auto: body.on === true, by: who.email, at: CLOCK() }, { merge: true }); return { ok: true, auto: body.on === true }; }
 async function planState(db) { try { const s = await db.doc('settings/courtPlan').get(); return { auto: !!(s.exists && (s.data() || {}).auto === true) }; } catch (e) { return { auto: false }; } }
 
-module.exports = { scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
+module.exports = { scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentKey, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
   _clock: (f) => { CLOCK = f || (() => Date.now()); } };
