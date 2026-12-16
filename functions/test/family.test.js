@@ -341,3 +341,13 @@ test('private price: each coach has the Play by Point rate; a coach not listed s
   // the names as the live app shows them (seen Dec 16, 2026)
   for (const [n, v] of [['Mauri P.', '$120'], ['Nico F.', '$120'], ['Eric', '$120'], ['Kamryn T.', '$100'], ['ET D.', '$150'], ['Toño F.', '$150'], ['Lorenzo C.', '$150'], ['Quinnton V.', '$150'], ['Antonio', '$150'], ['Petr P.', '$150'], ['Robert', '$100'], ['Robert T.', '$100'], ['Tara', '$110'], ['Nico T.', '$150']]) assert.equal(C3.priceOf(60, n), v, n);
 });
+
+/* Antonio, Dec 16, 2026: five days a week is like school, a day missed is not made up. Invented players. */
+test('a player who trains every day the program runs has no make-up day; a part-week player still has', () => {
+  const full = { enroll: { program: 'tester', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } };
+  const part = { enroll: { program: 'tester', days: ['Tue', 'Thu'] } };
+  const bySession = { enroll: { program: 'tester', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], pbp: { bySession: true } } };
+  assert.equal(FAMILY.everyDay(full), true); assert.equal(FAMILY.everyDay(part), false);
+  assert.equal(FAMILY.everyDay({ enroll: { program: 'tester' } }), false, 'no days on file: not decided here');
+  assert.equal(FAMILY.everyDay(bySession), false, 'a player who books by the session is not on fixed days');
+});
