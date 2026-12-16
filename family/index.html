@@ -495,8 +495,9 @@ function scheduleC(p,nm){
     const core=x.flex&&x.pick?`<div class="ch-pick col" role="group" aria-label="Sessions"><div><b>${day}</b><span>Pick the session${(p.sessions||[]).length>1?'s':''} ${nm} is coming to.</span></div><div class="ch-ses">${(p.sessions||[]).map(m=>`<button type="button" data-ses="${esc(m.id)}" aria-pressed="${(PICK||[]).includes(m.id)}"><b>${esc(m.time)}</b>${esc(m.label)}</button>`).join('')}</div><button type="button" class="ch-btn" data-day-do="book">${bk?((PICK||[]).length?'Save the change':'Take this day off'):'Book'}</button></div>`
       :x.kind==='away'?row(`${nm} is marked away.`,`<button type="button" class="ch-btn" data-day-do="back">Coming after all</button>`)
       :x.kind==='makeup'?row('A make-up day.',`<button type="button" class="ch-btn line" data-day-do="nomakeup">Remove</button>`)
-      :x.kind==='train'?row(`Training day${ptime}. ${nm} is coming.${p.noMakeup?' '+nm+' trains every day of the program, so a day missed is not made up.':me.makeupBy?' To keep a make-up credit, cancel by '+esc(me.makeupBy)+'.':''}`,`<button type="button" class="ch-btn line" data-day-do="away">Not coming</button>`)
-      :x.noDays&&x.pick?row('',`<button type="button" class="ch-btn line" data-day-do="away">Not coming</button>`)
+      :(x.kind==='train'||(x.noDays&&x.pick))&&AWAYASK===CALSEL?`<div class="ch-pick col" role="alertdialog" aria-label="Not coming"><div><b>Mark ${nm} as not coming on ${day}?</b><span>${esc(awayWhat(p,CALSEL))}</span></div><button type="button" class="ch-btn" data-day-do="away">Yes, not coming</button><button type="button" class="ch-btn line" data-away-no>Keep the day</button></div>`
+      :x.kind==='train'?row(`Training day${ptime}. ${nm} is coming.${p.noMakeup?' '+nm+' trains every day of the program, so a day missed is not made up.':me.makeupBy?' To keep a make-up credit, cancel by '+esc(me.makeupBy)+'.':''}`,`<button type="button" class="ch-btn line" data-away-ask>Not coming</button>`)
+      :x.noDays&&x.pick?row('',`<button type="button" class="ch-btn line" data-away-ask>Not coming</button>`)
       :left>0&&x.pick&&x.open?row(`Not a training day. ${left} make-up day${left===1?'':'s'} to use.`,`<button type="button" class="ch-btn" data-day-do="makeup">Make up here</button>`)
       :other&&x.pick&&x.open?row(`The make-up day to use is for ${esc(mkMonth(other))}. Pick a day in ${esc(mkMonth(other))}: a session is made up in the same month.`)
       :'';
@@ -623,12 +624,20 @@ async function bellOn(){if(BELL.busy)return;BELL.busy=true;render();const P=push
 /* Ask ProWorld (Nov 21, 2026): a question about the selected player. The engine answers in words and may hand back ONE card
    (lib/assistant.js). A card never does anything by itself: its Confirm button calls the same routes as the rest of the page
    (private/book, days, request), so a private still needs its time and its court, and the 24 hours still hold. */
+/* "Not coming" asks first and says what the cancel does (F-78, R-018, Dec 16, 2026): the day chosen stays on screen, nothing is sent until Yes */
+let AWAYASK='';
+function awayWhat(p,iso){const nm=p.shortName||String(p.name||'').split(' ')[0];
+  if(p.noMakeup)return nm+' trains every day of the program, so this day is not made up. The academy is told.';
+  if(p.flex)return 'The academy is told.';
+  if(me.creditFrom&&iso<me.creditFrom)return 'It is after '+(me.makeupBy||'the cut-off')+', so this session has no make-up credit. The academy is told.';
+  const end=new Date(iso.slice(0,7)+'-01T12:00:00');end.setMonth(end.getMonth()+1);end.setDate(0);
+  return 'You get one make-up credit, to use on a free day by '+end.toLocaleDateString('en-US',{month:'long',day:'numeric'})+'. The academy is told. You can undo it with Coming after all.'}
 let ASK=null;
 const akDay=(iso)=>new Date(String(iso)+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
 function askCtx(p){const en=p.enroll||{};const t=new Date(String(me.today)+'T12:00:00');const soon=[];
   for(let i=0;i<14&&soon.length<8;i++){const iso=ymd(new Date(t.getTime()+i*864e5));const x=dayInfo(p,iso);if(x.kind==='train'||x.kind==='makeup'||x.kind==='book'||x.kind==='away')soon.push(akDay(iso)+' ('+iso+') '+(x.kind==='away'?'marked not coming':x.kind==='makeup'?'make-up day':'training')+(timeOn(p,iso)?' '+timeOn(p,iso):''))}
   return{name:p.shortName||String(p.name||'').split(' ')[0],program:en.programShort||en.programName||p.groupLabel||'',times:Object.entries(en.times||{}).map(([d,v])=>d+' '+v).join('; ')||en.time||'',coming:soon.join('; '),
-    privates:(p.privates||[]).filter(v=>v.date>=String(me.today)).slice(0,5).map(v=>pvWord(v)+' '+akDay(v.date)+' '+(v.time||'')+(v.coach?' with Coach '+v.coach:'')).join('; '),makeups:p.makeupsLeft||0,makeupsUntil:p.makeupsUntil||'',coaches:[p.coach,p.coach2].filter(Boolean).map(c=>String(c).split(' ')[0]).join(', '),charges:BILL?BILL.items.slice(0,12).map(x=>x.date+' '+x.label+(x.player?' ('+x.player+')':'')+' '+blMoney(x.cents)+(x.refunded?' refunded '+blMoney(x.refunded):'')).join('; '):''}}
+    privates:(p.privates||[]).filter(v=>v.date>=String(me.today)).slice(0,5).map(v=>pvWord(v)+' '+akDay(v.date)+' '+(v.time||'')+(v.coach?' with Coach '+v.coach:'')).join('; '),makeups:p.makeupsLeft||0,makeupsUntil:p.makeupsUntil||'',noMakeup:!!p.noMakeup,coaches:[p.coach,p.coach2].filter(Boolean).map(c=>String(c).split(' ')[0]).join(', '),charges:BILL?BILL.items.slice(0,12).map(x=>x.date+' '+x.label+(x.player?' ('+x.player+')':'')+' '+blMoney(x.cents)+(x.refunded?' refunded '+blMoney(x.refunded):'')).join('; '):''}}
 function askCard(c,i){
   if(!c||c.gone)return '';const pl=(me.players||[]).concat(me.people||[]).find(x=>x.id===ASK.player)||{};const nm=esc(pl.shortName||String(pl.name||'').split(' ')[0]);
   if(c.done)return `<div class="ak-c"><div class="ak-ok"><i>✓</i>${esc(c.done)}</div>${c.doneSub?`<div class="s">${esc(c.doneSub)}</div>`:''}</div>`;
@@ -937,8 +946,10 @@ function render(){
   const peopleDo=async(body,ok)=>{if(busy)return;busy=true;const y=window.scrollY;try{await api('people',Object.assign({player:SEL},body));toast(ok);ADDP=false;me=await api('me')}catch(x){toast(x.message,true)}busy=false;render();window.scrollTo(0,y)};
   const addp=document.getElementById('addp');if(addp)addp.onsubmit=(e)=>{e.preventDefault();peopleDo({name:document.getElementById('ap-name').value,phone:document.getElementById('ap-phone').value},'Added. They get one text to say so.')};
   app.querySelectorAll('[data-people-x]').forEach(b=>b.onclick=()=>peopleDo({remove:b.dataset.peopleX,name:b.dataset.peopleN},'Removed.'));
-  app.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{PICK=null;CALSEL=CALSEL===b.dataset.day?'':b.dataset.day;const y=window.scrollY;render();window.scrollTo(0,y)});
-  app.querySelectorAll('[data-day-do]').forEach(b=>b.onclick=()=>{const a=b.dataset.dayDo;const d=CALSEL;b.disabled=true;if(a==='makeup')MKMODE=false;const y=window.scrollY;
+  app.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{PICK=null;AWAYASK='';CALSEL=CALSEL===b.dataset.day?'':b.dataset.day;const y=window.scrollY;render();window.scrollTo(0,y)});
+  app.querySelectorAll('[data-away-ask]').forEach(b=>b.onclick=()=>{AWAYASK=CALSEL;const y=window.scrollY;render();window.scrollTo(0,y)});
+  app.querySelectorAll('[data-away-no]').forEach(b=>b.onclick=()=>{AWAYASK='';const y=window.scrollY;render();window.scrollTo(0,y)});
+  app.querySelectorAll('[data-day-do]').forEach(b=>b.onclick=()=>{const a=b.dataset.dayDo;const d=CALSEL;b.disabled=true;AWAYASK='';if(a==='makeup')MKMODE=false;const y=window.scrollY;
     daysDo(a==='book'?{action:a,date:d,sessions:PICK||[]}:{action:a,date:d},a==='book'?((PICK||[]).length?'Booked. The academy knows.':'Taken off.'):a==='away'?'Marked away. The academy knows.':a==='back'?'Counted in again.':a==='makeup'?'Make-up day added.':'Make-up day removed.').then(()=>window.scrollTo(0,y))});
   app.querySelectorAll('[data-mk-go]').forEach(b=>b.onclick=()=>{const p=(me.players||[]).find(q=>q.id===SEL);if(!p)return;MKMODE=true;CALOPEN[SEL]=true;CALSEL='';PICK=null;const by=p.makeupsByMonth||{};if(!CALMON)CALMON=String(me.today).slice(0,7);if(!(by[CALMON]&&by[CALMON].left>0)){const m=Object.keys(by).sort().find(k=>by[k].left>0);if(m)CALMON=m}render();const el=document.getElementById('schedule');if(el)el.scrollIntoView({behavior:'smooth',block:'start'})});
   app.querySelectorAll('[data-mk-x]').forEach(b=>b.onclick=()=>{MKMODE=false;CALSEL='';const y=window.scrollY;render();window.scrollTo(0,y)});
