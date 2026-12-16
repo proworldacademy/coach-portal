@@ -283,6 +283,17 @@ test('break credits: the week before Nov 1, every monthly plan gets the Thanksgi
   assert.equal(CAL.dateOfUnixET(jun._db.subscriptions[0].pause_collection.resumes_at), '2027-07-01');
 });
 
+test('late policy on Tester Monthly: the real dates (fee on the 6th, hold on the 10th), with a $1 fee', async () => {
+  const inv = { id: 'in_m', object: 'invoice', status: 'open', customer: 'cus_m', amount_due: 100, billing_reason: 'subscription_cycle', created: CAL.unixET('2027-01-01', 6, 0), parent: { subscription_details: { subscription: 'sub_m', metadata: { program: 'tester', plan: 'mo', player: 'Mia Example' } } }, metadata: { player: 'Mia Example' }, lines: { data: [] } };
+  const stripe = fakeStripe({ invoices: [inv], subscriptions: [{ id: 'sub_m', status: 'past_due', customer: 'cus_m', metadata: { program: 'tester', plan: 'mo' }, items: { data: [] } }] });
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2027-01-03')).lateFees.length, 0, 'day 2 is the short clock of the 3-day plan, not this one');
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2027-01-05')).lateFees.length, 0);
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2027-01-06')).lateFees.length, 1, 'the fee on the 6th, like a real plan');
+  const fee = stripe._db.invoices.find((i) => i.metadata && i.metadata.kind === 'late_fee'); assert.equal(fee.amount_due, 100, 'one dollar, not fifty');
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2027-01-09')).holds.length, 0);
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2027-01-10')).holds.length, 1, 'on hold on the 10th');
+});
+
 test('late policy on the staff test plan: $1 fee on day 2, hold on day 3, cancelled on day 5, never $50', async () => {
   const inv = { id: 'in_t', object: 'invoice', status: 'open', customer: 'cus_t', amount_due: 300, billing_reason: 'subscription_cycle', created: CAL.unixET('2026-12-01', 6, 0), parent: { subscription_details: { subscription: 'sub_t', metadata: { program: 'tester', player: 'Mia Example' } } }, metadata: { player: 'Mia Example' }, lines: { data: [] } };
   const stripe = fakeStripe({ invoices: [inv], subscriptions: [{ id: 'sub_t', status: 'past_due', customer: 'cus_t', metadata: { program: 'tester' }, items: { data: [] } }] });
@@ -339,9 +350,9 @@ function liveLikeProducts() {
   for (const e of SYNC.expectedProducts()) if (!e.create) out[e.id] = { id: e.id, object: 'product', active: true, name: e.name, description: e.description + ' Mirrors the Play by Point program line for line.', default_price: e.id === 'prod_VSwrEVcItQBJ4t' ? PRODUCTS.prod_VSwrEVcItQBJ4t.default_price : null };
   return out;
 }
-test('catalog check: 31 products and 132 prices are expected (26 + 112 Play by Point, the staff test, the three winter camps); the sync creates the start-month products and rewrites descriptions, never prices', async () => {
+test('catalog check: 31 products and 133 prices are expected (26 + 112 Play by Point, the staff test with its monthly plan, the three winter camps); the sync creates the start-month products and rewrites descriptions, never prices', async () => {
   assert.equal(SYNC.expectedProducts().length, 31);
-  assert.equal(SYNC.expectedPrices().length, 132);
+  assert.equal(SYNC.expectedPrices().length, 133);
   const wi = SYNC.expectedPrices().filter((x) => /^wi26_/.test(x.lookup));
   assert.equal(wi.length, 18); assert.ok(wi.every((x) => !x.recurring && /^prod_VUk/.test(x.product)));
   assert.equal(wi.find((x) => x.lookup === 'wi26_u10_week').cents, 51500);
@@ -349,7 +360,7 @@ test('catalog check: 31 products and 132 prices are expected (26 + 112 Play by P
   const before = await SYNC.checkCatalog(stripe);
   assert.equal(before.products.missing.length, 6); assert.ok(before.products.missing.every((m) => m.create && /^pw_firstmonth_/.test(m.id)));
   assert.equal(before.products.stale.length, 25); assert.equal(before.products.ok, 0);
-  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [132, 132, 0, 0]);
+  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [133, 133, 0, 0]);
   assert.equal(before.fixable, 31); assert.equal(before.blocking, 0); assert.equal(before.ready, false);
   const lines = [];
   const out = await SYNC.syncCatalog(stripe, (l) => lines.push(l));
@@ -359,7 +370,7 @@ test('catalog check: 31 products and 132 prices are expected (26 + 112 Play by P
   assert.equal(made.statement_descriptor, 'PROWORLD AFTERSCHOOL'); assert.equal(made.metadata.kind, 'first_month');
   assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.description, 'Afterschool program · Aug 10 – Dec 18, 2026.');
   assert.ok(!stripe._calls.some((c) => /^prices\.(create|update)/.test(c.name)), 'prices are never written');
-  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 132);
+  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 133);
   // a second sync changes nothing
   const again = await SYNC.syncCatalog(stripe);
   assert.deepEqual([again.done.created.length, again.done.updated.length], [0, 0]);
