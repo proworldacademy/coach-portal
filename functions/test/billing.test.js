@@ -283,6 +283,18 @@ test('break credits: the week before Nov 1, every monthly plan gets the Thanksgi
   assert.equal(CAL.dateOfUnixET(jun._db.subscriptions[0].pause_collection.resumes_at), '2027-07-01');
 });
 
+test('late policy on the staff test plan: $1 fee on day 2, hold on day 3, cancelled on day 5, never $50', async () => {
+  const inv = { id: 'in_t', object: 'invoice', status: 'open', customer: 'cus_t', amount_due: 300, billing_reason: 'subscription_cycle', created: CAL.unixET('2026-12-01', 6, 0), parent: { subscription_details: { subscription: 'sub_t', metadata: { program: 'tester', player: 'Mia Example' } } }, metadata: { player: 'Mia Example' }, lines: { data: [] } };
+  const stripe = fakeStripe({ invoices: [inv], subscriptions: [{ id: 'sub_t', status: 'past_due', customer: 'cus_t', metadata: { program: 'tester' }, items: { data: [] } }] });
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2026-12-02')).lateFees.length, 0, 'day 1: only the notice');
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2026-12-03')).lateFees.length, 1);
+  const fee = stripe._db.invoices.find((i) => i.metadata && i.metadata.kind === 'late_fee'); assert.equal(fee.amount_due, 100, 'one dollar, not fifty');
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2026-12-04')).holds.length, 1);
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2026-12-05')).cancelled.length, 0);
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2026-12-06')).cancelled.length, 1); assert.equal(stripe._db.subscriptions[0].status, 'canceled');
+  const again = await JOBS.applyLatePolicy(stripe, '2026-12-07'); assert.deepEqual([again.lateFees.length, again.holds.length, again.cancelled.length], [0, 0, 0]);
+});
+
 test('late policy: $50 fee on the 6th, hold on the 10th, cancelled on the 15th — each once', async () => {
   const mk = (id, created, extra) => Object.assign({ id, object: 'invoice', status: 'open', customer: 'cus_x', amount_due: 98000, billing_reason: 'subscription_cycle', created: CAL.unixET(created, 6, 0), parent: { subscription_details: { subscription: 'sub_x' } }, metadata: { player: 'Ava Torres' }, lines: { data: [] } }, extra || {});
   const stripe = fakeStripe({ invoices: [mk('in_nov', '2026-11-01')], subscriptions: [{ id: 'sub_x', status: 'past_due', customer: 'cus_x', metadata: {}, items: { data: [] } }] });
