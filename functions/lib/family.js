@@ -603,6 +603,33 @@ async function me(db, stripe, who, opts) {
   return { news, breaks, camps: CAT.campsComing ? CAT.campsComing(today) : [], account: await accH(), ways: await waysH(), today, makeupBy: cutoffWords(), creditFrom: creditFrom(today, opts.hour != null ? Number(opts.hour) : (opts.today ? 0 : hourET())), email: who.email, name: who.name || (bill.customers[0] && bill.customers[0].name) || '', players: out, billing: bill, requests, frontDesk: NOTIFY.FRONT_DESK, enrollUrl: ROSTER.SITE + '/enroll', known: out.length > 0 || bill.customers.length > 0 };
 }
 
+/* ── enrolling while signed in (F-100, Dec 16, 2026) ──
+   The enrollment page asks this when the parent is already signed in, so nobody types the family again: the account holder's
+   name, e-mail and phone, the players already on the account with their date of birth, and which of them has a monthly plan
+   running. `sibling` is the percentage the next child's monthly plan gets (R-094), 0 when no plan is running or the discount
+   is off. The e-mail is the one the bills are kept under, so the checkout finds the same account and the same discount.
+   Only the family's own players, read with its own sign-in. */
+const RUNNING_PLAN = ['active', 'trialing', 'past_due'];
+async function enrollInfo(db, stripe, who, opts) {
+  opts = opts || {};
+  const { players, customers } = await findPlayers(db, stripe, who.email);
+  const main = customers[0] || null;
+  const list = [];
+  let phone = (main && main.phone) || ''; let guardian = '';
+  for (const p of players) {
+    if (p.status === 'finished') continue;
+    let c = {}; try { const d = await db.doc(`players/${p.id}/private/contact`).get(); c = d.exists ? (d.data() || {}) : {}; } catch (e) { c = {}; }
+    if (!phone && c.phone) phone = String(c.phone); if (!guardian && c.guardian) guardian = String(c.guardian);
+    const w = String(p.name || '').trim().split(/\s+/);
+    list.push({ id: p.id, name: String(p.name || '').trim(), first: w[0] || '', last: w.slice(1).join(' '), dob: /^\d{4}-\d{2}-\d{2}$/.test(String(c.dob || '')) ? String(c.dob) : '', plan: false });
+  }
+  let running = [];
+  try { const bill = await billing(stripe, customers, opts.today || CAL.todayET()); running = (bill.subscriptions || []).filter((x) => RUNNING_PLAN.includes(x.status) && x.player).map((x) => String(x.player).trim().toLowerCase()); } catch (e) { running = []; }
+  list.forEach((x) => { x.plan = running.includes(x.name.toLowerCase()); });
+  const pct = Number(opts.siblingPercent) || 0;
+  return { parent: { name: (main && main.name) || who.name || guardian || '', email: (main && main.email) || who.email, phone }, players: list, running, sibling: running.length && pct > 0 && pct < 100 ? pct : 0, card: customers.some((c) => c.hasCard) };
+}
+
 /* ── the family's Stripe account page (card, invoices, receipts) ── */
 async function portal(stripe, who, db) {
   const { customers, players } = await findPlayers(db, stripe, who.email);
@@ -647,4 +674,4 @@ async function customRequest(db, body) {
   return { ok: true, id: ref.id };
 }
 
-module.exports = { customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
