@@ -205,6 +205,8 @@ const MAKEUP = Object.assign({ cancel_by_hour: 18, no_show_credit: false }, (CAL
 const hourET = (ms) => { const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date(ms == null ? Date.now() : ms)); const g = (t) => Number((parts.find((x) => x.type === t) || {}).value || 0); return (g('hour') % 24) + g('minute') / 60; };
 /* is it still in time to cancel the session of `date` and keep the credit? */
 function inTimeToCancel(date, today, hour) { const eve = CAL.addDays(date, -1); return today < eve || (today === eve && hour < MAKEUP.cancel_by_hour); }
+/* the first day a session can still be canceled with a credit, so the app can say what a cancel does BEFORE the tap (F-78, R-018, Dec 16, 2026) */
+function creditFrom(today, hour) { return CAL.addDays(today, hour < MAKEUP.cancel_by_hour ? 1 : 2); }
 const cutoffWords = () => { const h = MAKEUP.cancel_by_hour; return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'} the day before`; };
 /* Five days a week (Antonio, Dec 16, 2026): a player who trains every day the program runs has no make-up day. It is like school: a day
    missed is a day missed. There is no free day to place one on, so no credit is counted and none is offered. */
@@ -597,7 +599,7 @@ async function me(db, stripe, who, opts) {
   try { requests = (await reqH()).docs.map((d) => Object.assign({ id: d.id }, d.data() || {})).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 10).map((r) => ({ id: r.id, kind: r.kind, kindLabel: REQUEST_KINDS[r.kind] || r.kind, player: r.playerName || '', playerId: r.player || '', text: r.text, when: r.when || '', at: r.at, state: r.state || 'open', reply: r.reply || '' })); } catch (e) { requests = []; }
   let news = []; try { news = await newsH(); } catch (e) { news = []; }
   let breaks = []; try { breaks = breaksAhead(today); } catch (e) { breaks = []; }
-  return { news, breaks, camps: CAT.campsComing ? CAT.campsComing(today) : [], account: await accH(), ways: await waysH(), today, makeupBy: cutoffWords(), email: who.email, name: who.name || (bill.customers[0] && bill.customers[0].name) || '', players: out, billing: bill, requests, frontDesk: NOTIFY.FRONT_DESK, enrollUrl: ROSTER.SITE + '/enroll', known: out.length > 0 || bill.customers.length > 0 };
+  return { news, breaks, camps: CAT.campsComing ? CAT.campsComing(today) : [], account: await accH(), ways: await waysH(), today, makeupBy: cutoffWords(), creditFrom: creditFrom(today, opts.hour != null ? Number(opts.hour) : (opts.today ? 0 : hourET())), email: who.email, name: who.name || (bill.customers[0] && bill.customers[0].name) || '', players: out, billing: bill, requests, frontDesk: NOTIFY.FRONT_DESK, enrollUrl: ROSTER.SITE + '/enroll', known: out.length > 0 || bill.customers.length > 0 };
 }
 
 /* ── the family's Stripe account page (card, invoices, receipts) ── */
@@ -626,4 +628,4 @@ async function request(db, who, body, players) {
   return { ok: true, id: ref.id, kind, kindLabel: REQUEST_KINDS[kind] };
 }
 
-module.exports = { account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };

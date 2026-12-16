@@ -108,3 +108,12 @@ test('one brain: notes and taught answers reach every assistant; what it could n
     await assert.rejects(() => BRAIN.admin(db, owner, { action: 'save', notes: 'x'.repeat(6001) }), /too long/); await assert.rejects(() => BRAIN.admin(db, owner, { action: 'teach', q: 'q', a: '' }), /question and the answer/);
   } finally { A._useModel(null); BRAIN._reset(); }
 });
+
+test('F-96: for a player who trains every day, Olivia is given only the no-make-up rule, never a credit count', () => {
+  const names = { tennis: ['Nico'], fitness: [], mental: [] };
+  const every = A.prompt('2026-12-16', { h: 12 }, { name: 'Leo Sample' }, { name: 'Leo', program: 'Tester', makeups: 0, noMakeup: true }, names);
+  assert.match(every, /Leo has NO make-up day and earns NO credit/); assert.match(every, /give only this rule/);
+  assert.doesNotMatch(every, /Make-up sessions to use/);
+  const part = A.prompt('2026-12-16', { h: 12 }, { name: 'Ada Example' }, { name: 'Ada', program: 'Afterschool', makeups: 1, makeupsUntil: '2026-12-31' }, names);
+  assert.match(part, /Make-up sessions to use: 1 \(they expire 2026-12-31\)/); assert.doesNotMatch(part, /NO make-up day/);
+});

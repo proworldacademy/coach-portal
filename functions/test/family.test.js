@@ -365,3 +365,11 @@ test('names a family reads (R-002): no term label; Tots, U10 Pathway, U10 Advanc
   assert.equal(CAT.program('u10path').name, '10 & Under Pathway | Fall 2026', 'the Stripe and Play by Point name is untouched');
   assert.equal(by.u10path.plans[0].monthly, 375, 'prices are unchanged');
 });
+
+test('F-78 / R-018: the app is told the first day a cancel still earns a credit, so it can say so before the tap', () => {
+  const F = require('../lib/family');
+  assert.equal(F.creditFrom('2026-12-16', 12), '2026-12-17', 'before 6 PM: tomorrow can still be canceled with a credit');
+  assert.equal(F.creditFrom('2026-12-16', 18), '2026-12-18', 'from 6 PM on: tomorrow is late, the day after is in time');
+  assert.equal(F.creditFrom('2026-12-31', 19), '2027-01-02');
+  for (const h of [0, 17.9, 18, 23]) { const from = F.creditFrom('2026-12-16', h); for (const d of ['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19']) assert.equal(F.inTimeToCancel(d, '2026-12-16', h), d >= from, `the question and the engine agree (${d} at ${h})`); }
+});

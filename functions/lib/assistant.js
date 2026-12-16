@@ -62,7 +62,9 @@ function prompt(today, now, p, ctx, coachNames, brain, before) {
     c.times ? `Training hours by day: ${clip(c.times, 240)}.` : '',
     c.coming ? `The next days on the schedule: ${clip(c.coming, 700)}.` : '',
     c.privates ? `Privates booked: ${clip(c.privates, 300)}.` : 'No private is booked.',
-    `Make-up sessions to use: ${Number(c.makeups) || 0}${Number(c.makeups) ? ' (they expire ' + clip(c.makeupsUntil, 12) + ')' : ''}.`,
+    /* a player who trains every day the program runs has no make-up (owner, Dec 16, 2026): the assistant tells that rule only, never the credit rule beside it (F-96) */
+    c.noMakeup ? `Make-ups: ${first} trains every day the program runs, so ${first} has NO make-up day and earns NO credit; a day missed is not made up, like a school day. For ${first}, give only this rule: do not describe the cancel-by-the-evening-before credit, do not count credits, do not offer the "makeup" action, and do not say Admin can look at a missed day case by case.`
+      : `Make-up sessions to use: ${Number(c.makeups) || 0}${Number(c.makeups) ? ' (they expire ' + clip(c.makeupsUntil, 12) + ')' : ''}.`,
     c.coaches ? `Coaches: ${clip(c.coaches, 120)}.` : '',
     c.charges ? `What the family paid lately (date, item, player, amount; from the Billing screen): ${clip(c.charges, 900)}. Explain a charge from this list plainly; for a refund, a dispute or anything not on the list, send it to Admin.` : ''
   ].filter(Boolean);
@@ -128,7 +130,9 @@ async function ask(db, who, body, players) {
   const names = { tennis: [], fitness: [], mental: [] };
   await Promise.all(Object.keys(names).map(async (k) => { try { names[k] = (await CC.coaches(db, k)).map((c) => c.name); } catch (e) { names[k] = []; } }));
   const nowMs = CLOCK(); const before = await recall(db, who.email, p.id, nowMs); const brain = await BRAIN.get(db);
-  const sys = prompt(today, now, p, body.context || {}, names, BRAIN.text(brain, today), before);
+  /* the every-day rule is read from the roster here, not only from what the page sent: a page opened before an update would not send it (F-96) */
+  let noMk = false; try { noMk = !!require('./family').everyDay(p); } catch (e) { noMk = false; }
+  const sys = prompt(today, now, p, Object.assign({}, body.context || {}, noMk ? { noMakeup: true } : {}), names, BRAIN.text(brain, today), before);
   const history = (Array.isArray(body.history) ? body.history : []).slice(-8).map((h) => ({ role: h && h.role === 'assistant' ? 'assistant' : 'user', content: clip(h && h.text, 700) })).filter((h) => h.content);
   while (history.length && history[0].role !== 'user') history.shift();
   const msgs = history.concat([{ role: 'user', content: message + '\n\n(Answer with the JSON object only.)' }]);
