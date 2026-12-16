@@ -159,7 +159,10 @@ function refOf(id) { const A = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; let h = 216613
 const BILLED = 'Billed by the academy to the card on file after the lesson.';
 /* the price a parent is shown for a private (owner, Dec 16, 2026: $150 an hour); one number in billing-rules.json under "privates" */
 const HOUR_USD = Number(((CAL.RULES || {}).privates || {}).hour_usd) || 0;
-function priceOf(dur) { if (!HOUR_USD) return ''; const v = HOUR_USD * (Number(dur) || 60) / 60; return '$' + (Number.isInteger(v) ? v : v.toFixed(2)); }
+/* by coach (owner, Dec 16, 2026: "get all the prices for each coach individually from Play by Point"); a coach not on the list shows the default */
+const BY_COACH = (((CAL.RULES || {}).privates || {}).by_coach || []).map((x) => ({ names: (x.names || []).map(fold), usd: Number(x.hour_usd) || 0 }));
+function hourOf(coach) { const k = fold(coach); const hit = k ? BY_COACH.find((x) => x.names.includes(k)) : null; return hit && hit.usd ? hit.usd : HOUR_USD; }
+function priceOf(dur, coach) { const H = hourOf(coach); if (!H) return ''; const v = H * (Number(dur) || 60) / 60; return '$' + (Number.isInteger(v) ? v : v.toFixed(2)); }
 
 /* ── the family's side ── */
 const AHEAD_DAYS = 370;
@@ -168,12 +171,12 @@ async function familySlots(db, who, body, players) {
   if (!p) throw S.err(404, 'player', 'Which player?');
   const today = CAL.todayET(); if (!isDate(date) || date < today || date > CAL.addDays(today, AHEAD_DAYS)) throw S.err(400, 'date', 'Pick a day from today on.');
   const list = await coaches(db, kind); const mine = [p.coach, p.coach2, p.coach3].map((c) => fold(first(c))).filter(Boolean);
-  const cs = list.map((c) => Object.assign({ mine: mine.includes(c.key) }, c)).sort((a, b) => Number(b.mine) - Number(a.mine) || a.name.localeCompare(b.name));
+  const cs = list.map((c) => Object.assign({ mine: mine.includes(c.key), price: priceOf(60, c.name) }, c)).sort((a, b) => Number(b.mine) - Number(a.mine) || a.name.localeCompare(b.name));
   const key = fold(body.coach); const dur = [30, 60, 90].includes(Number(body.dur)) ? Number(body.dur) : 60;
   if (!key) return { kind, kindLabel: KINDS[kind], date, coaches: cs, coach: '', slots: [] };
   const c = cs.find((x) => x.key === key); if (!c) throw S.err(404, 'coach', 'That coach does not give this lesson.');
   const day = await slotsFor(db, key, date, dur, FAMILY_NOTICE);
-  return { kind, kindLabel: KINDS[kind], date, coaches: cs, coach: key, coachName: c.name, dur, slots: day.slots, notice: FAMILY_NOTICE, next: day.slots.length ? [] : await nextOpen(db, key, date, dur) };
+  return { kind, kindLabel: KINDS[kind], date, coaches: cs, coach: key, coachName: c.name, price: priceOf(dur, c.name), dur, slots: day.slots, notice: FAMILY_NOTICE, next: day.slots.length ? [] : await nextOpen(db, key, date, dur) };
 }
 /* The courts free at that time, for the family to pick from. Fitness and mental take none. */
 async function familyCourts(db, who, body, players) {
@@ -207,8 +210,8 @@ async function familyBook(db, who, body, players, deps) {
   const line = `${KINDS[kind]} booked by the family: ${p.name} with ${c.name}, ${when} (${dur} min)${where ? ', ' + where : ''}. Reference ${refOf(id)}.`;
   try { if (deps && deps.tellCoach) await deps.tellCoach(c.name, `New private: ${p.name}, ${when} (${dur} min)${where ? ', ' + where : ''}. Booked by the family in the app and confirmed. Open your Calendar and tap Received so we know you have seen it.`); } catch (e) { /* a notice is a nicety */ }
   try { if (deps && deps.tellDesk) await deps.tellDesk(line); } catch (e) { /* same */ }
-  try { if (deps && deps.tellFamily) await deps.tellFamily(who.email, { subject: `Private lesson confirmed: ${p.name}, ${when}`, text: [`Hello${who.name ? ' ' + first(who.name) : ''},`, '', `${p.name}'s ${KINDS[kind].toLowerCase()} is confirmed.`, '', `Coach: ${c.name}`, `When: ${when} (${dur} minutes)`].concat(where ? [`Where: ${where}`] : []).concat(priceOf(dur) ? [`Price: ${priceOf(dur)}`] : []).concat([`Reference: ${refOf(id)}`, '', BILLED, '', 'To change it, open the app up to 24 hours before. Inside 24 hours, write to Admin in Messages.', '', 'ProWorld Academy']).join('\n'), push: { title: 'Private confirmed', body: `${p.name} with ${first(c.name)}, ${when}${where ? ', ' + where : ''}.`, url: '/family', tag: 'private-' + id } }); } catch (e) { /* same */ }
-  return { ok: true, id, ref: refOf(id), price: priceOf(dur), coach: c.name, date, start, dur, time: fmtT(start), kindLabel: KINDS[kind], court, courtName: where };
+  try { if (deps && deps.tellFamily) await deps.tellFamily(who.email, { subject: `Private lesson confirmed: ${p.name}, ${when}`, text: [`Hello${who.name ? ' ' + first(who.name) : ''},`, '', `${p.name}'s ${KINDS[kind].toLowerCase()} is confirmed.`, '', `Coach: ${c.name}`, `When: ${when} (${dur} minutes)`].concat(where ? [`Where: ${where}`] : []).concat(priceOf(dur, c.name) ? [`Price: ${priceOf(dur, c.name)}`] : []).concat([`Reference: ${refOf(id)}`, '', BILLED, '', 'To change it, open the app up to 24 hours before. Inside 24 hours, write to Admin in Messages.', '', 'ProWorld Academy']).join('\n'), push: { title: 'Private confirmed', body: `${p.name} with ${first(c.name)}, ${when}${where ? ', ' + where : ''}.`, url: '/family', tag: 'private-' + id } }); } catch (e) { /* same */ }
+  return { ok: true, id, ref: refOf(id), price: priceOf(dur, c.name), coach: c.name, date, start, dur, time: fmtT(start), kindLabel: KINDS[kind], court, courtName: where };
 }
 async function familyCancel(db, who, body, players, deps) {
   const id = S.clean(body.id, 80); const ref = db.doc('familyPrivates/' + id); const snap = await ref.get(); const x = snap.exists ? (snap.data() || {}) : null;

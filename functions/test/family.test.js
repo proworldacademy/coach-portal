@@ -332,3 +332,10 @@ test('private reference: short, steady for the same booking, different between b
   assert.match(a, /^PV-[2-9A-HJKMNP-Z]{6}$/); assert.equal(a, C2.refOf('kim_2026-12-17_1200')); assert.notEqual(a, b);
   const seen = new Set(); for (let d = 1; d <= 28; d++) for (let h = 7; h <= 20; h++) seen.add(C2.refOf(`kim_2026-12-${String(d).padStart(2, '0')}_${h}00`)); assert.equal(seen.size, 28 * 14);
 });
+
+test('private price: each coach has the Play by Point rate; a coach not listed shows the default', () => {
+  const C3 = require('../lib/coachcal');
+  assert.equal(C3.priceOf(60, 'Mauricio Paiva'), '$120'); assert.equal(C3.priceOf(60, 'Kamryn Taub'), '$100'); assert.equal(C3.priceOf(60, 'Tara Malik'), '$110');
+  assert.equal(C3.priceOf(60, 'Pierre-Etienne Dumas'), '$150'); assert.equal(C3.priceOf(60, 'Toño Fernandez'), '$150'); assert.equal(C3.priceOf(60, 'Nico Fernandez'), '$120');
+  assert.equal(C3.priceOf(30, 'Mauricio Paiva'), '$60'); assert.equal(C3.priceOf(60, 'Someone New'), '$150');
+});

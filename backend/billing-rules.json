@@ -22,8 +22,24 @@
     "remove": "Enrollment cancelled and the spot released; returning = pay the balance including the late fee and re-enroll (prorated from the return date)."
   },
   "privates": {
-    "rule": "Owner, Dec 16, 2026: a private lesson is $150 an hour. Shown to the parent when booking; nothing is charged at booking, the academy bills the card on file after the lesson.",
-    "hour_usd": 150
+    "rule": "A private lesson's price per hour, by coach, as set in Play by Point (Manage Pros, read Dec 16, 2026). Shown to the parent when booking; nothing is charged at booking, the academy bills the card on file after the lesson. A coach not listed here shows hour_usd.",
+    "hour_usd": 150,
+    "by_coach": [
+      { "names": ["Toño Fernandez", "Tonio Fernandez", "Antonio Fernandez"], "hour_usd": 150 },
+      { "names": ["Etienne Dumas", "Pierre-Etienne Dumas"], "hour_usd": 150 },
+      { "names": ["Robby Talle"], "hour_usd": 100 },
+      { "names": ["Florian Riglet"], "hour_usd": 150 },
+      { "names": ["Tara Malik"], "hour_usd": 110 },
+      { "names": ["Quinnton Vega"], "hour_usd": 150 },
+      { "names": ["Kamryn Taub", "Kam Taub"], "hour_usd": 100 },
+      { "names": ["Nico Fernandez"], "hour_usd": 120 },
+      { "names": ["Lorenzo Cava"], "hour_usd": 150 },
+      { "names": ["Mauricio Paiva"], "hour_usd": 120 },
+      { "names": ["Lukas Hombach"], "hour_usd": 120 },
+      { "names": ["Eric Samuelsson"], "hour_usd": 120 },
+      { "names": ["Adam Altschuler"], "hour_usd": 150 },
+      { "names": ["Jesse Adarme"], "hour_usd": 110 }
+    ]
   },
   "makeup": {
     "rule": "A session canceled online by the cut-off becomes a credit, to make up in the same month only. A session missed without canceling by then is not credited.",
