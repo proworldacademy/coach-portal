@@ -44,7 +44,7 @@ function catalog(today) {
   });
   const camps = [];
   for (const g of CAT.campsComing(today)) for (const cid of g.ids) { const c = CAT.CAMPS.find((x) => x.id === cid); if (c) camps.push(`· [${c.id}] ${c.name} (${c.ages}; ${c.dates}): ${(c.options || []).map((o) => `${o.label} ${money(o.price)}`).join('; ')}`); }
-  const court = CAT.COURTS && CAT.COURTS.hard ? `Court rental: ${money(CAT.COURTS.hard.price)} an hour for a family that is not in a program; free for academy families.` : '';
+  const court = CAT.COURTS && CAT.COURTS.hard ? `Court rental: ${money(CAT.COURTS.hard.price)} an hour for everybody, families in a program included; paid by card when it is reserved; canceled 24 hours or more before, it is refunded in full.` : '';
   return { progs, camps, court };
 }
 
