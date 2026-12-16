@@ -198,7 +198,18 @@ async function rentMine(db, email, today) {
     snap.docs.forEach((d) => { const x = d.data() || {}; if (x.status === 'canceled' || x.date < today) return; if (x.status === 'pending' && Number(x.expires || 0) < CLOCK()) return; out.push({ id: d.id, date: x.date, start: Number(x.start), dur: x.dur, time: fmtT(Number(x.start)), court: COURTS.nameOf(x.court), pending: x.status === 'pending', pay: x.status === 'pending' ? x.payUrl || '' : '', paid: Number(x.price || 0) }); }); } catch (e) { /* none */ }
   return out.sort((a, b) => (a.date + String(a.start).padStart(5, '0')).localeCompare(b.date + String(b.start).padStart(5, '0')));
 }
-async function rentList(db, who) { return { list: await rentMine(db, String(who.email || '').toLowerCase(), CAL.todayET()) }; }
+/* The card on file (Antonio, Dec 15, 2026): a client who saved a card pays with it, without the payment page. Only the brand and the last four digits ever leave the engine. */
+async function rentCard(who, deps) { if (who.member || !(deps && deps.card && deps.charge)) return null; try { const c = await deps.card(String(who.email || '').toLowerCase()); return c && c.last4 ? c : null; } catch (e) { return null; } }
+const cardOut = (c) => (c ? { brand: String(c.brand || 'Card'), last4: String(c.last4) } : null);
+async function rentList(db, who, deps) { const out = { list: await rentMine(db, String(who.email || '').toLowerCase(), CAL.todayET()) }; const c = await rentCard(who, deps); if (c) out.card = cardOut(c); return out; }
+/* Paid: confirmed, and the family and the admin team are told once. */
+async function rentPaid(ref, id, x, email, intent, deps, how) {
+  await ref.set(Object.assign({ status: 'confirmed', paidAt: CLOCK(), intent: intent || '', payUrl: '' }, how ? { paidWith: how } : {}), { merge: true });
+  const when = CC.whenText(x.date, Number(x.start)); const where = COURTS.nameOf(x.court);
+  try { if (deps.tellDesk) await deps.tellDesk(`Court rented in the app: ${x.name}, ${when} (${x.dur} min), ${where}. Paid ${usd(x.price)} by card${how ? ' (the card on file)' : ''}.`); } catch (e) { /* nicety */ }
+  try { if (deps.tellFamily) await deps.tellFamily(email, { subject: `Court reserved: ${when}`, text: ['Hello,', '', 'Your court is reserved and paid.', '', `When: ${when} (${x.dur} minutes)`, `Where: ${where}`, `Paid: ${usd(x.price)}${how ? ' with ' + how : ''}`, '', 'ProWorld Academy · 651 Egret Cir, Delray Beach', '(561) 403-0008'].join('\n'), push: { title: 'Court reserved', body: `${when}, ${where}.`, url: '/family', tag: id } }); } catch (e) { /* same */ }
+  return { when, where };
+}
 async function rentBook(db, who, body, deps) {
   await rentSweep(db); const r = await rentRules(db); const today = CAL.todayET(); const now = CC.nowET(); const date = String(body.date || ''); const start = Number(body.start); const dur = rentDur(body.dur, r);
   if (!isDate(date) || date < today || date > CAL.addDays(today, r.aheadDays) || !Number.isFinite(start)) throw S.err(400, 'slot', 'Pick a day and a time.');
@@ -215,8 +226,14 @@ async function rentBook(db, who, body, deps) {
   });
   const when = CC.whenText(date, start);
   /* Not an academy family: the court is held while they pay by card. It is theirs once the payment is through. */
+  if (paid && body.card) {
+    /* they chose the card on file: charged now, no payment page. If the bank says no or wants a check, the payment page opens instead. */
+    const card = await rentCard(who, deps); let done = null;
+    if (card) { try { done = await deps.charge({ id, email, name, cents, card, label: `Court rental · ${held.courtName} · ${when} (${dur} min)` }); } catch (e) { done = null; } }
+    if (done && done.ok) { const how = cardOut(card).brand + ' ending ' + card.last4; await rentPaid(ref, id, { name, date, start, dur, court, price: cents }, email, done.intent, deps, how); return { ok: true, id, charged: true, cents, card: cardOut(card), time: fmtT(start), courtName: held.courtName }; }
+  }
   if (paid) {
-    try { const pay = await deps.checkout({ id, email, name, cents, minutes: r.holdMin, label: `Court rental · ${held.courtName} · ${when} (${dur} min)` }); await ref.set({ payUrl: pay.url, session: pay.id }, { merge: true }); return { ok: true, id, pay: pay.url, cents, time: fmtT(start), courtName: held.courtName, holdMin: r.holdMin }; }
+    try { const pay = await deps.checkout({ id, email, name, cents, minutes: r.holdMin, label: `Court rental · ${held.courtName} · ${when} (${dur} min)` }); await ref.set({ payUrl: pay.url, session: pay.id }, { merge: true }); return Object.assign({ ok: true, id, pay: pay.url, cents, time: fmtT(start), courtName: held.courtName, holdMin: r.holdMin }, body.card ? { cardFailed: true } : {}); }
     catch (e) { await ref.set({ status: 'canceled', canceledAt: CLOCK(), canceledBy: 'checkout failed' }, { merge: true }); try { await COURTS.release(db, id); } catch (x) { /* next sweep */ } throw S.err(502, 'pay', 'The payment page could not be opened. The court was not reserved. Please try again.'); }
   }
   try { if (deps && deps.tellDesk) await deps.tellDesk(`Court reserved in the app: ${name}, ${when} (${dur} min), ${held.courtName}.`); } catch (e) { /* nicety */ }
@@ -234,9 +251,7 @@ async function rentConfirm(db, who, body, deps) {
   let held = true; if (Number(x.expires || 0) < CLOCK()) { const hs = await COURTS.holdsOn(db, x.date); if (!hs.some((h) => h.ref === id)) { try { await db.runTransaction(async (t) => { await COURTS.holdIn(t, db, { date: x.date, court: x.court, start: Number(x.start), durMin: x.dur, ref: id, what: 'rental', label: 'Rental · ' + x.name, player: x.name, by: email }); }); } catch (e) { held = false; } } }
   const when = CC.whenText(x.date, Number(x.start)); const where = COURTS.nameOf(x.court);
   if (!held) { await ref.set({ status: 'canceled', canceledAt: CLOCK(), canceledBy: 'paid late', paidAt: CLOCK(), intent: pay.intent || '' }, { merge: true }); try { if (deps.tellDesk) await deps.tellDesk(`REFUND NEEDED: ${x.name} paid ${usd(x.price)} for ${where}, ${when}, after the hold ended and the court was taken. Refund it in Stripe.`); } catch (e) { /* logged by the caller */ } return { ok: false, status: 'late' }; }
-  await ref.set({ status: 'confirmed', paidAt: CLOCK(), intent: pay.intent || '', payUrl: '' }, { merge: true });
-  try { if (deps.tellDesk) await deps.tellDesk(`Court rented in the app: ${x.name}, ${when} (${x.dur} min), ${where}. Paid ${usd(x.price)} by card.`); } catch (e) { /* nicety */ }
-  try { if (deps.tellFamily) await deps.tellFamily(email, { subject: `Court reserved: ${when}`, text: ['Hello,', '', 'Your court is reserved and paid.', '', `When: ${when} (${x.dur} minutes)`, `Where: ${where}`, `Paid: ${usd(x.price)}`, '', 'ProWorld Academy · 651 Egret Cir, Delray Beach', '(561) 403-0008'].join('\n'), push: { title: 'Court reserved', body: `${when}, ${where}.`, url: '/family', tag: id } }); } catch (e) { /* same */ }
+  await rentPaid(ref, id, x, email, pay.intent, deps, '');
   return { ok: true, status: 'confirmed', time: fmtT(Number(x.start)), courtName: where };
 }
 const usd = (c) => '$' + (Number(c || 0) / 100).toFixed(2);

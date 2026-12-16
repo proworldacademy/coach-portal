@@ -228,7 +228,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /family/person/remove') return send(res, 200, await CLIENT.removePerson(ctx.db, who, b));
       if (route === 'POST /family/court/slots' || route === 'POST /family/court/book' || route === 'POST /family/court/cancel' || route === 'POST /family/court/list' || route === 'POST /family/court/confirm') {
         const fn = route.split('/').pop(); const cl = await CLIENT.get(ctx.db, who.email); const fam = { email: who.email, name: who.name || (cl && cl.name) || '' };
-        if (fn === 'book') { const f = await FAMILY.findPlayers(ctx.db, stripe, who.email); fam.member = (f.players || []).some((p) => String(p.status || 'active') !== 'finished'); }
+        if (fn === 'book' || fn === 'list') { const f = await FAMILY.findPlayers(ctx.db, stripe, who.email); fam.member = (f.players || []).some((p) => String(p.status || 'active') !== 'finished'); }
         const payDeps = Object.assign(schedDeps(ctx.db), {
           checkout: async (o) => { const customer = await S.findOrCreateCustomer(stripe, { email: o.email, name: o.name }); const meta = { kind: 'court-rental', rental: o.id, source: 'proworld-backend' };
             const ses = await stripe.checkout.sessions.create({ mode: 'payment', customer: customer.id, payment_method_types: ['card'], line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: o.cents, product_data: { name: o.label.slice(0, 240) } } }],
@@ -236,10 +236,19 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
               success_url: `${ROSTER.SITE}/family?court=${encodeURIComponent(o.id)}`, cancel_url: `${ROSTER.SITE}/family?courtx=${encodeURIComponent(o.id)}` }, { idempotencyKey: 'court_' + o.id + '_' + o.cents });
             return { url: ses.url, id: ses.id }; },
           refund: async (o) => stripe.refunds.create({ payment_intent: o.intent, amount: o.cents, reason: 'requested_by_customer', metadata: { kind: 'court-rental', rental: o.id } }, { idempotencyKey: 'court_refund_' + o.id }),
+          /* the card on file: the customer's main card, or the one they last saved. Charged with the client present, so a bank that wants a check sends them to the payment page instead. */
+          card: async (email) => { const found = await stripe.customers.list({ email, limit: 1 }); const c = found.data[0]; if (!c) return null; const def = S.customerId((c.invoice_settings || {}).default_payment_method) || '';
+            const pms = (await stripe.paymentMethods.list({ customer: c.id, type: 'card', limit: 10 })).data || []; const now = new Date(); const live = pms.filter((m) => m.card && (m.card.exp_year > now.getFullYear() || (m.card.exp_year === now.getFullYear() && m.card.exp_month >= now.getMonth() + 1)));
+            const pm = live.find((m) => m.id === def) || live[0]; if (!pm) return null; const br = String(pm.card.brand || 'card'); return { customer: c.id, pm: pm.id, brand: br === 'amex' ? 'Amex' : br.charAt(0).toUpperCase() + br.slice(1), last4: pm.card.last4 }; },
+          charge: async (o) => { const meta = { kind: 'court-rental', rental: o.id, source: 'proworld-backend', paid_with: 'card-on-file' }; let pi = null;
+            try { pi = await stripe.paymentIntents.create({ amount: o.cents, currency: 'usd', customer: o.card.customer, payment_method: o.card.pm, payment_method_types: ['card'], confirm: true, description: o.label.slice(0, 900), metadata: meta, receipt_email: o.email }, { idempotencyKey: 'court_card_' + o.id + '_' + o.cents }); }
+            catch (e) { logger.info('family court card declined', { id: o.id, code: (e && e.code) || '' }); return { ok: false }; }
+            if (pi.status === 'succeeded') return { ok: true, intent: pi.id };
+            try { await stripe.paymentIntents.cancel(pi.id); } catch (e) { /* it expires on its own */ } return { ok: false }; },
           paid: async (sid) => { const ses = await stripe.checkout.sessions.retrieve(sid); return { paid: ses.payment_status === 'paid', intent: S.customerId(ses.payment_intent) || '' }; } });
         if (fn === 'confirm') { const out = await SCHED.rentConfirm(ctx.db, fam, b, payDeps); logger.info('family court confirm', { by: who.email, id: S.clean(b.id, 80), status: out.status }); return send(res, 200, out); }
-        if (fn === 'book') { const out = await SCHED.rentBook(ctx.db, fam, b, payDeps); logger.info('family court book', { by: who.email, id: out.id, paid: !!out.pay }); return send(res, 200, out); }
-        const out = fn === 'slots' ? await SCHED.rentSlots(ctx.db, fam, b) : fn === 'list' ? await SCHED.rentList(ctx.db, fam) : fn === 'book' ? await SCHED.rentBook(ctx.db, fam, b, schedDeps(ctx.db)) : await SCHED.rentCancel(ctx.db, fam, b, payDeps);
+        if (fn === 'book') { const out = await SCHED.rentBook(ctx.db, fam, b, payDeps); logger.info('family court book', { by: who.email, id: out.id, paid: !!out.pay, card: !!out.charged }); return send(res, 200, out); }
+        const out = fn === 'slots' ? await SCHED.rentSlots(ctx.db, fam, b) : fn === 'list' ? await SCHED.rentList(ctx.db, fam, payDeps) : fn === 'book' ? await SCHED.rentBook(ctx.db, fam, b, schedDeps(ctx.db)) : await SCHED.rentCancel(ctx.db, fam, b, payDeps);
         if (fn === 'book' || fn === 'cancel') logger.info('family court ' + fn, { by: who.email, id: out.id || S.clean(b.id, 80) });
         return send(res, 200, out);
       }
