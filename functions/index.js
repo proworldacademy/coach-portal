@@ -12,6 +12,7 @@ const { defineSecret } = require('firebase-functions/params');
 const logger = require('firebase-functions/logger');
 const BACKUP = require('./lib/backup');
 const LESSONS = require('./lib/lessons');
+const LEDGER = require('./lib/ledger');
 const IDEAS = require('./lib/ideas');
 const PLAN = require('./lib/plan');
 const CAL = require('./lib/calendar');
@@ -549,6 +550,13 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         for (const pm of (pms.data || [])) { await stripe.paymentMethods.detach(pm.id); removed++; }
         logger.info('test fail', { id, removed, by: who.email });
         return send(res, 200, { ok: true, did: 'fail', removed });
+      }
+      /* The session ledger of one player for one month (plan R-001): read only, built from the package days, the family's day
+         changes and the coaches' posted lists. */
+      if (route === 'GET /admin/ledger') {
+        const pid = S.clean(req.query.player, 60); if (!pid) throw S.err(400, 'player', 'Which player?');
+        const today = CAL.todayET(); const month = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? String(req.query.month) : today.slice(0, 7);
+        try { return send(res, 200, await LEDGER.forPlayer(ctx.db, pid, month, today)); } catch (e) { if (e.code === 'no_player') throw S.err(404, 'no_player', 'No such player.'); throw e; }
       }
       if (route === 'POST /admin/resume') {
         const id = subIdOf(b);
