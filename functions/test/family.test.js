@@ -182,7 +182,7 @@ test('two weeks away go on the schedule as one day per training day; a make-up d
   await db.doc('players/as-mia-r').set({ enroll: { program: 'afterschool', days: ['Tue', 'Thu'], subscription: 'sub_1' } }, { merge: true });
   const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' }; const today = '2026-11-17';
   const { players } = await FAMILY.findPlayers(db, null, who.email);
-  await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-11-18' }, players, { today }), /goes with a day missed/);
+  await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-11-18' }, players, { today }), /goes with a session canceled by 6 PM the day before/);
   const out = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', from: '2026-11-17', to: '2026-11-30' }, players, { today });
   assert.ok(out.dates.length >= 2 && out.dates.every((d) => ['Tue', 'Thu'].includes(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(d + 'T12:00:00Z').getUTCDay()])));
   assert.equal(out.dates[0], '2026-11-17');
@@ -194,14 +194,15 @@ test('two weeks away go on the schedule as one day per training day; a make-up d
   assert.equal((await db.collection('teamChats').get()).docs.some((d) => (d.data().members || []).includes('kam@example.com')), true);
   let me = await FAMILY.me(db, null, who, { today }); let mia = me.players.find((p) => p.id === 'as-mia-r');
   assert.equal(mia.days.filter((d) => d.kind === 'away').length, out.dates.length);
-  assert.equal(mia.makeupsLeft, out.dates.length);
+  assert.deepEqual(out.late, ['2026-11-17']);                                              // today's session is past the cut-off (6 PM the day before): marked away, no credit
+  assert.equal(mia.makeupsLeft, out.dates.length - 1);
   await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-12-03' }, players, { today }), /already trains/);
   await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-12-05' }, players, { today }), /no session/);   // a Saturday
   // Nov 19: a day missed in November is made up in November; it does not roll into December
   await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-12-02' }, players, { today }), /same month/);
   await FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-11-18' }, players, { today });
   me = await FAMILY.me(db, null, who, { today }); mia = me.players.find((p) => p.id === 'as-mia-r');
-  assert.equal(mia.days.filter((d) => d.kind === 'makeup').length, 1); assert.equal(mia.makeupsLeft, out.dates.length - 1);
+  assert.equal(mia.days.filter((d) => d.kind === 'makeup').length, 1); assert.equal(mia.makeupsLeft, out.dates.length - 2);
   await FAMILY.days(db, who, { player: 'as-mia-r', action: 'back', date: '2026-11-17' }, players, { today });
   await FAMILY.days(db, who, { player: 'as-mia-r', action: 'nomakeup', date: '2026-11-18' }, players, { today });
   me = await FAMILY.me(db, null, who, { today }); mia = me.players.find((p) => p.id === 'as-mia-r');
@@ -310,4 +311,18 @@ test('each coach and Admin can be reached from the family\'s own phone: the coac
   assert.deepEqual(me.ways.admin, { sms: '+15614030008', email: 'info@proworldacademy.com', whatsapp: '' });
   assert.deepEqual(me.ways.coaches.kamryn, { sms: '+15615550900', own: true, email: 'kam@example.com', whatsapp: '' });
   assert.equal(me.ways.coaches.eric.sms, '+15614030008'); assert.equal(me.ways.coaches.eric.own, false);   // no sign-in yet: the academy line
+});
+
+test('make-up cut-off: canceled by 6 PM the day before earns a credit; later, or a no-show, does not', async () => {
+  const db = seedClient(); const today = '2026-11-30'; const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' };
+  await db.doc('players/as-mia-r').set({ enroll: { program: 'afterschool', days: ['Mon', 'Wed', 'Fri'], subscription: 'sub_1' } }, { merge: true });
+  const { players } = await FAMILY.findPlayers(db, null, who.email);
+  const early = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-12-02' }, players, { today, hour: 9 });
+  assert.deepEqual(early.late, []); assert.equal(early.cutoff, '6 PM the day before');
+  const eve = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-12-04' }, players, { today: '2026-12-03', hour: 17.9 }); assert.deepEqual(eve.late, []);
+  const late = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-12-07' }, players, { today: '2026-12-06', hour: 18 }); assert.deepEqual(late.late, ['2026-12-07']);
+  const same = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-12-09' }, players, { today: '2026-12-09', hour: 7 }); assert.deepEqual(same.late, ['2026-12-09']);
+  const have = await FAMILY.daysOf(db, 'as-mia-r', today);
+  assert.equal(FAMILY.makeupsLeft(have, 0, '2026-12'), 2, 'two canceled in time, two too late');
+  assert.equal(FAMILY.makeupsLeft(have, 3, '2026-12'), 2, 'sessions missed without canceling earn nothing');
 });

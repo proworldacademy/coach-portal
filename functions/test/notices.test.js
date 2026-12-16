@@ -125,7 +125,7 @@ test('make-ups: a day away next month gives a make-up for next month, to place a
   const F = require('../lib/family');
   const days = [{ date: '2026-12-03', kind: 'away' }];
   assert.deepEqual(F.makeupMonths(days, 0, '2026-11-22'), { '2026-11': { left: 0, until: '2026-11-30' }, '2026-12': { left: 1, until: '2026-12-31' } });
-  assert.deepEqual(F.makeupMonths(days.concat([{ date: '2026-12-02', kind: 'makeup' }]), 1, '2026-11-22'), { '2026-11': { left: 1, until: '2026-11-30' } });
+  assert.deepEqual(F.makeupMonths(days.concat([{ date: '2026-12-02', kind: 'makeup' }]), 1, '2026-11-22'), { '2026-11': { left: 0, until: '2026-11-30' } });   // Dec 15: a session missed without canceling earns no make-up
   assert.deepEqual(F.makeupMonths([{ date: '2027-01-05', kind: 'away' }], 0, '2026-12-20'), { '2026-12': { left: 0, until: '2026-12-31' }, '2027-01': { left: 1, until: '2027-01-31' } });
 });
 
