@@ -117,3 +117,13 @@ test('F-96: for a player who trains every day, Olivia is given only the no-make-
   const part = A.prompt('2026-12-16', { h: 12 }, { name: 'Ada Example' }, { name: 'Ada', program: 'Afterschool', makeups: 1, makeupsUntil: '2026-12-31' }, names);
   assert.match(part, /Make-up sessions to use: 1 \(they expire 2026-12-31\)/); assert.doesNotMatch(part, /NO make-up day/);
 });
+
+test('F-93: an old note or taught answer that sends private prices to Admin no longer wins over the owners\' rate list', () => {
+  const B = require('../lib/brain');
+  const plain = B.text({}, '2026-12-16'); assert.match(plain, /Private lesson rates, per hour, by coach/); assert.doesNotMatch(plain, /THE RULE IN FORCE/);
+  const old = B.text({ learned: [{ q: 'How much is a private lesson?', a: 'Private lesson prices come from Admin, so I cannot quote them here.' }] }, '2026-12-16');
+  assert.match(old, /ANSWERS MANAGEMENT TAUGHT/); assert.match(old, /PRIVATE LESSON RATES, THE RULE IN FORCE/); assert.match(old, /no longer applies/);
+  assert.ok(old.indexOf('THE RULE IN FORCE') > old.indexOf('ANSWERS MANAGEMENT TAUGHT'), 'the rule is read after the taught answers');
+  assert.match(B.text({ notes: 'Rates are handled by Admin.' }, '2026-12-16'), /THE RULE IN FORCE/);
+  assert.match(old, /different rate for a named coach still wins/);
+});

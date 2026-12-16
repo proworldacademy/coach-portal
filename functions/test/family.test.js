@@ -409,6 +409,11 @@ test('enrolling while signed in: the account holder, the children already on the
   assert.deepEqual(maria.players.map((p) => p.name), ['Liam Rivera', 'Mia Rivera']);
   assert.equal(maria.parent.name, 'Maria Rivera'); assert.equal(maria.parent.phone, '5615550102');
   assert.equal(maria.sibling, 0); assert.deepEqual(maria.running, []);
+  // F-100: the parent's own profile name wins over the name on the card at Stripe (the test family showed the cardholder)
+  const prof = await FAMILY.enrollInfo(db, stripe, { email: 'jane.torres@example.com', name: '' }, { today: '2026-10-13', siblingPercent: 10, profileName: 'Janet T. Torres' });
+  assert.equal(prof.parent.name, 'Janet T. Torres');
+  const signed = await FAMILY.enrollInfo(db, stripe, { email: 'jane.torres@example.com', name: 'Jane From Sign-in' }, { today: '2026-10-13', siblingPercent: 10 });
+  assert.equal(signed.parent.name, 'Jane From Sign-in');
   // a stranger gets nothing of anybody's
   const nobody = await FAMILY.enrollInfo(db, stripe, { email: 'nobody@example.com', name: 'No One' }, { today: '2026-10-13', siblingPercent: 10 });
   assert.deepEqual(nobody.players, []); assert.equal(nobody.sibling, 0); assert.equal(nobody.parent.email, 'nobody@example.com');

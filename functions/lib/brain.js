@@ -27,6 +27,7 @@ const MK = (require('../billing-rules.json').makeup) || {}; const MK_H = Number(
 const PV = (require('../billing-rules.json').privates) || {};
 const PRIVATE_RATES = (() => { const rows = (PV.by_coach || []).filter((c) => c && c.names && c.names[0] && c.hour_usd).map((c) => `${c.names[0]} $${c.hour_usd}`); const base = Number(PV.hour_usd) || 0;
   return rows.length ? `Private lesson rates, per hour, by coach: ${rows.join(', ')}${base ? `; any other coach $${base}` : ''}. Thirty minutes is half the hour rate and 90 minutes is one and a half. The lesson is billed to the card on file after it is given, not at booking. You may state these rates when asked; state no other private price.` : 'The rate of a private lesson is handled by Admin: never state a price for a private.'; })();
+const RATES_ON = (PV.by_coach || []).some((c) => c && c.names && c.names[0] && c.hour_usd);
 const POLICIES = `A session canceled in the app by ${MK_BY} becomes a make-up credit, to use on another day in the same month; a credit not used by the end of the month does not carry into the next month. A player who trains every day the program runs (five days a week) has no make-up day: a day missed is a day missed, like school. A session canceled later than that, or missed without canceling, is not credited; an exception (a week sick, for instance) is decided by Admin, case by case. ` + 'A private lesson is 30 minutes, one hour or 90 minutes and is booked at least 24 hours ahead; to change one inside 24 hours, write to Admin. ' + PRIVATE_RATES + ' Academics are not offered. Contact: info@proworldacademy.com, (561) 403-0008, 651 Egret Cir, Delray Beach, FL 33444.';
 const clip = (s, n) => String(s == null ? '' : s).replace(/[ \t]+/g, ' ').trim().slice(0, n);
 const money = (n) => '$' + Number(n).toLocaleString('en-US');
@@ -64,7 +65,10 @@ function text(b, today) {
     f.court,
     'POLICIES: ' + POLICIES,
     b.notes ? 'NOTES FROM MANAGEMENT (these win over anything above when they differ):\n' + clip(b.notes, MAX_NOTES) : '',
-    (b.learned || []).length ? 'ANSWERS MANAGEMENT TAUGHT (give these when the question matches):\n' + b.learned.slice(0, MAX_LEARNED).map((x) => `· Q: ${clip(x.q, 200)}\n  A: ${clip(x.a, 500)}`).join('\n') : ''
+    (b.learned || []).length ? 'ANSWERS MANAGEMENT TAUGHT (give these when the question matches):\n' + b.learned.slice(0, MAX_LEARNED).map((x) => `· Q: ${clip(x.q, 200)}\n  A: ${clip(x.a, 500)}`).join('\n') : '',
+    /* F-93 (Dec 16, 2026): answers written before the owners allowed the rates still said "prices come from Admin", and a note or a taught answer
+       wins over the list, so she kept refusing. The owners' rule is said last, where it is read last. */
+    RATES_ON && (b.notes || (b.learned || []).length) ? 'PRIVATE LESSON RATES, THE RULE IN FORCE (owners, Dec 16, 2026): when someone asks what a private lesson costs, state the rates by coach from POLICIES. A note or a taught answer above that says private prices come from Admin, are handled by Admin or cannot be quoted was written before this rule and no longer applies. A note or a taught answer that gives a different rate for a named coach still wins for that coach.' : ''
   ].filter(Boolean).join('\n\n');
 }
 
