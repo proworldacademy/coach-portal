@@ -192,15 +192,23 @@ async function daysOf(db, pid, today) {
   let docs = [];
   try { docs = (await db.collection('familyDays').where('player', '==', pid).get()).docs.map((d) => d.data() || {}); } catch (e) { docs = []; }
   const from = CAL.addDays(today, -BACK);
-  return docs.filter((d) => isDate(d.date) && d.date >= from && (d.kind === 'away' || d.kind === 'makeup' || d.kind === 'book')).map((d) => Object.assign({ date: d.date, kind: d.kind }, d.kind === 'book' ? { sessions: Array.isArray(d.sessions) ? d.sessions : [] } : {})).sort((a, b) => CAL.cmp(a.date, b.date));
+  return docs.filter((d) => isDate(d.date) && d.date >= from && (d.kind === 'away' || d.kind === 'makeup' || d.kind === 'book')).map((d) => Object.assign({ date: d.date, kind: d.kind }, d.kind === 'away' && d.late ? { late: true } : {}, d.kind === 'book' ? { sessions: Array.isArray(d.sessions) ? d.sessions : [] } : {})).sort((a, b) => CAL.cmp(a.date, b.date));
 }
 /* The make-up rule (Nov 19, 2026, management): a session missed is made up in the same month. A day away in November is used on
    another day in November, or it waits on the account until the month ends; it does not roll into December. An exception (a
    week of illness) is decided by the admin team, case by case, not here. `month` is 'YYYY-MM'; the days missed without notice
    (`missed`) are this month's and count only for the current month. */
+/* The cut-off (Antonio, Dec 15, 2026): a session canceled online by 6 PM the day before becomes a credit, to make up in the same
+   month only. Canceled later, or not at all, it is a missed session with no credit. The hour and whether a no-show earns a credit
+   live in backend/billing-rules.json under "makeup", so they change in one place. */
+const MAKEUP = Object.assign({ cancel_by_hour: 18, no_show_credit: false }, (CAL.RULES && CAL.RULES.makeup) || {});
+const hourET = (ms) => { const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date(ms == null ? Date.now() : ms)); const g = (t) => Number((parts.find((x) => x.type === t) || {}).value || 0); return (g('hour') % 24) + g('minute') / 60; };
+/* is it still in time to cancel the session of `date` and keep the credit? */
+function inTimeToCancel(date, today, hour) { const eve = CAL.addDays(date, -1); return today < eve || (today === eve && hour < MAKEUP.cancel_by_hour); }
+const cutoffWords = () => { const h = MAKEUP.cancel_by_hour; return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'} the day before`; };
 function makeupsLeft(days, missed, month) {
   const inM = (d) => !month || String(d.date).slice(0, 7) === month;
-  return Math.max(0, days.filter((d) => d.kind === 'away' && inM(d)).length + (missed || 0) - days.filter((d) => d.kind === 'makeup' && inM(d)).length);
+  return Math.max(0, days.filter((d) => d.kind === 'away' && !d.late && inM(d)).length + (MAKEUP.no_show_credit ? (missed || 0) : 0) - days.filter((d) => d.kind === 'makeup' && inM(d)).length);
 }
 /* Month by month (Nov 22, 2026: "I marked her absent on December 3 and there is no way to add the make-up"): a day away next month
    gives a make-up for next month, and the family can place it as soon as the day is marked away. This month plus the months ahead
@@ -241,7 +249,7 @@ async function tellDirector(db, p, text) {
   } catch (e) { console.error('family tellDirector error', e.message); return []; }
 }
 async function days(db, who, body, players, opts) {
-  opts = opts || {}; body = body || {}; const today = opts.today || CAL.todayET();
+  opts = opts || {}; body = body || {}; const today = opts.today || CAL.todayET(); const hour = opts.hour != null ? Number(opts.hour) : (opts.today ? 0 : hourET());
   const p = (players || []).find((x) => x.id === S.clean(body.player, 60));
   if (!p) throw S.err(404, 'player', 'Which player?');
   const action = String(body.action || '');
@@ -260,11 +268,12 @@ async function days(db, who, body, players, opts) {
     const r = range(); const mine = trainDays(p); const set = mine.length ? mine : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
     const hit = r.all.filter((d) => (set.includes(dowOf(d)) && isOpen(d)) || have.some((x) => x.date === d && x.kind === 'makeup'));
     if (!hit.length) throw S.err(400, 'none', `${ROSTER.shortName(p.name)} has no training on ${r.from === r.to ? 'that day' : 'those days'}.`);
-    for (const d of hit) await ref(d).set(Object.assign({ date: d, kind: 'away' }, base));
-    await NOTIFY.slack(db, 'desk', `*Away* — ${p.name}`, [r.from === r.to ? sayDay(r.from) : `${sayDay(r.from)} to ${sayDay(r.to)} · ${hit.length} session${hit.length === 1 ? '' : 's'}`, `Marked by the family (${who.email}) in the client account. The attendance board already has it.`, S.clean(body.note, 300)].filter(Boolean));
+    const late = hit.filter((d) => !inTimeToCancel(d, today, hour));
+    for (const d of hit) await ref(d).set(Object.assign({ date: d, kind: 'away' }, late.includes(d) ? { late: true } : {}, base));
+    await NOTIFY.slack(db, 'desk', `*Away* — ${p.name}`, [r.from === r.to ? sayDay(r.from) : `${sayDay(r.from)} to ${sayDay(r.to)} · ${hit.length} session${hit.length === 1 ? '' : 's'}`, `Marked by the family (${who.email}) in the client account. The attendance board already has it.`, late.length ? `${late.length === hit.length ? 'Marked' : late.length + ' of them marked'} after ${cutoffWords()}: no make-up credit.` : '', S.clean(body.note, 300)].filter(Boolean));
     const grp = p.enroll && (p.enroll.programShort || p.enroll.programName) ? ` (${p.enroll.programShort || p.enroll.programName})` : '';
     await tellDirector(db, p, `*${p.name}*${grp} cannot make it: ${r.from === r.to || hit.length === 1 ? dowOf(hit[0]) + ' ' + sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])}, ${hit.length} sessions`}. The family marked it in the app. The attendance shows the player greyed out.`);
-    return { ok: true, action, dates: hit };
+    return { ok: true, action, dates: hit, late, cutoff: cutoffWords() };
   }
   if (action === 'back') {
     const r = range(); const hit = have.filter((x) => x.kind === 'away' && x.date >= r.from && x.date <= r.to).map((x) => x.date);
@@ -283,7 +292,7 @@ async function days(db, who, body, players, opts) {
     if (have.some((x) => x.date === d && x.kind === 'makeup')) return { ok: true, action, dates: [d] };
     const att = await attendance(db, [p], today);
     const mth = d.slice(0, 7); const thisMonth = mth === today.slice(0, 7);
-    if (makeupsLeft(have, thisMonth ? att[p.id].missed : 0, mth) < 1) throw S.err(400, 'credit', have.some((x) => x.kind === 'away') ? 'A make-up day is used in the same month as the day missed. Pick a day in that month, or write to Admin.' : 'A make-up day goes with a day missed. Mark the day away first, or write to Admin.');
+    if (makeupsLeft(have, thisMonth ? att[p.id].missed : 0, mth) < 1) throw S.err(400, 'credit', have.some((x) => x.kind === 'away') ? 'A make-up day is used in the same month as the day missed. Pick a day in that month, or write to Admin.' : `A make-up day goes with a session canceled by ${cutoffWords()}. Mark the day away in time first, or write to Admin.`);
     await ref(d).set(Object.assign({ date: d, kind: 'makeup' }, base));
     await NOTIFY.slack(db, 'desk', `*Make-up day* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Picked by the family (${who.email}) in the client account. The attendance board expects the player that day. Not possible? Tell the family.`]);
     await tellDirector(db, p, `*${p.name}* comes for a make-up day: ${dowOf(d)} ${sayDay(d)}. The family picked it in the app. The attendance expects the player that day.`);
@@ -584,7 +593,7 @@ async function me(db, stripe, who, opts) {
   try { requests = (await reqH()).docs.map((d) => Object.assign({ id: d.id }, d.data() || {})).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 10).map((r) => ({ id: r.id, kind: r.kind, kindLabel: REQUEST_KINDS[r.kind] || r.kind, player: r.playerName || '', playerId: r.player || '', text: r.text, when: r.when || '', at: r.at, state: r.state || 'open', reply: r.reply || '' })); } catch (e) { requests = []; }
   let news = []; try { news = await newsH(); } catch (e) { news = []; }
   let breaks = []; try { breaks = breaksAhead(today); } catch (e) { breaks = []; }
-  return { news, breaks, camps: CAT.campsComing ? CAT.campsComing(today) : [], account: await accH(), ways: await waysH(), today, email: who.email, name: who.name || (bill.customers[0] && bill.customers[0].name) || '', players: out, billing: bill, requests, frontDesk: NOTIFY.FRONT_DESK, enrollUrl: ROSTER.SITE + '/enroll', known: out.length > 0 || bill.customers.length > 0 };
+  return { news, breaks, camps: CAT.campsComing ? CAT.campsComing(today) : [], account: await accH(), ways: await waysH(), today, makeupBy: cutoffWords(), email: who.email, name: who.name || (bill.customers[0] && bill.customers[0].name) || '', players: out, billing: bill, requests, frontDesk: NOTIFY.FRONT_DESK, enrollUrl: ROSTER.SITE + '/enroll', known: out.length > 0 || bill.customers.length > 0 };
 }
 
 /* ── the family's Stripe account page (card, invoices, receipts) ── */

@@ -21,6 +21,12 @@
     "remove_day": 15,
     "remove": "Enrollment cancelled and the spot released; returning = pay the balance including the late fee and re-enroll (prorated from the return date)."
   },
+  "makeup": {
+    "rule": "A session canceled online by the cut-off becomes a credit, to make up in the same month only. A session missed without canceling by then is not credited.",
+    "cancel_by_hour": 18,
+    "cancel_by_day": "the day before",
+    "no_show_credit": false
+  },
   "one_time_items": "Drop-ins, flex packs, lesson packages, private lessons, camps, court reservations and weekly plans are charged when booked, never on the 1st. Weekly plans (Full Time CORE / INTENSIVE weekly) are sold per week booked.",
   "existing_policies_kept": {
     "unbooked_attendance": "Charged at the program's drop-in rate to the card on file.",
