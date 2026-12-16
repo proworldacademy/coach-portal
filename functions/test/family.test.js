@@ -387,3 +387,29 @@ test('customized program: the request to meet a coach is filed for Admin; a robo
   await assert.rejects(() => FAMILY.customRequest(db, { name: 'Dana', email: 'nope', phone: '5615550142' }), /e-mail/);
   await assert.rejects(() => FAMILY.customRequest(db, { name: 'Dana', email: 'd@example.com', phone: '12' }), /phone/);
 });
+
+/* F-100 (Dec 16, 2026): a signed-in parent opens the enrollment page; the page gets the family, not an empty form */
+test('enrolling while signed in: the account holder, the children already on the account, and the sibling discount only when a plan is running', async () => {
+  wire();
+  const db = fakeDb(seedRoster());
+  const stripe = fakeStripe({ prices: PRICES });
+  await paidEnrollment(stripe, db);
+  // Jane has a running monthly plan for Ava: the form gets her details, Ava with her date of birth, and 10% for the next child
+  const jane = await FAMILY.enrollInfo(db, stripe, { email: 'jane.torres@example.com', name: '' }, { today: '2026-10-13', siblingPercent: 10 });
+  assert.equal(jane.parent.name, 'Jane Torres');
+  assert.equal(jane.parent.email.toLowerCase(), 'jane.torres@example.com');
+  assert.deepEqual(jane.players.map((p) => [p.first, p.last, p.plan]), [['Ava', 'Torres', true]]);
+  assert.equal(jane.players[0].dob, '2014-05-02');
+  assert.deepEqual(jane.running, ['ava torres']);
+  assert.equal(jane.sibling, 10);
+  // the discount switched off by an owner: nothing is promised
+  assert.equal((await FAMILY.enrollInfo(db, stripe, { email: 'jane.torres@example.com', name: '' }, { today: '2026-10-13', siblingPercent: 0 })).sibling, 0);
+  // Maria: two children on the roster, no plan through the app yet, so no discount; a finished player is not offered
+  const maria = await FAMILY.enrollInfo(db, stripe, { email: 'maria.rivera@example.com', name: 'Maria Rivera' }, { today: '2026-10-13', siblingPercent: 10 });
+  assert.deepEqual(maria.players.map((p) => p.name), ['Liam Rivera', 'Mia Rivera']);
+  assert.equal(maria.parent.name, 'Maria Rivera'); assert.equal(maria.parent.phone, '5615550102');
+  assert.equal(maria.sibling, 0); assert.deepEqual(maria.running, []);
+  // a stranger gets nothing of anybody's
+  const nobody = await FAMILY.enrollInfo(db, stripe, { email: 'nobody@example.com', name: 'No One' }, { today: '2026-10-13', siblingPercent: 10 });
+  assert.deepEqual(nobody.players, []); assert.equal(nobody.sibling, 0); assert.equal(nobody.parent.email, 'nobody@example.com');
+});
