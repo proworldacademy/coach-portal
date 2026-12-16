@@ -154,6 +154,10 @@ async function nextOpen(db, key, date, durMin) {
   return out;
 }
 
+/* A booking reference a parent can quote (F-51, Dec 15, 2026): short, the same every time for the same booking, no lookalike letters. */
+function refOf(id) { const A = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; let h = 2166136261; for (const ch of String(id || '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } let out = ''; for (let i = 0; i < 6; i++) { out += A[h % A.length]; h = Math.floor(h / A.length) + (i === 2 ? 7919 * (String(id || '').length + 1) : 0); } return 'PV-' + out; }
+const BILLED = 'Billed by the academy to the card on file after the lesson.';
+
 /* ── the family's side ── */
 const AHEAD_DAYS = 370;
 async function familySlots(db, who, body, players) {
@@ -188,7 +192,7 @@ async function familyBook(db, who, body, players, deps) {
   if (!day.slots.some((s) => Math.abs(s.start - start) < 1e-9)) throw S.err(409, 'taken', 'That time was just taken. Pick another one.');
   const needsCourt = kind === 'tennis'; const court = needsCourt ? S.clean(body.court, 4) : '';
   if (needsCourt && !COURTS.byId(court)) throw S.err(400, 'court', 'Pick a court.');
-  const rec = { player: p.id, playerName: p.name || '', coach: c.name, key, kind, date, start, dur, email: who.email, by: who.name || who.email, status: 'confirmed', court, at: CLOCK(), ackAt: 0, nudges: 0 };
+  const rec = { player: p.id, playerName: p.name || '', coach: c.name, key, kind, date, start, dur, email: who.email, by: who.name || who.email, status: 'confirmed', court, at: CLOCK(), ackAt: 0, nudges: 0, ref: refOf(id) };
   // one transaction: the lesson's id is the coach's slot, the holds' ids are the court's half hours. Either all of it is written or none.
   let held = null;
   await db.runTransaction(async (t) => {
@@ -197,11 +201,11 @@ async function familyBook(db, who, body, players, deps) {
     t.set(ref, rec);
   });
   const when = whenText(date, start); const where = held ? held.courtName : '';
-  const line = `${KINDS[kind]} booked by the family: ${p.name} with ${c.name}, ${when} (${dur} min)${where ? ', ' + where : ''}.`;
+  const line = `${KINDS[kind]} booked by the family: ${p.name} with ${c.name}, ${when} (${dur} min)${where ? ', ' + where : ''}. Reference ${refOf(id)}.`;
   try { if (deps && deps.tellCoach) await deps.tellCoach(c.name, `New private: ${p.name}, ${when} (${dur} min)${where ? ', ' + where : ''}. Booked by the family in the app and confirmed. Open your Calendar and tap Received so we know you have seen it.`); } catch (e) { /* a notice is a nicety */ }
   try { if (deps && deps.tellDesk) await deps.tellDesk(line); } catch (e) { /* same */ }
-  try { if (deps && deps.tellFamily) await deps.tellFamily(who.email, { subject: `Private lesson confirmed: ${p.name}, ${when}`, text: [`Hello${who.name ? ' ' + first(who.name) : ''},`, '', `${p.name}'s ${KINDS[kind].toLowerCase()} is confirmed.`, '', `Coach: ${c.name}`, `When: ${when} (${dur} minutes)`].concat(where ? [`Where: ${where}`] : []).concat(['', 'To change it, open the app up to 24 hours before. Inside 24 hours, write to Admin in Messages.', '', 'ProWorld Academy']).join('\n'), push: { title: 'Private confirmed', body: `${p.name} with ${first(c.name)}, ${when}${where ? ', ' + where : ''}.`, url: '/family', tag: 'private-' + id } }); } catch (e) { /* same */ }
-  return { ok: true, id, coach: c.name, date, start, dur, time: fmtT(start), kindLabel: KINDS[kind], court, courtName: where };
+  try { if (deps && deps.tellFamily) await deps.tellFamily(who.email, { subject: `Private lesson confirmed: ${p.name}, ${when}`, text: [`Hello${who.name ? ' ' + first(who.name) : ''},`, '', `${p.name}'s ${KINDS[kind].toLowerCase()} is confirmed.`, '', `Coach: ${c.name}`, `When: ${when} (${dur} minutes)`].concat(where ? [`Where: ${where}`] : []).concat([`Reference: ${refOf(id)}`, '', BILLED, '', 'To change it, open the app up to 24 hours before. Inside 24 hours, write to Admin in Messages.', '', 'ProWorld Academy']).join('\n'), push: { title: 'Private confirmed', body: `${p.name} with ${first(c.name)}, ${when}${where ? ', ' + where : ''}.`, url: '/family', tag: 'private-' + id } }); } catch (e) { /* same */ }
+  return { ok: true, id, ref: refOf(id), coach: c.name, date, start, dur, time: fmtT(start), kindLabel: KINDS[kind], court, courtName: where };
 }
 async function familyCancel(db, who, body, players, deps) {
   const id = S.clean(body.id, 80); const ref = db.doc('familyPrivates/' + id); const snap = await ref.get(); const x = snap.exists ? (snap.data() || {}) : null;
@@ -212,14 +216,14 @@ async function familyCancel(db, who, body, players, deps) {
   try { await COURTS.release(db, id); } catch (e) { /* the court comes back with the next sweep of this lesson */ }
   const when = `${x.date} at ${fmtT(x.start)}`;
   try { if (deps && deps.tellCoach) await deps.tellCoach(x.coach, `Private canceled by the family: ${x.playerName}, ${when}.`); } catch (e) { /* nicety */ }
-  try { if (deps && deps.tellDesk) await deps.tellDesk(`Private canceled by the family: ${x.playerName} with ${x.coach}, ${when}.`); } catch (e) { /* nicety */ }
+  try { if (deps && deps.tellDesk) await deps.tellDesk(`Private canceled by the family: ${x.playerName} with ${x.coach}, ${when}. Reference ${x.ref || refOf(id)}.`); } catch (e) { /* nicety */ }
   return { ok: true };
 }
 /* What a family sees of its own bookings: from today on. */
 async function familyList(db, playerIds, today) {
   const out = []; const ids = Array.from(new Set(playerIds || [])).slice(0, 10); if (!ids.length) return out;
   try { const snap = await db.collection('familyPrivates').where('player', 'in', ids).get();
-    snap.docs.forEach((d) => { const x = d.data() || {}; if (x.status === 'canceled' || !isDate(x.date) || x.date < today) return; out.push({ id: d.id, pid: x.player, date: x.date, start: Number(x.start), time: fmtT(Number(x.start)), coach: first(x.coach), kind: x.kind || 'tennis', dur: x.dur || 60, own: true, court: x.court ? COURTS.nameOf(x.court) : '' }); }); } catch (e) { /* none */ }
+    snap.docs.forEach((d) => { const x = d.data() || {}; if (x.status === 'canceled' || !isDate(x.date) || x.date < today) return; out.push({ id: d.id, ref: x.ref || refOf(d.id), pid: x.player, date: x.date, start: Number(x.start), time: fmtT(Number(x.start)), coach: first(x.coach), kind: x.kind || 'tennis', dur: x.dur || 60, own: true, court: x.court ? COURTS.nameOf(x.court) : '' }); }); } catch (e) { /* none */ }
   return out;
 }
 
@@ -303,5 +307,5 @@ async function deskList(db) {
 }
 async function deskMark(db, who, body) { const id = S.clean(body.id, 80); const ref = db.doc('familyPrivates/' + id); const s = await ref.get(); if (!s.exists) throw S.err(404, 'private', 'Not found.'); const st = body.status === 'canceled' ? 'canceled' : 'confirmed'; if (st === 'canceled') { try { await COURTS.release(db, id); } catch (e) { /* next time */ } } await ref.set({ status: st, markedBy: who.email, markedAt: CLOCK() }, { merge: true }); return { ok: true, status: st }; }
 
-module.exports = { roster, calDoc, privatesOf, nowET, config, whenText, first, fold, isDate, DOW3, KINDS, ranges, rangesOn, timesByDay, nextOpen, FAMILY_NOTICE, merge, academyHours, dayOf, sameCoach, fmtT, coaches, slotsFor, familySlots, familyCourts, familyBook, familyCancel, familyList, week, setOff, deskList, deskMark, ack, chase, chaseStep, directorsOf,
+module.exports = { roster, calDoc, privatesOf, nowET, config, whenText, first, fold, isDate, DOW3, KINDS, ranges, rangesOn, timesByDay, nextOpen, FAMILY_NOTICE, merge, academyHours, dayOf, sameCoach, fmtT, coaches, slotsFor, familySlots, familyCourts, familyBook, familyCancel, familyList, refOf, week, setOff, deskList, deskMark, ack, chase, chaseStep, directorsOf,
   _clock: (f) => { CLOCK = f || (() => Date.now()); ROSTER = null; LABELS = null; }, _reset: () => { ROSTER = null; LABELS = null; } };

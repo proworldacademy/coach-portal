@@ -326,3 +326,9 @@ test('make-up cut-off: canceled by 6 PM the day before earns a credit; later, or
   assert.equal(FAMILY.makeupsLeft(have, 0, '2026-12'), 2, 'two canceled in time, two too late');
   assert.equal(FAMILY.makeupsLeft(have, 3, '2026-12'), 2, 'sessions missed without canceling earn nothing');
 });
+
+test('private reference: short, steady for the same booking, different between bookings', () => {
+  const C2 = require('../lib/coachcal'); const a = C2.refOf('kim_2026-12-17_1200'), b = C2.refOf('kim_2026-12-17_1300');
+  assert.match(a, /^PV-[2-9A-HJKMNP-Z]{6}$/); assert.equal(a, C2.refOf('kim_2026-12-17_1200')); assert.notEqual(a, b);
+  const seen = new Set(); for (let d = 1; d <= 28; d++) for (let h = 7; h <= 20; h++) seen.add(C2.refOf(`kim_2026-12-${String(d).padStart(2, '0')}_${h}00`)); assert.equal(seen.size, 28 * 14);
+});
