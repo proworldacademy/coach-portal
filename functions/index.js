@@ -572,6 +572,14 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         let coupon = pct > 0 ? 'ready' : 'off'; if (pct > 0) { try { await CHECKOUT.siblingCoupon(stripe, pct); } catch (e) { coupon = 'Stripe did not accept the coupon: ' + String(e.message || e.type || '').slice(0, 240); logger.error('sibling coupon refused', { type: e.type, message: e.message }); } }
         return send(res, 200, { percent: pct, standard: base, coupon });
       }
+      /* The staff test's money back: an owner sees what is paid and not refunded on the test family, and refunds it all. */
+      if (route === 'GET /admin/test/charges' || route === 'POST /admin/test/refund-all') {
+        if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
+        const dry = route === 'GET /admin/test/charges';
+        const out = await JOBS.refundTestCharges(stripe, { dry, by: who.email, log: (l) => logger.info(l) });
+        if (!dry) logger.info('test refunds by owner', { refunded: out.refunded.length, cents: out.cents, by: who.email });
+        return send(res, 200, { emails: JOBS.TEST_EMAILS, rows: (dry ? out.found : out.refunded).map((r) => ({ cents: r.cents, description: r.description, date: CAL.dateOfUnixET(r.created) })), cents: out.cents, errors: out.errors.map((e) => e.message) });
+      }
       if (route === 'GET /admin/ledger') {
         const pid = S.clean(req.query.player, 60); if (!pid) throw S.err(400, 'player', 'Which player?');
         const today = CAL.todayET(); const month = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? String(req.query.month) : today.slice(0, 7);
@@ -652,6 +660,7 @@ exports.dailyBilling = onSchedule({ schedule: '5 5 * * *', timeZone: CAL.TZ, reg
   const credits = await JOBS.applyBreakCredits(stripe, today, log, ctx);
   const late = await JOBS.applyLatePolicy(stripe, today, log, ctx);
   const holds = await JOBS.releaseHolds(stripe, today, log, ctx);
+  try { const tr = await JOBS.refundTestCharges(stripe, { by: 'nightly', log }); if (tr.refunded.length || tr.errors.length) logger.info('billing: test refunds', { refunded: tr.refunded.length, cents: tr.cents, errors: tr.errors }); } catch (e) { logger.error('test refunds failed', { message: e.message }); }   // the staff test's money comes back every night
   let roster = { checked: 0, updated: [], finished: [] };
   try { roster = await ROSTER.syncSubscriptions(ctx.db, (await ADMIN.overview(stripe)).subscriptions, { log }); } catch (e) { logger.error('roster sync failed', { message: e.message }); }
   if (plans.created.length || plans.recorded.length || plans.errors.length) logger.info('dailyBilling plans', plans);
