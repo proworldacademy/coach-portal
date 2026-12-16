@@ -206,6 +206,9 @@ const hourET = (ms) => { const parts = new Intl.DateTimeFormat('en-US', { timeZo
 /* is it still in time to cancel the session of `date` and keep the credit? */
 function inTimeToCancel(date, today, hour) { const eve = CAL.addDays(date, -1); return today < eve || (today === eve && hour < MAKEUP.cancel_by_hour); }
 const cutoffWords = () => { const h = MAKEUP.cancel_by_hour; return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'} the day before`; };
+/* Five days a week (Antonio, Dec 16, 2026): a player who trains every day the program runs has no make-up day. It is like school: a day
+   missed is a day missed. There is no free day to place one on, so no credit is counted and none is offered. */
+function everyDay(p) { const t = trainDays(p); return !isFlex(p) && t.length > 0 && openDays(p).every((d) => t.includes(d)); }
 function makeupsLeft(days, missed, month) {
   const inM = (d) => !month || String(d.date).slice(0, 7) === month;
   return Math.max(0, days.filter((d) => d.kind === 'away' && !d.late && inM(d)).length + (MAKEUP.no_show_credit ? (missed || 0) : 0) - days.filter((d) => d.kind === 'makeup' && inM(d)).length);
@@ -287,6 +290,7 @@ async function days(db, who, body, players, opts) {
     if (!isDate(d)) throw S.err(400, 'date', 'Pick the day.');
     if (d < today) throw S.err(400, 'past', 'That day has passed.');
     if (d > CAL.addDays(today, AHEAD)) throw S.err(400, 'far', 'Pick a day in the next three months.');
+    if (everyDay(p)) throw S.err(400, 'credit', `${ROSTER.shortName(p.name)} trains every day of the program, so there is no make-up day. For anything else, write to Admin.`);
     if (trainDays(p).includes(dowOf(d)) && !have.some((x) => x.date === d && x.kind === 'away')) throw S.err(400, 'training', `${ROSTER.shortName(p.name)} already trains that day.`);
     if (!openDays(p).includes(dowOf(d)) || !isOpen(d)) throw S.err(400, 'closed', 'There is no session of this program that day.');
     if (have.some((x) => x.date === d && x.kind === 'makeup')) return { ok: true, action, dates: [d] };
@@ -584,7 +588,7 @@ async function me(db, stripe, who, opts) {
       purchases: (Array.isArray(p.purchases) ? p.purchases : []).slice(-10).reverse().map((x) => ({ at: x.at, label: x.label, cents: x.cents, kind: x.kind, sessions: x.sessions || 0, hours: x.hours || 0 })),
       attendance: att[p.id],
       flex: isFlex(p), sessions: menuOf(p), people: await perH[p.id].people(),
-      days: dz, makeupsLeft: makeupsLeft(dz, att[p.id] && att[p.id].missed, today.slice(0, 7)), makeupsUntil: monthEnd, makeupsByMonth: makeupMonths(dz, att[p.id] && att[p.id].missed, today), privates: privates.filter((x) => x.pid === p.id).map((x) => ({ date: x.date, time: x.time, coach: x.coach, id: x.own ? x.id : '', ref: x.ref || '', kind: x.kind || '', court: x.court || '' })).sort((a, b) => String(a.date).localeCompare(String(b.date))), openDays: openDays(p), closed,
+      days: dz, noMakeup: everyDay(p), makeupsLeft: everyDay(p) ? 0 : makeupsLeft(dz, att[p.id] && att[p.id].missed, today.slice(0, 7)), makeupsUntil: monthEnd, makeupsByMonth: everyDay(p) ? {} : makeupMonths(dz, att[p.id] && att[p.id].missed, today), privates: privates.filter((x) => x.pid === p.id).map((x) => ({ date: x.date, time: x.time, coach: x.coach, id: x.own ? x.id : '', ref: x.ref || '', kind: x.kind || '', court: x.court || '' })).sort((a, b) => String(a.date).localeCompare(String(b.date))), openDays: openDays(p), closed,
       reports: await perH[p.id].reports()
     });
   }
@@ -622,4 +626,4 @@ async function request(db, who, body, players) {
   return { ok: true, id: ref.id, kind, kindLabel: REQUEST_KINDS[kind] };
 }
 
-module.exports = { account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
