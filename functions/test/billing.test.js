@@ -538,3 +538,24 @@ test('sibling discount: when Stripe refuses the coupon the family still enrolls,
   const calls = stripe._calls.filter((c) => c.name === 'checkout.sessions.create'); const p = calls[calls.length - 1].args.params;
   assert.match(p.metadata.needs_review, /sibling discount 10% was not applied/); assert.equal(p.metadata.sibling, undefined);
 });
+
+/* ── the staff test's money comes back ── */
+test('test refunds: only the test family is refunded, only what is paid and not refunded yet, and a dry run refunds nothing', async () => {
+  const made = [];
+  const charges = { cus_test: [
+    { id: 'ch_1', status: 'succeeded', amount: 2000, amount_refunded: 0, refunded: false, description: 'Court rental', created: 1797440000 },
+    { id: 'ch_2', status: 'succeeded', amount: 300, amount_refunded: 300, refunded: true, created: 1797440000 },
+    { id: 'ch_3', status: 'failed', amount: 100, amount_refunded: 0, refunded: false, created: 1797440000 },
+    { id: 'ch_4', status: 'succeeded', amount: 500, amount_refunded: 200, refunded: false, created: 1797440000 }], cus_real: [{ id: 'ch_9', status: 'succeeded', amount: 98000, amount_refunded: 0, refunded: false, created: 1797440000 }] };
+  const stripe = {
+    customers: { list: async (p) => ({ data: [{ id: 'cus_test', email: 'testfamily@proworldacademy.com' }, { id: 'cus_real', email: 'someone@example.com' }].filter((c) => c.email === p.email || c.id === 'cus_real') }) },
+    charges: { list: async (p) => ({ data: charges[p.customer] || [] }) },
+    refunds: { create: async (p, o) => { made.push({ p, o }); return { id: 're_' + made.length }; } } };
+  const dry = await JOBS.refundTestCharges(stripe, { dry: true });
+  assert.equal(made.length, 0); assert.equal(dry.cents, 2300); assert.deepEqual(dry.found.map((x) => x.id), ['ch_1', 'ch_4']);
+  const out = await JOBS.refundTestCharges(stripe, { by: 'owner@example.com' });
+  assert.deepEqual(made.map((m) => [m.p.charge, m.p.amount]), [['ch_1', 2000], ['ch_4', 300]]);
+  assert.equal(out.cents, 2300); assert.equal(out.customers, 1, 'a customer with another e-mail is never touched, even if Stripe lists it');
+  assert.equal(made[0].p.metadata.kind, 'test_refund'); assert.match(made[0].o.idempotencyKey, /^testrefund_ch_1_2000$/);
+  assert.deepEqual(JOBS.TEST_EMAILS, ['testfamily@proworldacademy.com']);
+});

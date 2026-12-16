@@ -219,4 +219,33 @@ function breakMonthNotice(programShort, priceCents, y, m) {
   return `Heads-up for ${CAL.MONTHS_LONG[m]}: ${breaks.map((b) => b.label + ' (' + b.from.slice(5).replace('-', '/') + '–' + b.to.slice(5).replace('-', '/') + ')').join(' and ')} ${breaks.length > 1 ? 'are' : 'is'} not part of the ${programShort} program, so the ${CAL.MONTHS[m]} 1 charge is prorated: ${f.trainingDays} of ${f.weekdays} training days = $${charge / 100} instead of $${priceCents / 100}. The credit shows on the invoice. ${camps ? 'Want to train that week? ' + camps.charAt(0).toUpperCase() + camps.slice(1) + ' are booked separately.' : ''}`.trim();
 }
 
-module.exports = { convertPaidEnrollments, applyBreakCredits, applyLatePolicy, releaseHolds, breakMonthNotice, daysBetween };
+/* The money of the staff test comes back (owner, Dec 16, 2026: "for everything that we charge, do the refund just so we don't send
+   all the money out"). Every paid charge of the test family that is not refunded yet is refunded in full: each night with the
+   billing run, and when an owner presses "Refund test charges" in Admin. Only a customer whose e-mail is on TEST_EMAILS is ever
+   touched: a real family cannot be refunded from here. Stripe keeps its own fee on each charge (it never returns it).
+   `dry` lists what would be refunded without refunding. */
+const TEST_EMAILS = ['testfamily@proworldacademy.com'];
+async function refundTestCharges(stripe, opts) {
+  const dry = !!(opts && opts.dry); const by = (opts && opts.by) || 'nightly'; const log = (opts && opts.log) || (() => {});
+  const out = { customers: 0, found: [], refunded: [], errors: [], cents: 0 };
+  for (const email of TEST_EMAILS) {
+    let custs = []; try { custs = (await stripe.customers.list({ email, limit: 20 })).data || []; } catch (e) { out.errors.push({ email, message: e.message }); continue; }
+    for (const c of custs) {
+      if (String(c.email || '').toLowerCase() !== email) continue;                     // the list is by e-mail; checked again all the same
+      out.customers++;
+      let charges = []; try { charges = (await stripe.charges.list({ customer: c.id, limit: 100 })).data || []; } catch (e) { out.errors.push({ customer: c.id, message: e.message }); continue; }
+      for (const ch of charges) {
+        const left = (ch.amount || 0) - (ch.amount_refunded || 0);
+        if (ch.status !== 'succeeded' || ch.refunded || left <= 0 || ch.disputed) continue;
+        const row = { id: ch.id, cents: left, description: String(ch.description || '').slice(0, 120), created: ch.created };
+        out.found.push(row); if (dry) { out.cents += left; continue; }
+        try { await stripe.refunds.create({ charge: ch.id, amount: left, reason: 'requested_by_customer', metadata: { kind: 'test_refund', by, source: 'proworld-backend' } }, { idempotencyKey: 'testrefund_' + ch.id + '_' + left });
+          out.refunded.push(row); out.cents += left; log(`test refund ${ch.id}: $${(left / 100).toFixed(2)}`); }
+        catch (e) { out.errors.push({ charge: ch.id, message: e.message }); }
+      }
+    }
+  }
+  return out;
+}
+
+module.exports = { refundTestCharges, TEST_EMAILS, convertPaidEnrollments, applyBreakCredits, applyLatePolicy, releaseHolds, breakMonthNotice, daysBetween };
