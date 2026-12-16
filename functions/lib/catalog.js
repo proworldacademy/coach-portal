@@ -21,7 +21,7 @@ const PROGRAMS = [
       { id: 'halfday_w', label: 'Half Day | Weekly', price: 725, lookup: 'fulltime_fall26_core_weekly' },   // the same $725 as before, so the same Stripe price
       { id: 'fullday_w', label: 'Full Day | Weekly', price: 1095, lookup: 'fulltime_2027_fullday_weekly' },
       { id: 'fulldayprivates_w', label: 'Full Day + Privates | Weekly', price: 1345, lookup: 'fulltime_2027_fulldayprivates_weekly' }],
-    packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 995, lookup: 'fulltime_fall26_flex10' }],   // owner, Dec 16: the 10-pack stays as it is for now
+    packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 1350, lookup: 'fulltime_2027_flex10' }],   // owners, Dec 16: $1,350, as in Play by Point 2027 (ITF Pro below keeps the $995 one)
     dropin: { label: 'Flex session (Tennis)', price: 150, lookup: 'fulltime_2027_flex_tennis' } },
   /* ITF Pro (owner, Dec 16, 2026: "the ITF Pro price is just the full-time price… the old full-time price, copy-paste that one for now").
      The Fall 2026 Full Time lines under their own program: the same Stripe product and the same prices, so nothing new exists in Stripe.
@@ -42,7 +42,8 @@ const PROGRAMS = [
       { id: '3', label: '3 Days per week', days: 3, monthly: 980, lookup: 'afterschool_fall26_3d_monthly' },
       { id: '5', label: '5 Days per week', days: 5, monthly: 1500, lookup: 'afterschool_fall26_5d_monthly' }],
     weekly: null,
-    packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 995, lookup: 'afterschool_fall26_flex10' }],
+    packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 1095, lookup: 'afterschool_2027_flex10' },
+      { id: 'flex10_fall26', sessions: 10, label: '10 FLEX Sessions | Tennis Only (Fall 2026)', price: 995, lookup: 'afterschool_fall26_flex10', legacy: true }],   // not sold any more; kept so packs already bought are still read   // owners, Dec 16: $1,095 (website and Play by Point 2027); the single session stays $115
     dropin: { label: 'Drop in (Tennis Only)', price: 115, lookup: 'afterschool_fall26_dropin' } },
   { id: 'u10adv', name: '10 & Under Advanced | Fall 2026', short: '10U Advanced', product: 'prod_VSwfSjJ9qNDzc9', firstMonth: 'pw_firstmonth_u10adv', qbo: 'U10', sport: 'Tennis', ages: '10 & under', time: '4:30–6:00 PM',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'The competitive 10 & under group: orange and green ball, match play every week.',
@@ -192,7 +193,7 @@ function display(name) {
 function publicCatalog(today) {
   return { programs: PROGRAMS.map((p) => ({ id: p.id, name: (DISPLAY[p.id] || {}).name || display(p.name), short: (DISPLAY[p.id] || {}).short || display(p.short), sport: p.sport, ages: (DISPLAY[p.id] || {}).ages || p.ages, time: p.time, days: p.days, blurb: p.blurb, hidden: p.hidden === true,
     plans: p.plans.filter((x) => !x.legacy).map(({ id, label, sub, days, monthly, every }) => Object.assign({ id, label, sub, days, monthly }, every ? { every } : {})), weekly: (p.weekly || []).map(({ id, label, price, lookup }) => ({ id, label, price, lookup })),
-    packs: (p.packs || []).map(({ id, sessions, label, price, lookup }) => ({ id, sessions, label, price, lookup })), dropin: p.dropin ? { label: p.dropin.label, price: p.dropin.price, lookup: p.dropin.lookup } : null, trial: p.trial ? { label: p.trial.label, price: p.trial.price, lookup: p.trial.lookup } : null })),
+    packs: (p.packs || []).filter((k) => !k.legacy).map(({ id, sessions, label, price, lookup }) => ({ id, sessions, label, price, lookup })), dropin: p.dropin ? { label: p.dropin.label, price: p.dropin.price, lookup: p.dropin.lookup } : null, trial: p.trial ? { label: p.trial.label, price: p.trial.price, lookup: p.trial.lookup } : null })),
     camps: CAMPS.filter((c) => !today || !c.to || c.to >= today).map((c) => ({ id: c.id, name: c.name, dates: c.dates, ages: c.ages, blurb: c.blurb, options: c.options.map(({ id, label, price, lookup }) => ({ id, label, price, lookup })) })),
     lessonPackages: LESSON_PACKAGES.map(({ id, label, hours, price }) => ({ id, label, hours, price })), pros: PROS, tiers: Object.fromEntries(Object.entries(LESSON_TIERS).map(([k, v]) => [k, { 1: v[1], 2: v[2], 3: v[3], 4: v[4] }])) };
 }
