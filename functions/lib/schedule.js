@@ -207,7 +207,7 @@ async function rentPaid(ref, id, x, email, intent, deps, how) {
   await ref.set(Object.assign({ status: 'confirmed', paidAt: CLOCK(), intent: intent || '', payUrl: '' }, how ? { paidWith: how } : {}), { merge: true });
   const when = CC.whenText(x.date, Number(x.start)); const where = COURTS.nameOf(x.court);
   try { if (deps.tellDesk) await deps.tellDesk(`Court rented in the app: ${x.name}, ${when} (${x.dur} min), ${where}. Paid ${usd(x.price)} by card${how ? ' (the card on file)' : ''}.`); } catch (e) { /* nicety */ }
-  try { if (deps.tellFamily) await deps.tellFamily(email, { subject: `Court reserved: ${when}`, text: ['Hello,', '', 'Your court is reserved and paid.', '', `When: ${when} (${x.dur} minutes)`, `Where: ${where}`, `Paid: ${usd(x.price)}${how ? ' with ' + how : ''}`, '', 'ProWorld Academy · 651 Egret Cir, Delray Beach', '(561) 403-0008'].join('\n'), push: { title: 'Court reserved', body: `${when}, ${where}.`, url: '/family', tag: id } }); } catch (e) { /* same */ }
+  try { if (deps.tellFamily) await deps.tellFamily(email, { subject: `Court reserved: ${when}`, text: ['Hello,', '', 'Your court is reserved and paid.', '', `When: ${when} (${x.dur} minutes)`, `Where: ${where}`, `Paid: ${usd(x.price)}${how ? ' with ' + how : ''}`, '', 'To cancel, open the app and tap Cancel beside the court. Canceled 24 hours or more before it starts, the card is refunded in full. Later than that it is not refunded.', '', 'ProWorld Academy · 651 Egret Cir, Delray Beach', '(561) 403-0008'].join('\n'), push: { title: 'Court reserved', body: `${when}, ${where}.`, url: '/family', tag: id } }); } catch (e) { /* same */ }
   return { when, where };
 }
 async function rentBook(db, who, body, deps) {
