@@ -190,7 +190,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'GET /family/billing' || route === 'POST /family/billing/invoice' || route.startsWith('POST /family/card/backup')) {
         const found = await FAMILY.findPlayers(ctx.db, stripe, who.email); const names = {}; (found.players || []).forEach((p) => { names[p.id] = p.name; });
         if (route === 'GET /family/billing') { const act = await BILLING.activity(stripe, found.customers, { names }); return send(res, 200, Object.assign(act, { cards: await BILLING.cards(stripe, found.customers), cats: BILLING.CATS })); }
-        if (route === 'POST /family/billing/invoice') return send(res, 200, await BILLING.link(ctx.db, { email: who.email, name: who.name || (found.customers[0] && found.customers[0].name) || '' }, b, CAL.todayET()));
+        if (route === 'POST /family/billing/invoice') return send(res, 200, await BILLING.link(ctx.db, { email: who.email, name: BILLING.payerName(await CLIENT.get(ctx.db, who.email), who, found.customers) }, b, CAL.todayET()));   // F-79: the parent's own name, not the name on the card
         const fn = route.split('/').pop();
         const out = fn === 'backup' ? await BILLING.backupStart(stripe, found.customers, b, ROSTER.SITE) : fn === 'confirm' ? await BILLING.backupConfirm(stripe, found.customers, b) : fn === 'remove' ? await BILLING.backupRemove(stripe, found.customers, b) : fn === 'swap' ? await BILLING.backupSwap(stripe, found.customers, b) : null;
         if (!out) throw S.err(404, 'route', 'Not found.');
