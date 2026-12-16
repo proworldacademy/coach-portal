@@ -83,3 +83,11 @@ test('billing: the daily run tries the backup card once on an invoice the main c
   assert.equal((await B.backupSweep(st2)).failed, 1); assert.deepEqual(await B.backupSweep(st2), { checked: 0, tried: 0, paid: 0, failed: 0 }, 'once');
   const s3 = seed(); const st3 = stripeStub(s3); assert.equal((await B.backupSweep(st3)).tried, 0, 'no backup card, nothing tried');
 });
+
+/* F-79 (Dec 16, 2026): the invoice is addressed to the parent, not to the name on the card. Invented names. */
+test('the invoice carries the name on the parent\'s profile, never the cardholder\'s when a profile name exists', () => {
+  assert.equal(B.payerName({ name: 'Daniel Marlowe' }, { email: 'd@example.com', name: '' }, [{ name: 'Card Holder' }]), 'Daniel Marlowe');
+  assert.equal(B.payerName(null, { name: 'Signed In' }, [{ name: 'Card Holder' }]), 'Signed In');
+  assert.equal(B.payerName(null, {}, [{ name: 'Card Holder' }]), 'Card Holder');
+  assert.equal(B.payerName(null, {}, []), '');
+});

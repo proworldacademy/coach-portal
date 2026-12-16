@@ -68,7 +68,8 @@ test('a family reserves a court: free courts only, one a day, cancel frees it', 
   await assert.rejects(SCH.rentBook(db, fam, { date: d, start: st, court: cs[1].id }, {}), (e) => e.code === 'limit');
   await assert.rejects(SCH.rentBook(db, { email: 'x@example.test', member: true }, { date: d, start: st, court: cs[0].id }, {}), (e) => e.status === 409);
   assert.equal((await SCH.rentList(db, fam)).list.length, 1);
-  await SCH.rentCancel(db, fam, { id: b.id }, {}); assert.equal((await SCH.rentList(db, fam)).list.length, 0);
+  const mails = []; await SCH.rentCancel(db, fam, { id: b.id }, { tellFamily: async (to, m) => mails.push(m) }); assert.equal((await SCH.rentList(db, fam)).list.length, 0);
+  assert.equal(mails.length, 1); assert.match(mails[0].subject, /^Court canceled: /); assert.match(mails[0].text, /Nothing was charged/);   // F-62: a free court canceled gets the e-mail too
   await assert.rejects(SCH.rentSlots(db, fam, { date: require('../lib/calendar').addDays(today, 30) }), (e) => e.status === 400);
 });
 

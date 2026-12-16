@@ -92,6 +92,8 @@ function pdf(o) {
   doc.font('Helvetica').fontSize(8.5).fillColor(GREY).text('ProWorld Academy · 651 Egret Cir, Delray Beach, FL 33444\ninfo@proworldacademy.com · (561) 403-0008\nAll amounts in US dollars. Paid by card. Made on ' + nice(o.today) + '.', L, doc.y + 28, { lineGap: 3 });
   doc.end(); return done;
 }
+/* Whose name is on the invoice (F-79, Dec 16, 2026): the name on the parent's own profile, as Home greets them; the name Stripe holds is the cardholder's and is only the last resort. */
+const payerName = (profile, who, customers) => S.clean((profile && profile.name) || (who && who.name) || ((customers || [])[0] && customers[0].name) || '', 80);
 /* A link that works for fifteen minutes, so the phone can open the PDF like any file. */
 async function link(db, who, f, today) {
   const from = isDate(f.from) ? f.from : CAL.addDays(today, -30); const to = isDate(f.to) && f.to >= from ? f.to : today;
@@ -161,4 +163,4 @@ async function backupSweep(stripe, log) {
   return report;
 }
 
-module.exports = { CATS, activity, pick, totals, pdf, link, cards, backupStart, backupConfirm, backupRemove, backupSwap, backupSweep, money };
+module.exports = { CATS, activity, pick, totals, pdf, link, payerName, cards, backupStart, backupConfirm, backupRemove, backupSwap, backupSweep, money };
