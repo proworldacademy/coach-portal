@@ -139,7 +139,7 @@ async function ask(db, who, body, players) {
        whatever fails is written to the log with its status and kind (never the key, never the question). */
     let r = null, j = {}, why = '';
     for (let go = 0; go < 2; go++) {
-      try { r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: MODEL, max_tokens: 700, system: sys, messages: msgs }) }); j = await r.json().catch(() => ({})); }
+      try { r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: MODEL, max_tokens: 2000, system: sys, messages: msgs }) }); j = await r.json().catch(() => ({})); }
       catch (e) { r = null; j = { error: { type: 'network', message: String((e && e.message) || e) } }; }
       if (r && r.ok) break;
       const st = r ? r.status : 0; const er = (j && j.error) || {};
@@ -172,11 +172,12 @@ async function draftAnswer(db, q) {
   const sys = ['You help the owners of ProWorld Academy (tennis, soccer and fitness, Delray Beach, Florida) teach their assistant. A family asked a question the assistant could not answer. Write the answer the assistant should give from now on: two to four plain sentences, warm, no lists, no emoji, no em dashes, written as the academy speaking ("we").',
     'Use only what is in WHAT THE ACADEMY KNOWS below. Where the answer needs a fact that is not there (a date, a price, a yes or no only the owners know), do not invent it: put the missing fact in square brackets in capitals, like [OWNER: DO WE OFFER HOUSING?], so the owner fills it in. If nothing in the text helps, write the most likely shape of the answer with those brackets.',
     'Reply with the answer only, nothing before or after it.', BRAIN.text(brain, today)].join('\n\n');
-  const r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: MODEL, max_tokens: 400, system: sys, messages: [{ role: 'user', content: 'The question: ' + q }] }) });
+  const r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: MODEL, max_tokens: 2500, system: sys, messages: [{ role: 'user', content: 'The question: ' + q }] }) });   // room to spare: the model may think before it writes, and with 400 the first live draft came back cut in the middle of a word (Dec 16, 2026)
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = S.err(502, 'claude', 'The draft could not be written just now. Try again, or type the answer.'); e.detail = `status ${r.status}${j && j.error && j.error.type ? ', ' + j.error.type : ''}`; throw e; }
   const a = String(((j.content || []).find((x) => x.type === 'text') || {}).text || '').replace(/\s*[—–]\s*/g, ', ').replace(/\s+/g, ' ').trim().slice(0, 600);
   if (!a) throw S.err(502, 'claude', 'The draft came back empty. Try again, or type the answer.');
+  if (j.stop_reason === 'max_tokens' || (a.match(/\[/g) || []).length !== (a.match(/\]/g) || []).length) throw S.err(502, 'claude', 'The draft came back cut short. Press Generate answer again, or type the answer.');
   return { ok: true, draft: a, needsYou: /\[[^\]]+\]/.test(a) };
 }
 
