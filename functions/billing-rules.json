@@ -41,6 +41,11 @@
       { "names": ["Jesse Adarme"], "hour_usd": 110 }
     ]
   },
+  "sibling": {
+    "rule": "The monthly plan of the second and later child on the same account is discounted, every month, as a named line on the invoice. Second is by order of enrollment. 0 turns it off. An owner can change the percentage in Admin.",
+    "percent": 10,
+    "name": "Sibling discount"
+  },
   "makeup": {
     "rule": "A session canceled online by the cut-off becomes a credit, to make up in the same month only. A session missed without canceling by then is not credited.",
     "cancel_by_hour": 18,

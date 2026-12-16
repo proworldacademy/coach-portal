@@ -436,3 +436,54 @@ test('switch links: program and plan when set, the family details, billing from 
   const bare = new URL(SWITCH.linkFor({ program: '', plan: 'x', first: 'Ava', last: 'Torres' }, '2026-11-01'));
   assert.equal(bare.searchParams.get('p'), null); assert.equal(bare.searchParams.get('last'), 'Torres');
 });
+
+/* ── the sibling discount (R-094) ── */
+test('sibling discount: the first child pays the full price; the second child on the same account gets 10% off the start month and the plan', async () => {
+  const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
+  const base = { kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13 };
+  const first = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, base, family, { idempotency: 'sib1' }));
+  assert.equal(first.quote.discount, undefined);
+  const s1 = stripe._db.sessions[0]; const full = s1.line_items ? null : null;
+  const p1 = stripe._calls.filter((c) => c.name === 'checkout.sessions.create')[0].args.params;
+  assert.equal(p1.metadata.sibling, undefined);
+  // the first child's plan is running
+  Object.assign(s1, { status: 'complete', payment_status: 'paid', customer: stripe._db.customers[0].id, payment_intent: { id: 'pi_s1', payment_method: 'pm_card_s1' } });
+  await CHECKOUT.ensureEnrollment(stripe, s1);
+  assert.equal(stripe._calls.filter((c) => c.name === 'subscriptions.create')[0].args.params.discounts, undefined);
+  // the same child again is not a sibling
+  const again = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, base, family, { idempotency: 'sib1b' }));
+  assert.equal(again.quote.discount, undefined);
+  // the second child
+  const second = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, base, family, { player: { first: 'Ben', last: 'Torres', dob: '2016-03-01' }, idempotency: 'sib2' }));
+  assert.equal(second.quote.discount.percent, 10);
+  assert.equal(second.quote.dueCents, Math.round(first.quote.dueCents * 0.9));
+  const calls = stripe._calls.filter((c) => c.name === 'checkout.sessions.create'); const p2 = calls[calls.length - 1].args.params;
+  assert.equal(p2.line_items[0].price_data.unit_amount, Math.round(first.quote.dueCents * 0.9));
+  assert.equal(p2.metadata.sibling, '10'); assert.equal(p2.metadata.coupon, 'sibling_10');
+  assert.equal(stripe._db.coupons.length, 1); assert.equal(stripe._db.coupons[0].percent_off, 10); assert.equal(stripe._db.coupons[0].duration, 'forever');
+  // the plan made from the paid start month carries the coupon
+  const s2 = stripe._db.sessions[stripe._db.sessions.length - 1];
+  Object.assign(s2, { status: 'complete', payment_status: 'paid', customer: stripe._db.customers[0].id, payment_intent: { id: 'pi_s2', payment_method: 'pm_card_s2' } });
+  await CHECKOUT.ensureEnrollment(stripe, s2);
+  const subs = stripe._calls.filter((c) => c.name === 'subscriptions.create');
+  assert.deepEqual(subs[subs.length - 1].args.params.discounts, [{ coupon: 'sibling_10' }]);
+});
+
+test('sibling discount: an owner can change the percentage or turn it off, and the coupon is made once', async () => {
+  const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS, subscriptions: [] });
+  const base = { kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13 };
+  await CHECKOUT.createMonthlySession(stripe, Object.assign({}, base, family, { idempotency: 'o1' }));
+  const cust = stripe._db.customers[0].id;
+  stripe._db.subscriptions.push({ id: 'sub_x', customer: cust, status: 'active', metadata: { kind: 'program', player: 'Ava Torres' }, items: { data: [] } });
+  const ben = { player: { first: 'Ben', last: 'Torres', dob: '2016-03-01' } };
+  const off = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, base, family, ben, { idempotency: 'o2' }), { siblingPercent: 0 });
+  assert.equal(off.quote.discount, undefined);
+  const fifteen = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, base, family, ben, { idempotency: 'o3' }), { siblingPercent: 15 });
+  assert.equal(fifteen.quote.discount.percent, 15);
+  await CHECKOUT.createMonthlySession(stripe, Object.assign({}, base, family, ben, { idempotency: 'o4' }), { siblingPercent: 15 });
+  assert.equal(stripe._calls.filter((c) => c.name === 'coupons.create').length, 1);
+  // a canceled plan of another child does not count
+  stripe._db.subscriptions[stripe._db.subscriptions.length - 1].status = 'canceled';
+  const none = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, base, family, ben, { idempotency: 'o5' }));
+  assert.equal(none.quote.discount, undefined);
+});

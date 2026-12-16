@@ -13,6 +13,8 @@ const logger = require('firebase-functions/logger');
 const BACKUP = require('./lib/backup');
 const LESSONS = require('./lib/lessons');
 const LEDGER = require('./lib/ledger');
+/* the sibling discount an owner set in Admin (settings/billing.siblingPercent); nothing set → the rules file decides */
+async function siblingOpts(db) { try { const d = await db.doc('settings/billing').get(); const v = d.exists ? (d.data() || {}).siblingPercent : undefined; return v === undefined ? {} : { siblingPercent: v }; } catch (e) { return {}; } }
 const IDEAS = require('./lib/ideas');
 const PLAN = require('./lib/plan');
 const CAL = require('./lib/calendar');
@@ -117,7 +119,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
     if (route === 'POST /quote') { const b = req.body || {}; const q = CHECKOUT.monthlyQuote(S.clean(b.program, 40), S.clean(b.plan, 40), S.clean(b.start, 10)); return send(res, 200, { lines: q.lines, dueCents: q.dueCents, then: q.then, startLabel: q.startLabel, start: q.start, anchor: q.anchor, next: q.next, program: q.program.name, plan: q.plan.label }); }
     if (route === 'POST /checkout') {
       const stripe = S.stripeFor(key); const b = req.body || {};
-      const out = b.kind === 'monthly' ? await CHECKOUT.createMonthlySession(stripe, b) : await CHECKOUT.createOneTimeSession(stripe, b);
+      const out = b.kind === 'monthly' ? await CHECKOUT.createMonthlySession(stripe, b, await siblingOpts(ctx.db)) : await CHECKOUT.createOneTimeSession(stripe, b);
       logger.info('checkout session', { id: out.id, kind: b.kind, program: b.program, by: b.by || 'enroll' });
       if (out.trial) {                                                          // a free session: no Stripe session to come back for — the try-out is filed now
         try { out.tryout = (await ROSTER.recordTrial(ctx.db, out.trial, { log, mode: ctx.mode })).tryout; } catch (e) { logger.error('trial not filed', { message: e.message }); }
@@ -553,6 +555,18 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       }
       /* The session ledger of one player for one month (plan R-001): read only, built from the package days, the family's day
          changes and the coaches' posted lists. */
+      /* The sibling discount (R-094): owners read and set the percentage; 0 turns it off. New plans only; a plan already running keeps what it has. */
+      if (route === 'GET /admin/sibling' || route === 'POST /admin/sibling') {
+        if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
+        const ref = ctx.db.doc('settings/billing'); const base = Number(((CAL.RULES || {}).sibling || {}).percent || 0);
+        if (route === 'POST /admin/sibling') {
+          const n = Number(b.percent); if (!Number.isFinite(n) || n < 0 || n > 50) throw S.err(400, 'percent', 'A percentage from 0 to 50.');
+          await ref.set({ siblingPercent: Math.round(n * 100) / 100, siblingBy: who.email, siblingAt: Date.now() }, { merge: true });
+          logger.info('sibling discount set', { percent: n, by: who.email });
+        }
+        const d = await ref.get(); const v = d.exists ? (d.data() || {}).siblingPercent : undefined;
+        return send(res, 200, { percent: v === undefined ? base : Number(v), standard: base });
+      }
       if (route === 'GET /admin/ledger') {
         const pid = S.clean(req.query.player, 60); if (!pid) throw S.err(400, 'player', 'Which player?');
         const today = CAL.todayET(); const month = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? String(req.query.month) : today.slice(0, 7);
@@ -586,7 +600,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         return send(res, 200, { ok: !!rec, player: rec ? rec.player : null, what: rec ? rec.what : null });
       }
       if (route === 'POST /admin/charge') { const out = await ADMIN.chargeOnFile(stripe, b, who); logger.info('charge on file', Object.assign({ by: who.email }, out)); return send(res, 200, out); }
-      if (route === 'POST /admin/enroll-link') { const out = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, b, { by: 'staff:' + who.email })); return send(res, 200, out); }
+      if (route === 'POST /admin/enroll-link') { const out = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, b, { by: 'staff:' + who.email }), await siblingOpts(ctx.db)); return send(res, 200, out); }
       if (route === 'POST /admin/notify-test') {
         if (!who.owner) throw S.err(403, 'owner', 'Only an owner can send the test messages.');
         return send(res, 200, await NOTIFY.test(ctx.db, S.clean(b.phone, 30)));
