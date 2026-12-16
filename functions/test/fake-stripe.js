@@ -12,6 +12,10 @@ function fakeStripe(seed) {
   const stripe = {
     _db: db, _calls: calls,
     prices: { list: (params) => { rec('prices.list', params); const keys = params.lookup_keys; if (keys && keys.length > 10) throw Object.assign(new Error('Array lookup_keys exceeded maximum 10 allowed elements.'), { type: 'StripeInvalidRequestError' }); return listOf(db.prices.filter((p) => (!keys || keys.includes(p.lookup_key)) && (params.active === undefined || p.active === params.active))); } },
+    coupons: {
+      retrieve: async (cid) => { rec('coupons.retrieve', cid); const c = (db.coupons || []).find((x) => x.id === cid); if (!c) throw Object.assign(new Error('No such coupon'), { type: 'StripeInvalidRequestError', code: 'resource_missing' }); return c; },
+      create: async (params) => { rec('coupons.create', params); db.coupons = db.coupons || []; const c = Object.assign({ object: 'coupon', valid: true }, params); db.coupons.push(c); return c; }
+    },
     products: {
       retrieve: async (pid) => { rec('products.retrieve', pid); const p = db.products[pid]; if (!p) throw Object.assign(new Error('No such product'), { type: 'StripeInvalidRequestError', code: 'resource_missing' }); return p; },
       list: (params) => { rec('products.list', params); return listOf(Object.values(db.products).filter((p) => params.active === undefined || (p.active !== false) === params.active)); },

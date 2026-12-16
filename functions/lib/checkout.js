@@ -81,7 +81,27 @@ function cycleQuote(prog, plan, today) {
     mode: 'cycle', anchor: null, anchorUnix: null, next: { date: nextDate, cents, note: '', label: CAL.MONTHS[np.m] + ' ' + np.d } };
 }
 
-async function createMonthlySession(stripe, body) {
+/* The sibling discount (plan R-094 — the owners, Dec 16, 2026): the monthly plan of the second and later child on the same
+   account costs 10% less, every month, as a named line on the invoice. "Second" is by order of enrollment: a family that already
+   has a running monthly plan for another child gets the discount on the plan it adds. The percentage lives in
+   backend/billing-rules.json under "sibling" and an owner can change it in Admin (settings/billing.siblingPercent); 0 turns it off.
+   In Stripe it is one coupon per percentage (sibling_10), made the first time it is needed and never changed after. */
+const SIBLING = Object.assign({ percent: 0, name: 'Sibling discount' }, (CAL.RULES && CAL.RULES.sibling) || {});
+const RUNNING = ['active', 'trialing', 'past_due'];
+function siblingPercent(opts) { const v = opts && opts.siblingPercent; const n = Number(v === undefined || v === null || v === '' ? SIBLING.percent : v); return Number.isFinite(n) && n > 0 && n < 100 ? Math.round(n * 100) / 100 : 0; }
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+async function hasSibling(stripe, customerId, playerName) {
+  let subs = [];
+  try { const r = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 100 }); subs = r.data || []; } catch (e) { subs = []; }
+  return subs.some((x) => RUNNING.includes(x.status) && x.metadata && x.metadata.kind === 'program' && x.metadata.player && !sameName(x.metadata.player, playerName));
+}
+async function siblingCoupon(stripe, pct) {
+  const id = 'sibling_' + String(pct).replace('.', '_');
+  try { const c = await stripe.coupons.retrieve(id); if (c && c.valid !== false) return id; } catch (e) { /* not made yet */ }
+  await stripe.coupons.create({ id, percent_off: pct, duration: 'forever', name: `${SIBLING.name} ${pct}%`, metadata: { kind: 'sibling', source: 'proworld-backend' } });
+  return id;
+}
+async function createMonthlySession(stripe, body, opts) {
   const { player, parent, playerName } = validatePeople(body);
   if (body.authorize !== true) throw S.err(400, 'authorize', 'The monthly charge must be authorized.');
   const { prog, plan, price } = await S.monthlyPlanPrice(stripe, body.program, body.plan);
@@ -90,11 +110,16 @@ async function createMonthlySession(stripe, body) {
   const sched = plan.days >= prog.days.length ? prog.days : days.sort((a, b) => DOWS.indexOf(a) - DOWS.indexOf(b));
   const q = monthlyQuote(prog.id, plan.id, body.start, body._today, body._now);
   const customer = await S.findOrCreateCustomer(stripe, parent);
+  const pct = siblingPercent(opts); const sib = pct && await hasSibling(stripe, customer.id, playerName) ? pct : 0;
+  const coupon = sib ? await siblingCoupon(stripe, sib) : '';
+  const sibLabel = sib ? `${SIBLING.name} ${sib}%` : '';
+  const off = (cents) => (sib ? Math.round(cents * (100 - sib) / 100) : cents);
   const meta = { kind: 'program', program: prog.id, program_name: prog.name, plan: plan.id, plan_label: plan.label, days: sched.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', start: q.start, anchor: q.anchorUnix ? String(q.anchorUnix) : '', qbo_class: prog.qbo, source: 'proworld-backend', by: parent.by };
+  if (sib) { meta.sibling = String(sib); meta.coupon = coupon; }
   const description = `${prog.short} · ${plan.label}${sched.length && plan.days < prog.days.length ? ' · ' + sched.join('/') : ''} · ${playerName}`;
   const rules = CAL.RULES.late_policy;
   const late = q.mode === 'cycle' ? '' : ` If a payment is not received by the ${rules.grace_until_day}th, a $${rules.late_fee_usd} late fee applies; training pauses on the ${rules.suspend_day}th and the spot is released on the ${rules.remove_day}th if still unpaid.`;
-  const submit = `${q.dueCents > 0 ? 'Due today: ' + q.lines[0].label : q.lines[0].label}. ${q.then}${late}`.slice(0, 1190);
+  const submit = `${q.dueCents > 0 ? 'Due today: ' + q.lines[0].label : q.lines[0].label}. ${q.then}${sib ? ` ${sibLabel}: every charge of this plan is ${sib}% lower than the price shown.` : ''}${late}`.slice(0, 1190);
   const common = {
     customer: customer.id,
     customer_update: { name: 'auto', address: 'auto' },
@@ -110,9 +135,9 @@ async function createMonthlySession(stripe, body) {
     // The start month is paid now; the card is saved; the plan is created the moment Stripe confirms the payment (ensureEnrollment).
     session = await stripe.checkout.sessions.create(Object.assign({
       mode: 'payment',
-      line_items: [{ price_data: { currency: 'usd', product: prog.firstMonth, unit_amount: q.dueCents }, quantity: 1 }],
+      line_items: [{ price_data: { currency: 'usd', product: prog.firstMonth, unit_amount: off(q.dueCents) }, quantity: 1 }],
       payment_intent_data: { setup_future_usage: 'off_session', description: `${prog.short} · ${q.lines[0].label} · ${playerName}`.slice(0, 1000), metadata: meta },
-      invoice_creation: { enabled: true, invoice_data: { description: `${description} — ${q.lines[0].label}`.slice(0, 1500), metadata: meta } },
+      invoice_creation: { enabled: true, invoice_data: { description: `${description} — ${q.lines[0].label}${sib ? ' — ' + sibLabel + ' applied' : ''}`.slice(0, 1500), metadata: meta } },
       metadata: Object.assign({ price: price.id, description }, meta)
     }, common), { idempotencyKey: body.idempotency ? 'enroll_' + S.clean(body.idempotency, 60) : undefined });
   } else if (q.mode === 'cycle') {
@@ -120,6 +145,7 @@ async function createMonthlySession(stripe, body) {
     session = await stripe.checkout.sessions.create(Object.assign({
       mode: 'subscription',
       line_items: [{ price: price.id, quantity: 1 }],
+      ...(sib ? { discounts: [{ coupon }] } : {}),
       subscription_data: { description, metadata: meta },
       metadata: Object.assign({ price: price.id, description }, meta)
     }, common), { idempotencyKey: body.idempotency ? 'enroll_' + S.clean(body.idempotency, 60) : undefined });
@@ -128,11 +154,12 @@ async function createMonthlySession(stripe, body) {
     session = await stripe.checkout.sessions.create(Object.assign({
       mode: 'subscription',
       line_items: [{ price: price.id, quantity: 1 }],
+      ...(sib ? { discounts: [{ coupon }] } : {}),
       subscription_data: { billing_cycle_anchor: q.anchorUnix, proration_behavior: 'none', description, metadata: meta },
       metadata: Object.assign({ price: price.id, description }, meta)
     }, common), { idempotencyKey: body.idempotency ? 'enroll_' + S.clean(body.idempotency, 60) : undefined });
   }
-  return { url: session.url, id: session.id, quote: { lines: q.lines, dueCents: q.dueCents, then: q.then, startLabel: q.startLabel, anchor: q.anchor, mode: q.mode } };
+  return { url: session.url, id: session.id, quote: Object.assign({ lines: q.lines, dueCents: off(q.dueCents), then: q.then, startLabel: q.startLabel, anchor: q.anchor, mode: q.mode }, sib ? { discount: { label: sibLabel, percent: sib, offCents: q.dueCents - off(q.dueCents) } } : {}) };
 }
 
 /* ── the plan behind a paid start-month payment ──
@@ -176,6 +203,7 @@ async function ensureEnrollment(stripe, session, log) {
   await stripe.customers.update(customer, { invoice_settings: { default_payment_method: pm } });   // one-off charges on file use the same card
   const sub = await stripe.subscriptions.create({
     customer, items: [{ price: price.id, quantity: 1 }], default_payment_method: pm,
+    ...(m.coupon && m.sibling ? { discounts: [{ coupon: m.coupon }] } : {}),
     billing_cycle_anchor: anchor, proration_behavior: 'none',
     description: m.description || `${prog.short} · ${plan.label} · ${m.player || ''}`,
     metadata: meta,
