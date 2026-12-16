@@ -338,4 +338,6 @@ test('private price: each coach has the Play by Point rate; a coach not listed s
   assert.equal(C3.priceOf(60, 'Mauricio Paiva'), '$120'); assert.equal(C3.priceOf(60, 'Kamryn Taub'), '$100'); assert.equal(C3.priceOf(60, 'Tara Malik'), '$110');
   assert.equal(C3.priceOf(60, 'Pierre-Etienne Dumas'), '$150'); assert.equal(C3.priceOf(60, 'Toño Fernandez'), '$150'); assert.equal(C3.priceOf(60, 'Nico Fernandez'), '$120');
   assert.equal(C3.priceOf(30, 'Mauricio Paiva'), '$60'); assert.equal(C3.priceOf(60, 'Someone New'), '$150');
+  // the names as the live app shows them (seen Dec 16, 2026)
+  for (const [n, v] of [['Mauri P.', '$120'], ['Nico F.', '$120'], ['Eric', '$120'], ['Kamryn T.', '$100'], ['ET D.', '$150'], ['Toño F.', '$150'], ['Lorenzo C.', '$150'], ['Quinnton V.', '$150'], ['Antonio', '$150'], ['Petr P.', '$150'], ['Robert', '$150'], ['Tara', '$110'], ['Nico T.', '$150']]) assert.equal(C3.priceOf(60, n), v, n);
 });
