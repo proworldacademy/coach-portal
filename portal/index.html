@@ -3484,7 +3484,7 @@ const PW_CONFIG = {
     const sel = (v, o) => `<option ${v === o ? 'selected' : ''}>${esc(o)}</option>`;
     return `<form class="panel stack" data-form="edit-player" data-pid="${esc(p.id)}" style="margin-bottom:18px"><div class="grid2">
       <div class="field"><label for="ep_name">Player name</label><input id="ep_name" name="name" type="text" required value="${esc(p.name)}"></div>
-      <div class="field"><label for="ep_group">Group</label><select id="ep_group" name="group">${groups().map((g) => `<option value="${esc(g.id)}" ${g.id === p.group ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}</select></div>
+      <div class="field"><label for="ep_group">Group</label><select id="ep_group" name="group">${groups().some((g) => g.id === p.group) ? '' : `<option value="${esc(p.group || '')}" selected>Not placed yet</option>`}${groups().map((g) => `<option value="${esc(g.id)}" ${g.id === p.group ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}</select></div>
       <div class="field"><label for="ep_sex">Boys or girls</label><select id="ep_sex" name="sex"><option value="">Not set</option><option value="m" ${p.sex === 'm' ? 'selected' : ''}>Boys</option><option value="f" ${p.sex === 'f' ? 'selected' : ''}>Girls</option></select></div>
       <div class="field"><label for="ep_tier">Tier</label><select id="ep_tier" name="tier"><option value="">—</option>${tiersOf(p.group).concat(p.tier && p.group !== 'u10' && !tiersOf(p.group).includes(p.tier) ? [p.tier] : []).map((t) => sel(p.tier, t)).join('')}</select></div>
       <div class="field"><label for="ep_coach">Primary coach</label><input id="ep_coach" name="coach" type="text" list="coachlist2" value="${esc(p.coach || '')}"></div>
