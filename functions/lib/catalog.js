@@ -21,18 +21,18 @@ const PROGRAMS = [
       { id: 'halfday_w', label: 'Half Day | Weekly', price: 725, lookup: 'fulltime_fall26_core_weekly' },   // the same $725 as before, so the same Stripe price
       { id: 'fullday_w', label: 'Full Day | Weekly', price: 1095, lookup: 'fulltime_2027_fullday_weekly' },
       { id: 'fulldayprivates_w', label: 'Full Day + Privates | Weekly', price: 1345, lookup: 'fulltime_2027_fulldayprivates_weekly' }],
-    packs: null,
+    packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 995, lookup: 'fulltime_fall26_flex10' }],   // owner, Dec 16: the 10-pack stays as it is for now
     dropin: { label: 'Flex session (Tennis)', price: 150, lookup: 'fulltime_2027_flex_tennis' } },
   /* ITF Pro (owner, Dec 16, 2026: "the ITF Pro price is just the full-time price… the old full-time price, copy-paste that one for now").
      The Fall 2026 Full Time lines under their own program: the same Stripe product and the same prices, so nothing new exists in Stripe.
-     `alias` tells the catalog sync that the product and its start-month product belong to Full Time. The $725 week is sold as Full Time's
-     Half Day week (one price cannot sit in two programs), so ITF Pro has no half-day week for now. */
+     `alias` tells the catalog sync that the product and its start-month product belong to Full Time. A line both programs sell (the $725 week, the
+     10-pack) is one price in Stripe: it is filed under Full Time, the first of the two, and a purchase reads "Full Time" on the receipt. */
   { id: 'itf', alias: 'fulltime', name: 'ITF Pro', short: 'ITF Pro', product: 'prod_VSwdkFe4BriwDa', firstMonth: 'pw_firstmonth_fulltime', qbo: 'Full Time', sport: 'Tennis + Fitness + Mental training', ages: 'Ages 13 and over', time: '7:45 AM–7:00 PM',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'For players on the ITF and pro pathway: the full four-pillar day, built around the tournament calendar.',
     plans: [
       { id: 'core', label: 'Half Day (5 days a week)', sub: 'Monthly · half day, 5 days a week', days: 5, monthly: 2950, lookup: 'fulltime_fall26_core_monthly' },
       { id: 'intensive', label: 'Full Day (5 days a week)', sub: 'Monthly · full day, 5 days a week', days: 5, monthly: 3950, lookup: 'fulltime_fall26_intensive_monthly' }],
-    weekly: [{ id: 'intensive_w', label: 'Full Day | Weekly', price: 1100, lookup: 'fulltime_fall26_intensive_weekly' }],
+    weekly: [{ id: 'core_w', label: 'Half Day | Weekly', price: 725, lookup: 'fulltime_fall26_core_weekly' }, { id: 'intensive_w', label: 'Full Day | Weekly', price: 1100, lookup: 'fulltime_fall26_intensive_weekly' }],
     packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 995, lookup: 'fulltime_fall26_flex10' }],
     dropin: { label: 'Drop in (Tennis Only)', price: 115, lookup: 'fulltime_fall26_dropin' } },
   { id: 'afterschool', name: 'Afterschool | Fall 2026', short: 'Afterschool', product: 'prod_VSweKxrlHVGGqf', firstMonth: 'pw_firstmonth_afterschool', qbo: 'Afterschool', sport: 'Tennis + Fitness', ages: 'Ages 10–18', time: '4:00–7:00 PM',
@@ -159,13 +159,16 @@ const MEMBERSHIP = [{ id: 'm600', label: 'Monthly Court Rentals · $600', price:
 /* Every one-time line the engine may sell, by lookup key, with the dollars we expect Stripe to carry. */
 function oneTimeLines() {
   const out = {};
-  const add = (lookup, price, label, kind, extra) => { out[lookup] = Object.assign({ lookup, price, label, kind }, extra || {}); };
+  const put = (lookup, price, label, kind, extra) => { out[lookup] = Object.assign({ lookup, price, label, kind }, extra || {}); };
+  let add = put;
   for (const p of PROGRAMS) {
+    add = p.alias ? (lookup, ...rest) => { if (!out[lookup]) put(lookup, ...rest); } : put;   // a borrowed line stays filed under its own program
     for (const w of p.weekly || []) add(w.lookup, w.price, p.short + ' · ' + w.label, 'weekly', { program: p.id, product: p.product, qbo: p.qbo });
     for (const k of p.packs || []) add(k.lookup, k.price, p.short + ' · ' + k.label, 'pack', { program: p.id, product: p.product, qbo: p.qbo, sessions: k.sessions });
     if (p.dropin) add(p.dropin.lookup, p.dropin.price, p.short + ' · ' + p.dropin.label, 'dropin', { program: p.id, product: p.product, qbo: p.qbo });
     if (p.trial) add(p.trial.lookup, p.trial.price, p.short + ' · ' + p.trial.label, 'trial', { program: p.id, product: p.product, qbo: p.qbo });
   }
+  add = put;
   for (const c of CAMPS) for (const o of c.options) add(o.lookup, o.price, c.name + ' · ' + o.label, 'camp', { camp: c.id, product: c.product, qbo: 'Camps' });
   for (const l of LESSON_PACKAGES) add(l.lookup, l.price, 'Lesson package · ' + l.label, 'lesson_package', { hours: l.hours, product: 'prod_VSwr73HB9EzSHx', qbo: l.id.startsWith('soc') ? 'Soccer' : l.id.endsWith('_fi') ? 'Fitness' : 'Private lessons' });
   for (const [tier, t] of Object.entries(LESSON_TIERS)) for (const n of [1, 2, 3, 4]) for (const [min, price] of Object.entries(t[n] || {})) {

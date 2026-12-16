@@ -493,10 +493,11 @@ test('sibling discount: an owner can change the percentage or turn it off, and t
 test('Full Time sells the 2027 plans; ITF Pro sells the Fall 2026 Full Time prices from the same Stripe product', async () => {
   const pub = CAT.publicCatalog('2026-12-16'); const by = Object.fromEntries(pub.programs.map((p) => [p.id, p]));
   assert.deepEqual(by.fulltime.plans.map((x) => [x.id, x.monthly]), [['halfday', 2450], ['fullday', 3650], ['fulldayprivates', 4600]]);
-  assert.deepEqual(by.fulltime.weekly.map((x) => x.price), [725, 1095, 1345]); assert.equal(by.fulltime.dropin.price, 150); assert.equal(by.fulltime.packs.length, 0);
+  assert.deepEqual(by.fulltime.weekly.map((x) => x.price), [725, 1095, 1345]); assert.equal(by.fulltime.dropin.price, 150); assert.equal(by.fulltime.packs[0].price, 995);
   assert.equal(by.itf.name, 'ITF Pro'); assert.equal(by.itf.hidden, false);
   assert.deepEqual(by.itf.plans.map((x) => [x.id, x.monthly]), [['core', 2950], ['intensive', 3950]]);
-  assert.equal(by.itf.weekly[0].price, 1100); assert.equal(by.itf.packs[0].price, 995); assert.equal(by.itf.dropin.price, 115);
+  assert.deepEqual(by.itf.weekly.map((x) => x.price), [725, 1100]); assert.equal(by.itf.packs[0].price, 995); assert.equal(by.itf.dropin.price, 115);
+  const lines = CAT.oneTimeLines(); assert.equal(lines.fulltime_fall26_core_weekly.program, 'fulltime'); assert.equal(lines.fulltime_fall26_flex10.program, 'fulltime'); assert.equal(lines.fulltime_fall26_dropin.program, 'itf');
   assert.equal(CAT.plan('fulltime', 'core').legacy, true, 'a plan already on CORE is still recognised');
   const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
   const out = await CHECKOUT.createMonthlySession(stripe, Object.assign({ kind: 'monthly', program: 'itf', plan: 'intensive', start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'itf1' }, family));
