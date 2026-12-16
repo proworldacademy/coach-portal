@@ -157,6 +157,9 @@ async function nextOpen(db, key, date, durMin) {
 /* A booking reference a parent can quote (F-51, Dec 15, 2026): short, the same every time for the same booking, no lookalike letters. */
 function refOf(id) { const A = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; let h = 2166136261; for (const ch of String(id || '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } let out = ''; for (let i = 0; i < 6; i++) { out += A[h % A.length]; h = Math.floor(h / A.length) + (i === 2 ? 7919 * (String(id || '').length + 1) : 0); } return 'PV-' + out; }
 const BILLED = 'Billed by the academy to the card on file after the lesson.';
+/* the price a parent is shown for a private (owner, Dec 16, 2026: $150 an hour); one number in billing-rules.json under "privates" */
+const HOUR_USD = Number(((CAL.RULES || {}).privates || {}).hour_usd) || 0;
+function priceOf(dur) { if (!HOUR_USD) return ''; const v = HOUR_USD * (Number(dur) || 60) / 60; return '$' + (Number.isInteger(v) ? v : v.toFixed(2)); }
 
 /* ── the family's side ── */
 const AHEAD_DAYS = 370;
@@ -204,8 +207,8 @@ async function familyBook(db, who, body, players, deps) {
   const line = `${KINDS[kind]} booked by the family: ${p.name} with ${c.name}, ${when} (${dur} min)${where ? ', ' + where : ''}. Reference ${refOf(id)}.`;
   try { if (deps && deps.tellCoach) await deps.tellCoach(c.name, `New private: ${p.name}, ${when} (${dur} min)${where ? ', ' + where : ''}. Booked by the family in the app and confirmed. Open your Calendar and tap Received so we know you have seen it.`); } catch (e) { /* a notice is a nicety */ }
   try { if (deps && deps.tellDesk) await deps.tellDesk(line); } catch (e) { /* same */ }
-  try { if (deps && deps.tellFamily) await deps.tellFamily(who.email, { subject: `Private lesson confirmed: ${p.name}, ${when}`, text: [`Hello${who.name ? ' ' + first(who.name) : ''},`, '', `${p.name}'s ${KINDS[kind].toLowerCase()} is confirmed.`, '', `Coach: ${c.name}`, `When: ${when} (${dur} minutes)`].concat(where ? [`Where: ${where}`] : []).concat([`Reference: ${refOf(id)}`, '', BILLED, '', 'To change it, open the app up to 24 hours before. Inside 24 hours, write to Admin in Messages.', '', 'ProWorld Academy']).join('\n'), push: { title: 'Private confirmed', body: `${p.name} with ${first(c.name)}, ${when}${where ? ', ' + where : ''}.`, url: '/family', tag: 'private-' + id } }); } catch (e) { /* same */ }
-  return { ok: true, id, ref: refOf(id), coach: c.name, date, start, dur, time: fmtT(start), kindLabel: KINDS[kind], court, courtName: where };
+  try { if (deps && deps.tellFamily) await deps.tellFamily(who.email, { subject: `Private lesson confirmed: ${p.name}, ${when}`, text: [`Hello${who.name ? ' ' + first(who.name) : ''},`, '', `${p.name}'s ${KINDS[kind].toLowerCase()} is confirmed.`, '', `Coach: ${c.name}`, `When: ${when} (${dur} minutes)`].concat(where ? [`Where: ${where}`] : []).concat(priceOf(dur) ? [`Price: ${priceOf(dur)}`] : []).concat([`Reference: ${refOf(id)}`, '', BILLED, '', 'To change it, open the app up to 24 hours before. Inside 24 hours, write to Admin in Messages.', '', 'ProWorld Academy']).join('\n'), push: { title: 'Private confirmed', body: `${p.name} with ${first(c.name)}, ${when}${where ? ', ' + where : ''}.`, url: '/family', tag: 'private-' + id } }); } catch (e) { /* same */ }
+  return { ok: true, id, ref: refOf(id), price: priceOf(dur), coach: c.name, date, start, dur, time: fmtT(start), kindLabel: KINDS[kind], court, courtName: where };
 }
 async function familyCancel(db, who, body, players, deps) {
   const id = S.clean(body.id, 80); const ref = db.doc('familyPrivates/' + id); const snap = await ref.get(); const x = snap.exists ? (snap.data() || {}) : null;
@@ -307,5 +310,5 @@ async function deskList(db) {
 }
 async function deskMark(db, who, body) { const id = S.clean(body.id, 80); const ref = db.doc('familyPrivates/' + id); const s = await ref.get(); if (!s.exists) throw S.err(404, 'private', 'Not found.'); const st = body.status === 'canceled' ? 'canceled' : 'confirmed'; if (st === 'canceled') { try { await COURTS.release(db, id); } catch (e) { /* next time */ } } await ref.set({ status: st, markedBy: who.email, markedAt: CLOCK() }, { merge: true }); return { ok: true, status: st }; }
 
-module.exports = { roster, calDoc, privatesOf, nowET, config, whenText, first, fold, isDate, DOW3, KINDS, ranges, rangesOn, timesByDay, nextOpen, FAMILY_NOTICE, merge, academyHours, dayOf, sameCoach, fmtT, coaches, slotsFor, familySlots, familyCourts, familyBook, familyCancel, familyList, refOf, week, setOff, deskList, deskMark, ack, chase, chaseStep, directorsOf,
+module.exports = { roster, calDoc, privatesOf, nowET, config, whenText, first, fold, isDate, DOW3, KINDS, ranges, rangesOn, timesByDay, nextOpen, FAMILY_NOTICE, merge, academyHours, dayOf, sameCoach, fmtT, coaches, slotsFor, familySlots, familyCourts, familyBook, familyCancel, familyList, refOf, priceOf, week, setOff, deskList, deskMark, ack, chase, chaseStep, directorsOf,
   _clock: (f) => { CLOCK = f || (() => Date.now()); ROSTER = null; LABELS = null; }, _reset: () => { ROSTER = null; LABELS = null; } };

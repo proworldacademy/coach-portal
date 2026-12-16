@@ -21,6 +21,10 @@
     "remove_day": 15,
     "remove": "Enrollment cancelled and the spot released; returning = pay the balance including the late fee and re-enroll (prorated from the return date)."
   },
+  "privates": {
+    "rule": "Owner, Dec 16, 2026: a private lesson is $150 an hour. Shown to the parent when booking; nothing is charged at booking, the academy bills the card on file after the lesson.",
+    "hour_usd": 150
+  },
   "makeup": {
     "rule": "A session canceled online by the cut-off becomes a credit, to make up in the same month only. A session missed without canceling by then is not credited.",
     "cancel_by_hour": 18,
