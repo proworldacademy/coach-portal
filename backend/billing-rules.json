@@ -27,7 +27,7 @@
     "by_coach": [
       { "names": ["Toño Fernandez", "Tonio Fernandez", "Tony Fernandez"], "hour_usd": 150 },
       { "names": ["Etienne Dumas", "Pierre-Etienne Dumas", "ET Dumas"], "hour_usd": 150 },
-      { "names": ["Robby Talle"], "hour_usd": 100 },
+      { "names": ["Robby Talle", "Robert Talle"], "hour_usd": 100 },
       { "names": ["Florian Riglet"], "hour_usd": 150 },
       { "names": ["Tara Malik"], "hour_usd": 110 },
       { "names": ["Quinnton Vega"], "hour_usd": 150 },
