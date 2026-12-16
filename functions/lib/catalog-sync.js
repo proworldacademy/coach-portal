@@ -44,20 +44,21 @@ const STATEMENT = { fulltime: 'PROWORLD FULL TIME', afterschool: 'PROWORLD AFTER
 function expectedProducts() {
   const out = [];
   const names = {};
-  for (const p of CAT.PROGRAMS) names[p.product] = p.name;
+  for (const p of CAT.PROGRAMS) if (!p.alias) names[p.product] = p.name;   // a program that borrows another's product (ITF Pro) does not rename it
   for (const c of CAT.CAMPS) names[c.product] = c.name;
   for (const [tier, t] of Object.entries(CAT.LESSON_TIERS)) names[t.product] = tier === 'Sparring' ? 'Sparring — 1 hour' : (tier.startsWith('FITNESS') ? 'Fitness Session — ' : tier.startsWith('SOCCER') ? 'Soccer Private — ' : 'Private Lesson — ') + tier;
   names.pw_tester_program = 'Tester Program — staff test';
   names.prod_VSwr73HB9EzSHx = 'Lesson Packages'; names.prod_VSwtDH5VO3FYSZ = 'Court Reservation'; names.prod_VSwuLdnecvHOo2 = 'Monthly Court Rentals (membership)';
   for (const [id, description] of Object.entries(DESCRIPTIONS)) out.push({ id, name: names[id] || id, description, create: false });
-  for (const p of CAT.PROGRAMS) if (p.firstMonth) out.push({ id: p.firstMonth, name: `${p.name} — start month (prorated by training days)`, description: FIRST_MONTH_DESCRIPTION, create: true, statement: STATEMENT[p.id] || 'PROWORLD', metadata: { kind: 'first_month', program: p.id, source: 'proworld-backend' } });
+  for (const p of CAT.PROGRAMS) if (p.firstMonth && !p.alias) out.push({ id: p.firstMonth, name: `${p.name} — start month (prorated by training days)`, description: FIRST_MONTH_DESCRIPTION, create: true, statement: STATEMENT[p.id] || 'PROWORLD', metadata: { kind: 'first_month', program: p.id, source: 'proworld-backend' } });
   return out;
 }
 
 /* Every price the engine sells, by lookup key, with what Stripe must say about it. */
 function expectedPrices() {
   const out = [];
-  for (const p of CAT.PROGRAMS) for (const pl of p.plans) out.push({ lookup: pl.lookup, label: p.short + ' · ' + pl.label, cents: pl.monthly * 100, recurring: true, cycle: CAT.cycleOf(pl), product: p.product });
+  const seen = new Set();   // one price can be sold under two programs (ITF Pro borrows Full Time's): it is checked once
+  for (const p of CAT.PROGRAMS) for (const pl of p.plans) if (!seen.has(pl.lookup) && seen.add(pl.lookup)) out.push({ lookup: pl.lookup, label: p.short + ' · ' + pl.label, cents: pl.monthly * 100, recurring: true, cycle: CAT.cycleOf(pl), product: p.product });
   for (const m of CAT.MEMBERSHIP) out.push({ lookup: m.lookup, label: m.label, cents: m.price * 100, recurring: true, cycle: CAT.cycleOf(null), product: 'prod_VSwuLdnecvHOo2' });
   for (const l of Object.values(CAT.oneTimeLines())) out.push({ lookup: l.lookup, label: l.label, cents: Math.round(l.price * 100), recurring: false, product: l.product, byProduct: !!l.byProduct });
   return out;

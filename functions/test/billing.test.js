@@ -64,7 +64,7 @@ test('functions/index.js parses (it is never required by the tests, so a stray c
 
 test('every catalog line has a lookup key and the lines are unique', () => {
   const lines = CAT.oneTimeLines();
-  assert.equal(Object.keys(lines).length, 113);                                              // 94 Play by Point lines + the $1 test private + 18 winter camp lines
+  assert.equal(Object.keys(lines).length, 116);                                              // 94 Play by Point lines + the $1 test private + 18 winter camp lines + 3 Full Time 2027 lines
   for (const p of CAT.PROGRAMS) for (const pl of p.plans) if (!pl.every) assert.match(pl.lookup, /_monthly$/);
   assert.equal(lines['lesson_tester_1p_60m'].price, 1); assert.equal(lines['lesson_tester_1p_60m'].qbo, 'Test');
   assert.ok(lines['tg26_u10_saturday_dropin'] && lines['tg26_u10_saturday_dropin'].price === 60);
@@ -73,7 +73,8 @@ test('every catalog line has a lookup key and the lines are unique', () => {
 
 /* ── checkout ── */
 const PRICES = [];
-for (const p of CAT.PROGRAMS) for (const pl of p.plans) { const c = CAT.cycleOf(pl); PRICES.push({ id: 'price_' + pl.lookup, object: 'price', active: true, lookup_key: pl.lookup, type: 'recurring', recurring: { interval: c.interval, interval_count: c.count }, unit_amount: pl.monthly * 100, product: p.product }); }
+for (const p of CAT.PROGRAMS) for (const pl of p.plans) { if (PRICES.some((x) => x.lookup_key === pl.lookup)) continue;   // ITF Pro sells Full Time's Fall 2026 prices: one price in Stripe
+  const c = CAT.cycleOf(pl); PRICES.push({ id: 'price_' + pl.lookup, object: 'price', active: true, lookup_key: pl.lookup, type: 'recurring', recurring: { interval: c.interval, interval_count: c.count }, unit_amount: pl.monthly * 100, product: p.product }); }
 for (const [k, l] of Object.entries(CAT.oneTimeLines())) if (!l.byProduct) PRICES.push({ id: 'price_' + k, object: 'price', active: true, lookup_key: k, type: 'one_time', unit_amount: Math.round(l.price * 100), product: l.product });
 const PRODUCTS = { prod_VSwrEVcItQBJ4t: { id: 'prod_VSwrEVcItQBJ4t', default_price: { id: 'price_sparring', type: 'one_time', unit_amount: 5000 } } };
 const family = { player: { first: 'Ava', last: 'Torres', dob: '2014-05-02' }, parent: { name: 'Jane Torres', email: 'Jane.Torres@example.com', phone: '(561) 555-0101' }, agree: true, authorize: true };
@@ -350,9 +351,9 @@ function liveLikeProducts() {
   for (const e of SYNC.expectedProducts()) if (!e.create) out[e.id] = { id: e.id, object: 'product', active: true, name: e.name, description: e.description + ' Mirrors the Play by Point program line for line.', default_price: e.id === 'prod_VSwrEVcItQBJ4t' ? PRODUCTS.prod_VSwrEVcItQBJ4t.default_price : null };
   return out;
 }
-test('catalog check: 31 products and 133 prices are expected (26 + 112 Play by Point, the staff test with its monthly plan, the three winter camps); the sync creates the start-month products and rewrites descriptions, never prices', async () => {
+test('catalog check: 31 products and 139 prices are expected (26 + 112 Play by Point, the staff test with its monthly plan, the three winter camps, the six Full Time 2027 prices); the sync creates the start-month products and rewrites descriptions, never prices', async () => {
   assert.equal(SYNC.expectedProducts().length, 31);
-  assert.equal(SYNC.expectedPrices().length, 133);
+  assert.equal(SYNC.expectedPrices().length, 139);
   const wi = SYNC.expectedPrices().filter((x) => /^wi26_/.test(x.lookup));
   assert.equal(wi.length, 18); assert.ok(wi.every((x) => !x.recurring && /^prod_VUk/.test(x.product)));
   assert.equal(wi.find((x) => x.lookup === 'wi26_u10_week').cents, 51500);
@@ -360,7 +361,7 @@ test('catalog check: 31 products and 133 prices are expected (26 + 112 Play by P
   const before = await SYNC.checkCatalog(stripe);
   assert.equal(before.products.missing.length, 6); assert.ok(before.products.missing.every((m) => m.create && /^pw_firstmonth_/.test(m.id)));
   assert.equal(before.products.stale.length, 25); assert.equal(before.products.ok, 0);
-  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [133, 133, 0, 0]);
+  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [139, 139, 0, 0]);
   assert.equal(before.fixable, 31); assert.equal(before.blocking, 0); assert.equal(before.ready, false);
   const lines = [];
   const out = await SYNC.syncCatalog(stripe, (l) => lines.push(l));
@@ -370,7 +371,7 @@ test('catalog check: 31 products and 133 prices are expected (26 + 112 Play by P
   assert.equal(made.statement_descriptor, 'PROWORLD AFTERSCHOOL'); assert.equal(made.metadata.kind, 'first_month');
   assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.description, 'Afterschool program · Aug 10 – Dec 18, 2026.');
   assert.ok(!stripe._calls.some((c) => /^prices\.(create|update)/.test(c.name)), 'prices are never written');
-  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 133);
+  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 139);
   // a second sync changes nothing
   const again = await SYNC.syncCatalog(stripe);
   assert.deepEqual([again.done.created.length, again.done.updated.length], [0, 0]);
@@ -486,4 +487,22 @@ test('sibling discount: an owner can change the percentage or turn it off, and t
   stripe._db.subscriptions[stripe._db.subscriptions.length - 1].status = 'canceled';
   const none = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, base, family, ben, { idempotency: 'o5' }));
   assert.equal(none.quote.discount, undefined);
+});
+
+/* ── Full Time 2027 and ITF Pro ── */
+test('Full Time sells the 2027 plans; ITF Pro sells the Fall 2026 Full Time prices from the same Stripe product', async () => {
+  const pub = CAT.publicCatalog('2026-12-16'); const by = Object.fromEntries(pub.programs.map((p) => [p.id, p]));
+  assert.deepEqual(by.fulltime.plans.map((x) => [x.id, x.monthly]), [['halfday', 2450], ['fullday', 3650], ['fulldayprivates', 4600]]);
+  assert.deepEqual(by.fulltime.weekly.map((x) => x.price), [725, 1095, 1345]); assert.equal(by.fulltime.dropin.price, 150); assert.equal(by.fulltime.packs.length, 0);
+  assert.equal(by.itf.name, 'ITF Pro'); assert.equal(by.itf.hidden, false);
+  assert.deepEqual(by.itf.plans.map((x) => [x.id, x.monthly]), [['core', 2950], ['intensive', 3950]]);
+  assert.equal(by.itf.weekly[0].price, 1100); assert.equal(by.itf.packs[0].price, 995); assert.equal(by.itf.dropin.price, 115);
+  assert.equal(CAT.plan('fulltime', 'core').legacy, true, 'a plan already on CORE is still recognised');
+  const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
+  const out = await CHECKOUT.createMonthlySession(stripe, Object.assign({ kind: 'monthly', program: 'itf', plan: 'intensive', start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'itf1' }, family));
+  const p = stripe._calls.find((c) => c.name === 'checkout.sessions.create').args.params;
+  assert.equal(p.metadata.program, 'itf'); assert.equal(p.metadata.price, 'price_fulltime_fall26_intensive_monthly'); assert.ok(out.quote.dueCents > 0);
+  const ft = await CHECKOUT.createMonthlySession(fakeStripe({ prices: PRICES, products: PRODUCTS }), Object.assign({ kind: 'monthly', program: 'fulltime', plan: 'halfday', start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'ft1' }, family));
+  assert.ok(ft.quote.dueCents > 0 && ft.quote.dueCents < 245000);
+  assert.ok(!SYNC.expectedProducts().some((x) => /ITF Pro/.test(x.name)), 'the sync does not rename the Full Time product');
 });

@@ -13,7 +13,7 @@ const S = require('./stripe');
 const NOTIFY = require('./notify');
 
 const SITE = 'https://proworld-coach-portal.web.app';
-const GROUP_OF = { fulltime: 'ft', afterschool: 'as', u10adv: 'u10', u10path: 'u10', tots: 'u10', soccer: '', fitness: '' };
+const GROUP_OF = { fulltime: 'ft', itf: 'ft', afterschool: 'as', u10adv: 'u10', u10path: 'u10', tots: 'u10', soccer: '', fitness: '' };
 const GROUP_LABEL = { ft: 'Full Time', as: 'Afterschool 4PM', u10: '10 & Under', tour: 'Tour Team', camp: 'Campers' };
 const SPORT_OF = { soccer: 'soccer', fitness: 'fitness' };
 const KEEP_PURCHASES = 30;
