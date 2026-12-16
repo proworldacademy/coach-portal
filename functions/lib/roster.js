@@ -118,7 +118,7 @@ async function record(db, stripe, session, sub, opts) {
     const batch = db.batch();
     const enroll = isProgram ? {
       kind: 'monthly', program: m.program, programName: prog ? prog.name : m.program_name || '', programShort: prog ? prog.short : '', plan: m.plan, planLabel: plan ? plan.label : m.plan_label || '',
-      days, start: m.start || today, monthly: plan ? plan.monthly : 0, subscription: subId, customer: family.customer, session: session.id,
+      days, start: m.start || today, monthly: plan ? plan.monthly : Number(m.monthly_usd) || 0, subscription: subId, customer: family.customer, session: session.id,
       status: sub ? sub.status : 'active', hold: false, endsOn: null, next: next || null, at: now
     } : null;
     const purchase = purchases.length ? purchases.map((p) => ({ at: now, session: session.id, kind: p.kind, label: p.label, cents: p.cents, lookup: p.lookup, qty: p.qty, sessions: p.sessions, hours: p.hours, program: p.program, camp: p.camp })) : [];

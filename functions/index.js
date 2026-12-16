@@ -601,6 +601,19 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         return send(res, 200, { ok: !!rec, player: rec ? rec.player : null, what: rec ? rec.what : null });
       }
       if (route === 'POST /admin/charge') { const out = await ADMIN.chargeOnFile(stripe, b, who); logger.info('charge on file', Object.assign({ by: who.email }, out)); return send(res, 200, out); }
+      /* A customized plan for one ITF Pro player: an owner sets the monthly price; the family gets a Checkout link. Kept in customPlans. */
+      if (route === 'POST /admin/custom-plan') {
+        if (!who.owner) throw S.err(403, 'owner', 'A customized price is set by an owner.');
+        const out = await CHECKOUT.createCustomSession(stripe, b, who);
+        try { await ctx.db.collection('customPlans').add(Object.assign({}, out.record, { by: who.email, at: Date.now(), state: 'link sent' })); } catch (e) { logger.warn('custom plan: the record was not kept', { message: e.message }); }
+        logger.info('custom plan link', { session: out.id, monthly: out.record.monthly, by: who.email });
+        return send(res, 200, { url: out.url, id: out.id, monthly: out.record.monthly, label: out.record.label, player: out.record.player });
+      }
+      if (route === 'GET /admin/custom-plans') {
+        if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
+        let rows = []; try { rows = (await ctx.db.collection('customPlans').get()).docs.map((d) => d.data() || {}).sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 50).map((r) => ({ player: r.player, parent: r.parent, label: r.label, monthly: r.monthly, days: r.days || [], note: r.note, by: r.by, at: r.at })); } catch (e) { rows = []; }
+        return send(res, 200, { rows });
+      }
       if (route === 'POST /admin/enroll-link') { const out = await CHECKOUT.createMonthlySession(stripe, Object.assign({}, b, { by: 'staff:' + who.email }), await siblingOpts(ctx.db)); return send(res, 200, out); }
       if (route === 'POST /admin/notify-test') {
         if (!who.owner) throw S.err(403, 'owner', 'Only an owner can send the test messages.');
