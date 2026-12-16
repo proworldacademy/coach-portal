@@ -201,3 +201,14 @@ test('a refund the card processor refuses is written down and left to the admin 
   assert.equal(db._docs.get('rentals/' + b.id).refundError, 'StripePermissionError');
   const b2 = await SCH.rentBook(db, out, { date: CALm.addDays(d, 1), start: 10, court: '5' }, deps); assert.ok((await SCH.rentList(db, out)).list[0].until > Date.now(), 'a court waiting for payment says until when it is held'); assert.ok(b2.pay);
 });
+
+test('court price: $20 an hour for everybody; free courts are a setting, off by default', async () => {
+  const db = fresh();
+  assert.equal(SCH.RENT.enrolledFree, false);
+  assert.equal(await SCH.rentFree(db, true, null), false);                                  // an enrolled family pays like anyone else
+  assert.equal(await SCH.rentFree(db, false, null), false);
+  assert.equal(await SCH.rentFree(db, false, { freeCourts: true }), true);                  // one family given free courts on its profile
+  await db.doc('settings/rental').set({ enrolledFree: true });
+  assert.equal(await SCH.rentFree(db, true, null), true);                                   // the membership setting turned on
+  assert.equal(await SCH.rentFree(db, false, null), false);                                 // still not for an outside renter
+});

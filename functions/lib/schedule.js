@@ -173,7 +173,10 @@ async function coachCancel(db, who, body, deps) {
 }
 
 /* ── a court a family reserves ── */
-const RENT = { aheadDays: 7, maxMin: 120, perDay: 1, hourCents: 2000, holdMin: 30 };          // $20 an hour for someone who is not an academy family (Antonio, Nov 21, 2026); a court waits 30 minutes for the card, as long as the payment page stays open          // settings/rental overrides these
+const RENT = { aheadDays: 7, maxMin: 120, perDay: 1, hourCents: 2000, holdMin: 30, enrolledFree: false };          // $20 an hour for someone who is not an academy family (Antonio, Nov 21, 2026); a court waits 30 minutes for the card, as long as the payment page stays open          // settings/rental overrides these
+/* Dec 15, 2026 (owner): a court is $20 an hour for everybody, enrolled families too. Free courts are a membership setting, off by default:
+   settings/rental.enrolledFree for every enrolled family, or freeCourts on one client's profile. */
+async function rentFree(db, enrolled, client) { if (client && client.freeCourts === true) return true; if (!enrolled) return false; return (await rentRules(db)).enrolledFree === true; }
 async function rentRules(db) { try { const s = await db.doc('settings/rental').get(); return Object.assign({}, RENT, s.exists ? (s.data() || {}) : {}); } catch (e) { return RENT; } }
 const rentDur = (v, r) => { const n = Number(v); return [30, 60, 90, 120].includes(n) && n <= r.maxMin ? n : 60; };
 /* The times with at least one court free. A court can be taken up to the minute it starts. */
@@ -390,5 +393,5 @@ async function nightly(db, log) {
 async function planAuto(db, who, body) { if (!who.owner) throw S.err(403, 'owner', 'Only an owner switches the nightly plan.'); await db.doc('settings/courtPlan').set({ auto: body.on === true, by: who.email, at: CLOCK() }, { merge: true }); return { ok: true, auto: body.on === true }; }
 async function planState(db) { try { const s = await db.doc('settings/courtPlan').get(); return { auto: !!(s.exists && (s.data() || {}).auto === true) }; } catch (e) { return { auto: false }; } }
 
-module.exports = { scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentConfirm, rentSweep, rentCancel, rentList, rentMine, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
+module.exports = { scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
   _clock: (f) => { CLOCK = f || (() => Date.now()); } };
