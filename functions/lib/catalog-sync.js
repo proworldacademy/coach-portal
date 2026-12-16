@@ -47,7 +47,7 @@ function expectedProducts() {
   for (const p of CAT.PROGRAMS) names[p.product] = p.name;
   for (const c of CAT.CAMPS) names[c.product] = c.name;
   for (const [tier, t] of Object.entries(CAT.LESSON_TIERS)) names[t.product] = tier === 'Sparring' ? 'Sparring — 1 hour' : (tier.startsWith('FITNESS') ? 'Fitness Session — ' : tier.startsWith('SOCCER') ? 'Soccer Private — ' : 'Private Lesson — ') + tier;
-  names.pw_tester_program = 'Tester Program — staff test (renews every 3 days)';
+  names.pw_tester_program = 'Tester Program — staff test';
   names.prod_VSwr73HB9EzSHx = 'Lesson Packages'; names.prod_VSwtDH5VO3FYSZ = 'Court Reservation'; names.prod_VSwuLdnecvHOo2 = 'Monthly Court Rentals (membership)';
   for (const [id, description] of Object.entries(DESCRIPTIONS)) out.push({ id, name: names[id] || id, description, create: false });
   for (const p of CAT.PROGRAMS) if (p.firstMonth) out.push({ id: p.firstMonth, name: `${p.name} — start month (prorated by training days)`, description: FIRST_MONTH_DESCRIPTION, create: true, statement: STATEMENT[p.id] || 'PROWORLD', metadata: { kind: 'first_month', program: p.id, source: 'proworld-backend' } });

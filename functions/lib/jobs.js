@@ -141,7 +141,9 @@ async function applyLatePolicy(stripe, today, log, ctx) {
          without a $50 charge: notice the day after, $1 fee on day 2, hold on day 3, cancelled on day 5 (Antonio, Dec 15, 2026). */
       const subMeta = ((inv.parent || {}).subscription_details || {}).metadata || (inv.subscription_details || {}).metadata || {};
       const staffTest = subMeta.program === 'tester' || ((inv.lines || {}).data || []).some((l) => /Tester Program/i.test(String(l.description || '')));
-      const P = staffTest ? { fee: 1, feeAge: 2, holdAge: 3, removeAge: 5 } : { fee: LATE.late_fee_usd, feeAge: LATE.late_fee_day - 1, holdAge: LATE.suspend_day - 1, removeAge: LATE.remove_day - 1 };
+      /* Tester Monthly (plan 'mo', Dec 16, 2026) is tested as a real monthly plan: the real dates, and only the fee stays at $1. */
+      const realDates = { feeAge: LATE.late_fee_day - 1, holdAge: LATE.suspend_day - 1, removeAge: LATE.remove_day - 1 };
+      const P = staffTest && subMeta.plan === 'mo' ? Object.assign({ fee: 1 }, realDates) : staffTest ? { fee: 1, feeAge: 2, holdAge: 3, removeAge: 5 } : Object.assign({ fee: LATE.late_fee_usd }, realDates);
       const family = ctx.db ? await phoneOf(stripe, customer) : null;
       const player = ctx.db ? await ROSTER.findBySubscription(ctx.db, subId) : null;
       const words = { phone: family ? family.phone : '', month: monthName, cents: inv.amount_due, url: inv.hosted_invoice_url || '', player: meta.player || '' };

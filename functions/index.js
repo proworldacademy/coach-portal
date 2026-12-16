@@ -532,6 +532,24 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         await ROSTER.tell(ctx.db, 'cancelled', p, { reason: 'staff', by: who.name || who.email, endsOn, phone: fam.phone, player: (sub.metadata || {}).player || '' });
         return send(res, 200, { ok: true, endsOn, player: p ? p.id : null });
       }
+      /* Test tools (plan row R-037, Dec 16, 2026). Only a plan of the Tester Program; a real family's plan is refused.
+         renew: charge the next period now (the cycle restarts today), so a renewal is seen in a minute instead of a month.
+         fail:  take every saved card off that test family, so the next charge really fails and the late chain runs; the family adds a card again to recover. */
+      if (route === 'POST /admin/test/renew' || route === 'POST /admin/test/fail') {
+        const id = subIdOf(b); const sub0 = await stripe.subscriptions.retrieve(id);
+        if (String((sub0.metadata || {}).program) !== 'tester') throw S.err(403, 'tester_only', 'This works on a Tester Program plan only.');
+        if (!['active', 'past_due', 'trialing'].includes(sub0.status)) throw S.err(400, 'not_running', 'That test plan is not running.');
+        const cust = S.customerId(sub0.customer);
+        if (route === 'POST /admin/test/renew') {
+          await stripe.subscriptions.update(id, { billing_cycle_anchor: 'now', proration_behavior: 'none' });
+          logger.info('test renew', { id, by: who.email });
+          return send(res, 200, { ok: true, did: 'renew' });
+        }
+        const pms = await stripe.paymentMethods.list({ customer: cust, type: 'card', limit: 20 }); let removed = 0;
+        for (const pm of (pms.data || [])) { await stripe.paymentMethods.detach(pm.id); removed++; }
+        logger.info('test fail', { id, removed, by: who.email });
+        return send(res, 200, { ok: true, did: 'fail', removed });
+      }
       if (route === 'POST /admin/resume') {
         const id = subIdOf(b);
         const sub = await stripe.subscriptions.update(id, { cancel_at_period_end: false, metadata: { cancel_by: '' } });

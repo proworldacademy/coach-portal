@@ -65,7 +65,10 @@ const PROGRAMS = [
      a real $3 charge that renews every 3 days instead of on the 1st (`every`), no start-month maths, no break credits. */
   { id: 'tester', name: 'Tester Program — staff test', short: 'Tester', product: 'pw_tester_program', qbo: 'Test', sport: 'Staff test', ages: 'Staff only', time: '4:00–5:00 PM', hidden: true,
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'Not a real program: the academy tests enrollment, renewals, receipts and texts here with a real card. $3 every 3 days until cancelled.',
-    plans: [{ id: '3d', label: 'Every 3 days', sub: 'Renews every 3 days · staff test', days: 5, monthly: 3, every: { interval: 'day', count: 3 }, lookup: 'tester_3day' }],
+    /* 'mo' (Dec 16, 2026, plan row R-037): a $1 plan that behaves exactly like a real monthly plan: charged on the 1st, first month prorated
+       for a late start, break credits, the real late-fee dates (with a $1 fee). It is how the monthly chain is tested without a real price. */
+    plans: [{ id: '3d', label: 'Every 3 days', sub: 'Renews every 3 days · staff test', days: 5, monthly: 3, every: { interval: 'day', count: 3 }, lookup: 'tester_3day' },
+      { id: 'mo', label: 'Tester Monthly', sub: 'Charged on the 1st · staff test', days: 5, monthly: 1, lookup: 'tester_monthly' }],
     weekly: null, packs: null, dropin: null }
 ];
 
