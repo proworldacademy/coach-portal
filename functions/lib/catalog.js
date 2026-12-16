@@ -198,9 +198,18 @@ function publicCatalog(today) {
 }
 
 /* The camps still to come, one line per camp (the three age groups of one camp are one announcement), the nearest first. */
+/* Which camp of a coming camp group fits one player (F-72: the Home banner opened the 13+ camp for every child): the 10 & under
+   group goes to the U-10 camp; otherwise the age decides when it is known (under 10, 10 to 12, 13 and over). Unknown: '' and the
+   banner opens the camp list, so the parent picks. */
+function campFor(group, ids, age) {
+  const pick = (re) => (ids || []).find((x) => re.test(x)) || '';
+  if (group === 'u10') return pick(/u10$/);
+  const a = Number(age); if (!Number.isFinite(a) || a <= 0) return '';
+  return a < 10 ? pick(/u10$/) : a < 13 ? pick(/u13$/) : pick(/(^|[^u])13$/);
+}
 function campsComing(today) {
   const by = new Map();
   for (const c of CAMPS) { if (!c.to || c.to < today) continue; const title = String(c.name).split('|').pop().trim(); const g = by.get(title) || { title, from: c.from, to: c.to, dates: String(c.dates || '').split('·')[0].trim(), ids: [] }; g.ids.push(c.id); if (c.from < g.from) g.from = c.from; by.set(title, g); }
   return Array.from(by.values()).sort((a, b) => (a.from < b.from ? -1 : 1));
 }
-module.exports = { campsComing, PROGRAMS, CAMPS, LESSON_PACKAGES, LESSON_TIERS, PROS, COURTS, MEMBERSHIP, oneTimeLines, program, plan, publicCatalog, display, cycleOf, cycleWord };
+module.exports = { campFor, campsComing, PROGRAMS, CAMPS, LESSON_PACKAGES, LESSON_TIERS, PROS, COURTS, MEMBERSHIP, oneTimeLines, program, plan, publicCatalog, display, cycleOf, cycleWord };

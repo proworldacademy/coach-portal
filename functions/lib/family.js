@@ -583,7 +583,7 @@ async function me(db, stripe, who, opts) {
     const prog = en.program ? CAT.program(en.program) : null;
     const dz = await perH[p.id].days();
     out.push({
-      id: p.id, name: p.name, shortName: ROSTER.shortName(p.name), group: p.group || '', groupLabel: ROSTER.GROUP_LABEL[p.group] || (p.sport === 'soccer' ? 'Soccer' : p.sport === 'fitness' ? 'Fitness' : ''),
+      id: p.id, name: p.name, shortName: ROSTER.shortName(p.name), camp: (() => { try { const c = (CAT.campsComing(today) || [])[0]; if (!c) return ''; const dob = String(p.dob || (p.enroll && p.enroll.dob) || ''); const age = /^\d{4}-\d{2}-\d{2}$/.test(dob) ? Math.floor((Date.parse(today) - Date.parse(dob)) / (365.25 * 864e5)) : 0; return CAT.campFor(p.group || '', c.ids, age); } catch (e) { return ''; } })(), group: p.group || '', groupLabel: ROSTER.GROUP_LABEL[p.group] || (p.sport === 'soccer' ? 'Soccer' : p.sport === 'fitness' ? 'Fitness' : ''),
       coach: firstName(p.coach), coach2: firstName(p.coach2), coaches: coachesOf(p).map((c) => ({ key: c.key, name: c.name })), status: p.status || 'active', source: p.source || '',
       renew: renewOf(p, today),
       enroll: en.program || en.subscription || en.programName || (Array.isArray(en.days) && en.days.length) ? {   // a player brought over from Play by Point has days and a program name, no plan here yet

@@ -413,3 +413,13 @@ test('enrolling while signed in: the account holder, the children already on the
   const nobody = await FAMILY.enrollInfo(db, stripe, { email: 'nobody@example.com', name: 'No One' }, { today: '2026-10-13', siblingPercent: 10 });
   assert.deepEqual(nobody.players, []); assert.equal(nobody.sibling, 0); assert.equal(nobody.parent.email, 'nobody@example.com');
 });
+
+test('camp banner (F-72): the camp that fits the child, or none when the age is not known', () => {
+  const ids = ['wi13', 'wiu13', 'wiu10'];
+  assert.equal(CAT.campFor('u10', ids), 'wiu10');
+  assert.equal(CAT.campFor('as', ids, 11), 'wiu13');
+  assert.equal(CAT.campFor('ft', ids, 15), 'wi13');
+  assert.equal(CAT.campFor('as', ids, 8), 'wiu10');
+  assert.equal(CAT.campFor('as', ids), '', 'no age on file: the banner opens the camp list');
+  assert.equal(CAT.campFor('', ids, 0), '');
+});
