@@ -124,7 +124,7 @@ test('one-time purchases: a camp makes a Camper, a pack a player in the program,
   const camp = await buy([{ lookup: 'tg26_u10_full3' }], { first: 'Leo', last: 'Torres', dob: '2018-01-01' }, 'c1');
   assert.equal(camp.player, 'camp-leo-t'); assert.equal(db._docs.get('players/camp-leo-t').group, 'camp'); assert.equal(db._docs.get('players/camp-leo-t').enroll.kind, 'camp');
   assert.equal(db._docs.get('players/camp-leo-t').purchases[0].label, 'U-10 | Thanksgiving Camp 2026 · 3 FULL DAYS');
-  const pack = await buy([{ lookup: 'afterschool_fall26_flex10' }], { first: 'Mia', last: 'Torres', dob: '2013-01-01' }, 'p1');
+  const pack = await buy([{ lookup: 'afterschool_2027_flex10' }], { first: 'Mia', last: 'Torres', dob: '2013-01-01' }, 'p1');
   assert.equal(pack.player, 'as-mia-t'); assert.equal(db._docs.get('players/as-mia-t').enroll.kind, 'pack'); assert.equal(db._docs.get('players/as-mia-t').purchases[0].sessions, 10);
   const court = await buy([{ lookup: 'court_clay_nonmember', qty: 2 }], { first: 'Dad', last: 'Torres', dob: '' }, 'k1');
   assert.equal(court.player, null); assert.equal(court.what, 'Court reservation · Clay court · Non Member × 2');

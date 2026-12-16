@@ -64,7 +64,7 @@ test('functions/index.js parses (it is never required by the tests, so a stray c
 
 test('every catalog line has a lookup key and the lines are unique', () => {
   const lines = CAT.oneTimeLines();
-  assert.equal(Object.keys(lines).length, 116);                                              // 94 Play by Point lines + the $1 test private + 18 winter camp lines + 3 Full Time 2027 lines
+  assert.equal(Object.keys(lines).length, 118);                                              // 94 Play by Point lines + the $1 test private + 18 winter camp lines + 3 Full Time 2027 lines
   for (const p of CAT.PROGRAMS) for (const pl of p.plans) if (!pl.every) assert.match(pl.lookup, /_monthly$/);
   assert.equal(lines['lesson_tester_1p_60m'].price, 1); assert.equal(lines['lesson_tester_1p_60m'].qbo, 'Test');
   assert.ok(lines['tg26_u10_saturday_dropin'] && lines['tg26_u10_saturday_dropin'].price === 60);
@@ -351,9 +351,9 @@ function liveLikeProducts() {
   for (const e of SYNC.expectedProducts()) if (!e.create) out[e.id] = { id: e.id, object: 'product', active: true, name: e.name, description: e.description + ' Mirrors the Play by Point program line for line.', default_price: e.id === 'prod_VSwrEVcItQBJ4t' ? PRODUCTS.prod_VSwrEVcItQBJ4t.default_price : null };
   return out;
 }
-test('catalog check: 31 products and 139 prices are expected (26 + 112 Play by Point, the staff test with its monthly plan, the three winter camps, the six Full Time 2027 prices); the sync creates the start-month products and rewrites descriptions, never prices', async () => {
+test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by Point, the staff test with its monthly plan, the three winter camps, the six Full Time 2027 prices); the sync creates the start-month products and rewrites descriptions, never prices', async () => {
   assert.equal(SYNC.expectedProducts().length, 31);
-  assert.equal(SYNC.expectedPrices().length, 139);
+  assert.equal(SYNC.expectedPrices().length, 141);
   const wi = SYNC.expectedPrices().filter((x) => /^wi26_/.test(x.lookup));
   assert.equal(wi.length, 18); assert.ok(wi.every((x) => !x.recurring && /^prod_VUk/.test(x.product)));
   assert.equal(wi.find((x) => x.lookup === 'wi26_u10_week').cents, 51500);
@@ -361,7 +361,7 @@ test('catalog check: 31 products and 139 prices are expected (26 + 112 Play by P
   const before = await SYNC.checkCatalog(stripe);
   assert.equal(before.products.missing.length, 6); assert.ok(before.products.missing.every((m) => m.create && /^pw_firstmonth_/.test(m.id)));
   assert.equal(before.products.stale.length, 25); assert.equal(before.products.ok, 0);
-  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [139, 139, 0, 0]);
+  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [141, 141, 0, 0]);
   assert.equal(before.fixable, 31); assert.equal(before.blocking, 0); assert.equal(before.ready, false);
   const lines = [];
   const out = await SYNC.syncCatalog(stripe, (l) => lines.push(l));
@@ -371,7 +371,7 @@ test('catalog check: 31 products and 139 prices are expected (26 + 112 Play by P
   assert.equal(made.statement_descriptor, 'PROWORLD AFTERSCHOOL'); assert.equal(made.metadata.kind, 'first_month');
   assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.description, 'Afterschool program · Aug 10 – Dec 18, 2026.');
   assert.ok(!stripe._calls.some((c) => /^prices\.(create|update)/.test(c.name)), 'prices are never written');
-  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 139);
+  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 141);
   // a second sync changes nothing
   const again = await SYNC.syncCatalog(stripe);
   assert.deepEqual([again.done.created.length, again.done.updated.length], [0, 0]);
@@ -493,11 +493,11 @@ test('sibling discount: an owner can change the percentage or turn it off, and t
 test('Full Time sells the 2027 plans; ITF Pro sells the Fall 2026 Full Time prices from the same Stripe product', async () => {
   const pub = CAT.publicCatalog('2026-12-16'); const by = Object.fromEntries(pub.programs.map((p) => [p.id, p]));
   assert.deepEqual(by.fulltime.plans.map((x) => [x.id, x.monthly]), [['halfday', 2450], ['fullday', 3650], ['fulldayprivates', 4600]]);
-  assert.deepEqual(by.fulltime.weekly.map((x) => x.price), [725, 1095, 1345]); assert.equal(by.fulltime.dropin.price, 150); assert.equal(by.fulltime.packs[0].price, 995);
+  assert.deepEqual(by.fulltime.weekly.map((x) => x.price), [725, 1095, 1345]); assert.equal(by.fulltime.dropin.price, 150); assert.equal(by.fulltime.packs[0].price, 1350); assert.deepEqual(by.afterschool.packs.map((x) => x.price), [1095]);
   assert.equal(by.itf.name, 'ITF Pro'); assert.equal(by.itf.hidden, false);
   assert.deepEqual(by.itf.plans.map((x) => [x.id, x.monthly]), [['core', 2950], ['intensive', 3950]]);
   assert.deepEqual(by.itf.weekly.map((x) => x.price), [725, 1100]); assert.equal(by.itf.packs[0].price, 995); assert.equal(by.itf.dropin.price, 115);
-  const lines = CAT.oneTimeLines(); assert.equal(lines.fulltime_fall26_core_weekly.program, 'fulltime'); assert.equal(lines.fulltime_fall26_flex10.program, 'fulltime'); assert.equal(lines.fulltime_fall26_dropin.program, 'itf');
+  const lines = CAT.oneTimeLines(); assert.equal(lines.fulltime_fall26_core_weekly.program, 'fulltime'); assert.equal(lines.fulltime_fall26_flex10.program, 'itf'); assert.equal(lines.fulltime_2027_flex10.price, 1350); assert.equal(lines.afterschool_2027_flex10.price, 1095); assert.equal(lines.afterschool_fall26_flex10.price, 995); assert.equal(lines.fulltime_fall26_dropin.program, 'itf');
   assert.equal(CAT.plan('fulltime', 'core').legacy, true, 'a plan already on CORE is still recognised');
   const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
   const out = await CHECKOUT.createMonthlySession(stripe, Object.assign({ kind: 'monthly', program: 'itf', plan: 'intensive', start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'itf1' }, family));
