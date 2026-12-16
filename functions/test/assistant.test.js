@@ -127,3 +127,10 @@ test('F-93: an old note or taught answer that sends private prices to Admin no l
   assert.match(B.text({ notes: 'Rates are handled by Admin.' }, '2026-12-16'), /THE RULE IN FORCE/);
   assert.match(old, /different rate for a named coach still wins/);
 });
+
+test('assistant: a private rate is told with the coach names the app shows (F-93 follow-up)', () => {
+  const p = A.prompt('2026-12-16', { h: 17 }, { name: 'Ada Example' }, { name: 'Ada', program: 'Tester' }, { tennis: ['ET', 'Mauri'], fitness: [], mental: [], rates: [{ label: 'ET D.', price: '$150' }, { label: 'Mauri P.', price: '$120' }] });
+  assert.match(p, /PRIVATE RATES AS THE APP SHOWS THEM, per hour, under Book a private: ET D\. \$150, Mauri P\. \$120\./); assert.match(p, /name each coach exactly as written in this list/);
+  const none = A.prompt('2026-12-16', { h: 17 }, { name: 'Ada Example' }, { name: 'Ada' }, { tennis: [], fitness: [], mental: [] });
+  assert.doesNotMatch(none, /PRIVATE RATES AS THE APP SHOWS THEM/);
+});

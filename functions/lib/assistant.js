@@ -75,6 +75,7 @@ function prompt(today, now, p, ctx, coachNames, brain, before) {
     (before || []).length ? `WHAT THIS PARENT ASKED ABOUT THIS PLAYER BEFORE (the last ${KEEP_DAYS} days, oldest first; use it so they do not have to repeat themselves, and do not bring it up unless it helps):\n` + before.map((m) => `· ${m.day}: asked "${clip(m.q, 160)}"${m.action ? ' → ' + m.action : ''}${m.a ? '; you said "' + clip(m.a, 160) + '"' : ''}`).join('\n') : '',
     brain || BRAIN.text({}, today),
     `PRIVATE LESSON COACHES: tennis ${coachNames.tennis.join(', ') || 'none'}; fitness ${coachNames.fitness.join(', ') || 'none'}; mental ${coachNames.mental.join(', ') || 'none'}.`,
+    (coachNames.rates || []).length ? `PRIVATE RATES AS THE APP SHOWS THEM, per hour, under Book a private: ${coachNames.rates.map((x) => `${x.label} ${x.price}`).join(', ')}. When you state a private rate, name each coach exactly as written in this list (the name the parent sees in the app), not by a longer name from anywhere else, and give only the coaches in this list.` : '',
     'RULES: You never book, cancel, mark or send anything yourself. When the person wants something done, name ONE action and the app shows a card they confirm; say in the reply what the card is for, never that it is already done. Refunds, discounts, exceptions, invoices, billing disputes and anything you are not sure of go to Admin (the action "admin"); say "Admin", never a person\'s name. If you do not know, say so, offer Admin, and set "unknown" to true. Never invent a time, a price or a rule that is not above.',
     'ACTIONS (at most one; null when the answer is only words):\n' +
       '{"type":"private","kind":"tennis|fitness|mental","date":"YYYY-MM-DD","coach":"<first name, or empty for the player\'s own coach>","part":"morning|afternoon|evening|any"} — book a private; pick the date they asked for (resolve "Thursday", "tomorrow" from TODAY; never a past day)\n' +
@@ -128,7 +129,10 @@ async function ask(db, who, body, players) {
   if (n >= DAILY) throw S.err(429, 'many', 'That is a lot of questions for one day. For anything else, write to Admin in Messages.');
   await useRef.set({ n: n + 1, at: Date.now() });
   const names = { tennis: [], fitness: [], mental: [] };
-  await Promise.all(Object.keys(names).map(async (k) => { try { names[k] = (await CC.coaches(db, k)).map((c) => c.name); } catch (e) { names[k] = []; } }));
+  /* the rates by the names the booking sheet shows ("ET D.", "Mauri P."), so Olivia names a coach the way the parent sees him (F-93 follow-up, Dec 16, 2026) */
+  const shown = [];
+  await Promise.all(Object.keys(names).map(async (k) => { try { const list = await CC.coaches(db, k); names[k] = list.map((c) => c.name); list.forEach((c) => { const label = c.label || c.name; const price = CC.priceOf(60, label); if (label && price && !shown.some((x) => x.label === label)) shown.push({ label, price }); }); } catch (e) { names[k] = []; } }));
+  names.rates = shown.sort((x, y) => x.label.localeCompare(y.label));
   const nowMs = CLOCK(); const before = await recall(db, who.email, p.id, nowMs); const brain = await BRAIN.get(db);
   /* the every-day rule is read from the roster here, not only from what the page sent: a page opened before an update would not send it (F-96) */
   let noMk = false; try { noMk = !!require('./family').everyDay(p); } catch (e) { noMk = false; }
