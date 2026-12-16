@@ -19,7 +19,7 @@ test('assistant: the facts come from the catalog, and a private never gets a pri
   assert.ok(f.camps.some((l) => /\[tg/.test(l) && /Thanksgiving/.test(l)) && f.camps.some((l) => /Winter Camp/.test(l)));
   assert.equal(A.facts('2027-06-01').camps.length, 0, 'a camp that is over is not offered');
   const p = A.prompt('2026-11-21', { h: 17.5 }, { name: 'Ada Example' }, { name: 'Ada', program: '10 & Under', makeups: 1, makeupsUntil: '2026-11-30' }, { tennis: ['Nico'], fitness: ['Tara'], mental: [] });
-  assert.match(p, /never state a price for a private/); assert.match(p, /Saturday, 2026-11-21, 5:30 PM/); assert.match(p, /Make-up sessions to use: 1 \(they expire 2026-11-30\)/); assert.match(p, /never mention any other child or family/);
+  assert.match(p, /Private lesson rates, per hour, by coach: .*Kamryn Taub \$100/); assert.match(p, /state no other private price/); assert.match(p, /Saturday, 2026-11-21, 5:30 PM/); assert.match(p, /Make-up sessions to use: 1 \(they expire 2026-11-30\)/); assert.match(p, /never mention any other child or family/);
 });
 
 test('assistant: what Claude sends back is read even when it is wrapped, cut or not JSON', () => {

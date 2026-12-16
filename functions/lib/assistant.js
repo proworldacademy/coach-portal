@@ -10,7 +10,7 @@
    the card's Confirm button calls the routes the page already uses (private/book, days, request), with their own checks.
 
    What it never does: act without the parent's tap; speak of another family or of a brother or sister (only the selected player's
-   lines are in the prompt); quote a private lesson's rate, decide a refund or an exception (those go to Admin as a request); name a
+   lines are in the prompt); quote a private price that is not in the rates list, decide a refund or an exception (those go to Admin as a request); name a
    staff member for an admin matter.
 
    Kept for the weekly review: assistantLog/<id> { at, day, q, a, action, took }, with names, e-mails and numbers taken out, engine
