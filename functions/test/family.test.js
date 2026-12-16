@@ -373,3 +373,17 @@ test('F-78 / R-018: the app is told the first day a cancel still earns a credit,
   assert.equal(F.creditFrom('2026-12-31', 19), '2027-01-02');
   for (const h of [0, 17.9, 18, 23]) { const from = F.creditFrom('2026-12-16', h); for (const d of ['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19']) assert.equal(F.inTimeToCancel(d, '2026-12-16', h), d >= from, `the question and the engine agree (${d} at ${h})`); }
 });
+
+test('customized program: the request to meet a coach is filed for Admin; a robot and a form with no way to reach the person are not', async () => {
+  const db = fakeDb();
+  const ok = await FAMILY.customRequest(db, { name: 'Dana Marlowe', email: 'Dana@Example.com', phone: '(561) 555-0142', player: 'Mia, 12', note: 'Two mornings a week.' });
+  assert.equal(ok.ok, true); assert.ok(ok.id);
+  const docs = (await db.collection('familyRequests').get()).docs.map((d) => d.data());
+  assert.equal(docs.length, 1); assert.equal(docs[0].kind, 'custom'); assert.equal(docs[0].email, 'dana@example.com'); assert.equal(docs[0].source, 'enroll'); assert.equal(docs[0].state, 'open');
+  assert.match(docs[0].text, /ITF Pro.*customized program.*director of the program.*Mia, 12.*Two mornings/);
+  assert.equal(FAMILY.REQUEST_KINDS.custom, 'Customized program');
+  await FAMILY.customRequest(db, { name: 'Bot', email: 'b@example.com', phone: '5615550000', website: 'http://spam' });
+  assert.equal((await db.collection('familyRequests').get()).docs.length, 1, 'the hidden box was filled: nothing is filed');
+  await assert.rejects(() => FAMILY.customRequest(db, { name: 'Dana', email: 'nope', phone: '5615550142' }), /e-mail/);
+  await assert.rejects(() => FAMILY.customRequest(db, { name: 'Dana', email: 'd@example.com', phone: '12' }), /phone/);
+});

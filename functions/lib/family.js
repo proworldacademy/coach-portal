@@ -22,7 +22,8 @@ const KEEP_REPORTS = 12;
 const REQUEST_KINDS = { court: 'Court reservation', private: 'Private lesson', change: 'Plan change', message: 'Message',
   // the client home (Nov 17, 2026): a parent says a player cannot make a session, asks for a make-up day, or writes to the coach
   absence: 'Cannot make a session', makeup: 'Make-up day', coach: 'Message for the coach',
-  admin: 'Registration and billing', invoice: 'Invoice' };
+  admin: 'Registration and billing', invoice: 'Invoice',
+  custom: 'Customized program' };   // owner, Dec 16, 2026: a button to ask to meet a coach about a program built around the player
 
 /* ── who is asking ── */
 async function requireFamily(req, opts) {
@@ -628,4 +629,22 @@ async function request(db, who, body, players) {
   return { ok: true, id: ref.id, kind, kindLabel: REQUEST_KINDS[kind] };
 }
 
-module.exports = { account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+/* The customized program (owner, Dec 16, 2026): for an ITF Pro or high-level player who needs a different schedule and a price
+   the academy sets for them. "Just write us, and then we'll get back to you. They'll talk to the director of the program and create
+   a plan." From the enrollment page, under ITF Pro, signed in or not: who is asking and how to reach them, filed with the family
+   requests. Nothing is sold and no price is shown; the price is made by the academy afterwards. */
+const isMail = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v || ''));
+async function customRequest(db, body) {
+  if (S.clean(body.website, 80)) return { ok: true };                                   // a box people never see: only a robot fills it
+  const name = S.clean(body.name, 80), email = String(S.clean(body.email, 120)).toLowerCase(), phone = S.clean(body.phone, 30), player = S.clean(body.player, 80), note = S.clean(body.note, 600);
+  if (!name) throw S.err(400, 'name', 'Tell us your name.');
+  if (!isMail(email)) throw S.err(400, 'email', 'A valid e-mail, so we can write back.');
+  if (String(phone).replace(/\D/g, '').length < 7) throw S.err(400, 'phone', 'A phone number, so a coach can reach you.');
+  const text = `ITF Pro: asks for a customized program and to talk with the director of the program.${player ? ' Player: ' + player + '.' : ''}${note ? ' ' + note : ''}`;
+  const doc = { email, name, phone, kind: 'custom', player: '', playerName: player, text, when: '', at: Date.now(), state: 'open', source: 'enroll' };
+  const ref = await db.collection('familyRequests').add(doc);
+  try { await NOTIFY.slack(db, 'desk', `*ITF Pro — customized program*${player ? ' — ' + player : ''}`, [`From ${name} · ${phone} · ${email}`, note, 'Set a time with the director of the program, who builds the plan and the price with them. Reply from the backend (Front desk → Family requests) or by text.'].filter(Boolean)); } catch (e) { /* the request is on file either way */ }
+  return { ok: true, id: ref.id };
+}
+
+module.exports = { customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };

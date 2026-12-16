@@ -117,6 +117,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       log('signin: code accepted'); return send(res, 200, out);
     }
     if (route === 'POST /quote') { const b = req.body || {}; const q = CHECKOUT.monthlyQuote(S.clean(b.program, 40), S.clean(b.plan, 40), S.clean(b.start, 10)); return send(res, 200, { lines: q.lines, dueCents: q.dueCents, then: q.then, startLabel: q.startLabel, start: q.start, anchor: q.anchor, next: q.next, program: q.program.name, plan: q.plan.label }); }
+    if (route === 'POST /custom-request') { const out = await FAMILY.customRequest(ctx.db, req.body || {}); logger.info('custom program request', { id: out.id || '' }); return send(res, 200, { ok: true }); }
     if (route === 'POST /checkout') {
       const stripe = S.stripeFor(key); const b = req.body || {};
       const out = b.kind === 'monthly' ? await CHECKOUT.createMonthlySession(stripe, b, await siblingOpts(ctx.db)) : await CHECKOUT.createOneTimeSession(stripe, b);
