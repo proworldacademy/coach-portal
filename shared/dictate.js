@@ -11,6 +11,11 @@
   'use strict';
   if (window.PWDictate || window.parent !== window) return;
   const can = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  /* The same way the coaches' reports dictate (owner, Dec 16, 2026: "we already have dictation in the coaches' portal… do it the same
+     way"): the browser's own speech recognition, free and with no key. Used whenever the academy has no transcription key saved; with
+     a key, the recording goes to the engine as before (it also works where a browser cannot listen, such as inside the phone app). */
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  let sr = null, srFinal = '', MODE = '';
   let READY = null, field = null, btn = null, note = null, rec = null, stream = null, chunks = [], state = 'idle', t0 = 0, tick = 0, noteT = 0;
   let span = null, liveBusy = false, liveSeq = 0, liveSize = 0, liveOff = false, liveAt = 0;   // span: where the dictated words sit in the box while they are still changing
   const MAX_MS = 120000;
@@ -22,7 +27,8 @@
     const r = await fetch('/api/' + path, body ? { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, h), body: JSON.stringify(body) } : { headers: h });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.message || 'That did not work. Try again.'); return j;
   }
-  async function isReady() {
+  async function isReady() { const key = await keyReady(); MODE = key ? 'engine' : (SR && user() ? 'browser' : ''); return !!MODE; }
+  async function keyReady() {
     if (READY !== null) return READY; if (!can || !user()) return false;
     try { const c = JSON.parse(sessionStorage.getItem('pw-dictate') || 'null'); if (c && Date.now() - c.at < 600000) { READY = !!c.ready; return READY; } } catch (e) { /* ask */ }
     try { const j = await api('dictate/ready'); READY = !!j.ready; try { sessionStorage.setItem('pw-dictate', JSON.stringify({ ready: READY, at: Date.now() })); } catch (e) { /* asked again next page */ } } catch (e) { return false; }
@@ -107,6 +113,7 @@
   function release() { clearInterval(tick); tick = 0; try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* off */ } stream = null; rec = null; }
   async function start() {
     if (inCall()) { say('The microphone is on your call. Dictate after it.'); return; }
+    if (MODE === 'browser') return startBrowser();
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
     catch (e) { say('Allow the microphone for ProWorld to dictate.'); return; }
     const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find((t) => { try { return MediaRecorder.isTypeSupported(t); } catch (e) { return false; } }) || '';
@@ -120,12 +127,23 @@
       state = 'idle'; paint(); if (field && document.activeElement !== field && !field.isConnected) hide(); };
     t0 = Date.now(); state = 'rec'; span = null; liveBusy = false; liveSize = 0; liveAt = 0; liveOff = false; paint(); rec.start(1000); tick = setInterval(() => { if (state !== 'rec') return; paint(); look(); if (Date.now() - t0 > MAX_MS) stop(); }, 500);
   }
-  function stop() { try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) { release(); state = 'idle'; paint(); } }
+  /* the browser listens and writes the words as they come; tap again and they stay */
+  function startBrowser() {
+    try { sr = new SR(); } catch (e) { sr = null; say('This browser cannot listen here. Use the microphone on your keyboard.'); return; }
+    sr.continuous = true; sr.interimResults = true; sr.lang = (document.documentElement.lang || navigator.language || 'en-US'); srFinal = '';
+    sr.onresult = (e) => { let fin = '', live = ''; for (let i = 0; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript + ' '; else live += r[0].transcript; } srFinal = fin; if (state === 'rec') put((fin + live).replace(/\s+/g, ' ').trim(), false); };
+    sr.onerror = (e) => { const c = e && e.error; if (c === 'not-allowed' || c === 'service-not-allowed') say('Allow the microphone for ProWorld to dictate.'); else if (c === 'no-speech') say('I did not catch any words. Try again.'); else if (c && c !== 'aborted') say('Dictation stopped. Tap to try again.'); };
+    sr.onend = () => { clearInterval(tick); tick = 0; const text = srFinal.replace(/\s+/g, ' ').trim(); if (text) put(text, true); else if (span && span.len) put(span.text.trim(), true); span = null; sr = null; state = 'idle'; paint(); if (field && document.activeElement !== field && !field.isConnected) hide(); };
+    t0 = Date.now(); state = 'rec'; span = null; paint();
+    try { sr.start(); } catch (e) { sr = null; state = 'idle'; paint(); say('Dictation could not start. Try again.'); return; }
+    tick = setInterval(() => { if (state !== 'rec') return; paint(); if (Date.now() - t0 > MAX_MS) stop(); }, 500);
+  }
+  function stop() { if (sr) { try { sr.stop(); } catch (e) { sr = null; state = 'idle'; paint(); } return; } try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) { release(); state = 'idle'; paint(); } }
 
   document.addEventListener('focusin', async (e) => { const el = e.target; if (state !== 'idle' || !wants(el)) return; if (!(await isReady())) return; if (document.activeElement === el) show(el); });
   document.addEventListener('focusout', (e) => { if (e.target !== field) return; setTimeout(() => { if (document.activeElement !== field) hide(); }, 250); });
   ['scroll', 'resize'].forEach((n) => { window.addEventListener(n, place, { passive: true, capture: true }); if (window.visualViewport) window.visualViewport.addEventListener(n, place, { passive: true }); });
   document.addEventListener('input', (e) => { if (e.target === field) place(); }, true);
-  window.addEventListener('pagehide', () => { try { if (rec && rec.state !== 'inactive') { rec.onstop = null; rec.stop(); } } catch (e) { /* gone */ } release(); });
-  window.PWDictate = { wants, ready: isReady, _state: () => state };
+  window.addEventListener('pagehide', () => { try { if (sr) { sr.onend = null; sr.abort(); sr = null; } } catch (x) { /* gone */ } try { if (rec && rec.state !== 'inactive') { rec.onstop = null; rec.stop(); } } catch (e) { /* gone */ } release(); });
+  window.PWDictate = { wants, ready: isReady, mode: () => MODE, _state: () => state };
 })();
