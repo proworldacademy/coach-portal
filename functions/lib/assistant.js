@@ -137,17 +137,18 @@ async function ask(db, who, body, players) {
   else {
     /* F-56 (Dec 16, 2026): every question failed and nothing said why. A busy or briefly failing model is asked once more;
        whatever fails is written to the log with its status and kind (never the key, never the question). */
-    let r = null, j = {};
+    let r = null, j = {}, why = '';
     for (let go = 0; go < 2; go++) {
       try { r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: MODEL, max_tokens: 700, system: sys, messages: msgs }) }); j = await r.json().catch(() => ({})); }
       catch (e) { r = null; j = { error: { type: 'network', message: String((e && e.message) || e) } }; }
       if (r && r.ok) break;
       const st = r ? r.status : 0; const er = (j && j.error) || {};
+      why = `status ${st}${er.type ? ', ' + String(er.type) : ''}${er.message ? ': ' + String(er.message).slice(0, 160) : ''}`;
       console.warn('assistant: the model call failed', JSON.stringify({ status: st, type: String(er.type || ''), message: String(er.message || '').slice(0, 200), model: MODEL, try: go + 1 }));
       if (go === 0 && (st === 0 || st === 429 || st >= 500)) { await new Promise((z) => setTimeout(z, 1500)); continue; }
       break;
     }
-    if (!r || !r.ok) throw S.err(502, 'claude', 'The assistant could not answer just now. Try again, or write to Admin in Messages.');
+    if (!r || !r.ok) { const e = S.err(502, 'claude', 'The assistant could not answer just now. Try again, or write to Admin in Messages.'); e.detail = why; throw e; }
     raw = (j.content || []).map((c) => c.text || '').join('');
   }
   const out = parse(raw); let card = null;
