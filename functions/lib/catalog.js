@@ -60,7 +60,7 @@ const PROGRAMS = [
       { id: 'flex10_fall26', sessions: 10, label: '10 FLEX Sessions | Tennis Only (Fall 2026)', price: 995, lookup: 'afterschool_fall26_flex10', legacy: true }],   // not sold any more; kept so packs already bought are still read   // owners, Dec 16: $1,095 (website and Play by Point 2027); the single session stays $115
     dropin: { label: 'Drop in (Tennis Only)', price: 125, lookup: 'afterschool_2027_dropin' },          // F-108 (owners, Dec 17, 2026): $125
     oldDropins: [{ label: 'Drop in (Tennis Only) (Fall 2026)', price: 115, lookup: 'afterschool_fall26_dropin' }] },
-  { id: 'u10adv', name: '10 & Under Advanced | Fall 2026', short: '10U Advanced', product: 'prod_VSwfSjJ9qNDzc9', firstMonth: 'pw_firstmonth_u10adv', qbo: 'U10', sport: 'Tennis', ages: '10 & under', time: '4:30–6:00 PM',
+  { id: 'u10adv', name: '10 & Under Advanced | Fall 2026', short: '10U Advanced', product: 'prod_VSwfSjJ9qNDzc9', firstMonth: 'pw_firstmonth_u10adv', qbo: 'U10', sport: 'Tennis', ages: '10 & under', time: '4:00–6:15 PM',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'The competitive 10 & under group: orange and green ball, match play every week.',
     plans: [
       { id: '2', label: '2 Days per Week', days: 2, monthly: 525, lookup: 'u10adv_fall26_2d_monthly' },
