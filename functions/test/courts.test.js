@@ -122,3 +122,18 @@ test('a private and the money (brief c-5, Dec 17): free to cancel 24 hours ahead
     assert.equal(d3.bill.state, 'owed'); assert.ok(told.some((t) => t[0] === 'desk' && /bill by hand/.test(t[1]) && /\$120/.test(t[1])));
   } finally { C._clock(null); }
 });
+
+test('Admin sees the family privates given and not billed yet; Lesson done takes one off the list', async () => {
+  const db = fakeDb(seed()); C._clock(() => Date.parse('2027-02-20T15:00:00Z'));
+  const deps = { tellCoach: async () => {}, tellDesk: async () => {}, tellFamily: async () => {}, charge: async () => ({ skip: true }) };
+  try {
+    const out = await C.familyBook(db, who, { player: 'p1', kind: 'tennis', coach: 'nico', date: DAY, start: 10, dur: 60, court: '6' }, players, deps);
+    const rec = db._docs.get('familyPrivates/' + out.id);
+    // the list goes by the real calendar: put the lesson on today's date
+    const today = require('../lib/calendar').todayET(); db._docs.set('familyPrivates/' + out.id, Object.assign({}, rec, { date: today }));
+    let l = await C.deskList(db); assert.equal(l.bill.length, 1); assert.equal(l.bill[0].price, '$120'); assert.equal(l.bill[0].playerName, 'Ada Example');
+    C._clock(null);
+    await C.done(db, { email: 'desk@example.test', admin: true }, { id: out.id }, deps);
+    l = await C.deskList(db); assert.equal(l.bill.length, 0);
+  } finally { C._clock(null); }
+});
