@@ -159,14 +159,27 @@ async function applyLatePolicy(stripe, today, log, ctx) {
         log(`payment failed notice ${inv.id} (${monthName})`);
       }
       if (age >= P.feeAge && !meta.late_fee) {
-        const fee = await stripe.invoices.create({ customer, collection_method: 'charge_automatically', auto_advance: true, pending_invoice_items_behavior: 'exclude', description: `Late fee — ${monthName} tuition`, metadata: { kind: 'late_fee', for_invoice: inv.id, player: meta.player || '' } }, { idempotencyKey: `latefee_inv_${inv.id}` });
-        await stripe.invoiceItems.create({ customer, invoice: fee.id, amount: P.fee * 100, currency: 'usd', description: staffTest ? 'Late fee — staff test plan unpaid' : `Late fee — ${monthName} tuition unpaid after the ${LATE.grace_until_day}th`, metadata: { kind: 'late_fee', for_invoice: inv.id } }, { idempotencyKey: `latefee_item_${inv.id}` });
-        await stripe.invoices.finalizeInvoice(fee.id);
-        try { await stripe.invoices.pay(fee.id); } catch (e) { log(`late fee ${fee.id} not collected yet: ${e.message}`); }
-        await stripe.invoices.update(inv.id, { metadata: { late_fee: fee.id, late_fee_on: today } });
-        report.lateFees.push({ invoice: inv.id, fee: fee.id, customer });
-        log(`late fee ${fee.id} for ${inv.id} (${monthName})`);
-        if (ctx.db) await ROSTER.tell(ctx.db, 'late_fee', player, words);
+        /* One late fee a month for a family (brief c-3, Dec 17, 2026): with two children unpaid, the fee is charged once. The family's
+           Stripe customer remembers the month's fee; the second unpaid invoice is tied to the same fee and nothing more is charged.
+           The 3-day staff test plan keeps one fee per invoice, so the chain can be tested again and again. */
+        const once = !(staffTest && subMeta.plan !== 'mo'); const feeKey = 'late_fee_' + created.slice(0, 7).replace('-', '_');
+        let had = '';
+        if (once) { try { const c = await stripe.customers.retrieve(customer); had = String(((c && c.metadata) || {})[feeKey] || ''); } catch (e) { had = ''; } }
+        if (had) {
+          await stripe.invoices.update(inv.id, { metadata: { late_fee: had, late_fee_on: today, late_fee_shared: 'true' } });
+          log(`late fee for ${inv.id} (${monthName}): the family already has this month's fee ${had}`);
+        } else {
+          const fee = await stripe.invoices.create({ customer, collection_method: 'charge_automatically', auto_advance: true, pending_invoice_items_behavior: 'exclude', description: `Late fee — ${monthName} tuition`, metadata: { kind: 'late_fee', for_invoice: inv.id, player: meta.player || '' } }, { idempotencyKey: `latefee_inv_${inv.id}` });
+          await stripe.invoiceItems.create({ customer, invoice: fee.id, amount: P.fee * 100, currency: 'usd', description: staffTest ? 'Late fee — staff test plan unpaid' : `Late fee — ${monthName} tuition unpaid after the ${LATE.grace_until_day}th`, metadata: { kind: 'late_fee', for_invoice: inv.id } }, { idempotencyKey: `latefee_item_${inv.id}` });
+          await stripe.invoices.finalizeInvoice(fee.id);
+          try { await stripe.invoices.pay(fee.id); } catch (e) { log(`late fee ${fee.id} not collected yet: ${e.message}`); }
+          await stripe.invoices.update(inv.id, { metadata: { late_fee: fee.id, late_fee_on: today } });
+          report.lateFees.push({ invoice: inv.id, fee: fee.id, customer });
+          log(`late fee ${fee.id} for ${inv.id} (${monthName})`);
+          if (ctx.db) await ROSTER.tell(ctx.db, 'late_fee', player, words);
+      
+          if (once) { try { await stripe.customers.update(customer, { metadata: { [feeKey]: fee.id } }); } catch (e) { log(`late fee month mark failed for ${customer}: ${e.message}`); } }
+        }
       }
       if (age >= P.holdAge && !meta.hold) {
         await stripe.subscriptions.update(subId, { metadata: { hold: 'true', hold_since: today, hold_invoice: inv.id } });

@@ -652,3 +652,18 @@ test('card on file: a child who already has a running plan in the program is not
   await CHECKOUT.payMonthlyOnFile(stripe, Object.assign({}, body, { idempotency: 'four' }), {}, card);
   assert.equal(count('subscriptions.create'), 3);
 });
+
+test('late fee once a month for a family (brief c-3, Dec 17): two children unpaid, one $50 fee; the second invoice is tied to the same fee; next month it is charged again', async () => {
+  const mk = (id, sub, player, created) => ({ id, object: 'invoice', status: 'open', customer: 'cus_fam', amount_due: 98000, billing_reason: 'subscription_cycle', created: CAL.unixET(created, 6, 0), parent: { subscription_details: { subscription: sub } }, metadata: { player }, lines: { data: [] } });
+  const stripe = fakeStripe({ customers: [{ id: 'cus_fam', email: 'fam@example.com', metadata: {} }], invoices: [mk('in_a', 'sub_a', 'Ava Torres', '2027-02-01'), mk('in_b', 'sub_b', 'Leo Torres', '2027-02-01')],
+    subscriptions: [{ id: 'sub_a', status: 'past_due', customer: 'cus_fam', metadata: {}, items: { data: [] } }, { id: 'sub_b', status: 'past_due', customer: 'cus_fam', metadata: {}, items: { data: [] } }] });
+  const r = await JOBS.applyLatePolicy(stripe, '2027-02-06');
+  assert.equal(r.lateFees.length, 1);
+  const fees = stripe._db.invoiceItems.filter((i) => i.metadata && i.metadata.kind === 'late_fee');
+  assert.equal(fees.length, 1); assert.equal(fees[0].amount, 5000);
+  const a = stripe._db.invoices.find((i) => i.id === 'in_a'), b = stripe._db.invoices.find((i) => i.id === 'in_b');
+  assert.equal(b.metadata.late_fee, a.metadata.late_fee); assert.equal(b.metadata.late_fee_shared, 'true');
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2027-02-07')).lateFees.length, 0);
+  stripe._db.invoices.push(mk('in_c', 'sub_a', 'Ava Torres', '2027-03-01'));
+  assert.equal((await JOBS.applyLatePolicy(stripe, '2027-03-06')).lateFees.length, 1, 'a new month, a new fee');
+});
