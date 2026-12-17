@@ -218,6 +218,10 @@ html.dark .ch-nb{background:#161616;border-color:#343434;color:#F4F4F0}html.dark
 .ak-dots{align-self:flex-start;display:flex;gap:5px;padding:14px 16px;border-radius:20px;background:#fff;border:1px solid #DADCD5}.ak-dots i{width:7px;height:7px;border-radius:50%;background:#0A0A0A;opacity:.25;animation:ak-d 1.1s ease-in-out infinite}.ak-dots i:nth-child(2){animation-delay:.15s}.ak-dots i:nth-child(3){animation-delay:.3s}@keyframes ak-d{40%{opacity:1}}@media(prefers-reduced-motion:reduce){.ak-dots i{animation:none;opacity:.5}}
 .ak-send input{flex:1;min-width:0;height:48px;border-radius:24px;border:1px solid #DADCD5;background:#F4F4F0;color:#0A0A0A;padding:0 16px;font-size:16px;font-family:inherit;box-sizing:border-box}.ch-send .ak-go{width:48px;height:48px;padding:0;background:#0A0A0A;color:#E2FE78}
 .ch-mk{align-self:flex-start;display:inline-flex;align-items:center;min-height:30px;border-radius:15px;background:#E2FE78;color:#0A0A0A;font-size:13px;font-weight:700;padding:0 12px}.ch-mk small{font-weight:400;font-size:13px;margin-left:5px}
+.nc{position:fixed;inset:0;z-index:80;background:rgba(10,10,10,.5);display:flex;align-items:flex-end;justify-content:center}.nc-in{background:#fff;color:#0A0A0A;width:100%;max-width:480px;border-radius:26px 26px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px;max-height:92vh;overflow:auto}@media(min-width:640px){.nc{align-items:center}.nc-in{border-radius:26px}}
+.nc-k{font-size:12px;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:#5E605A}.nc-in h2{margin:0;font-size:24px;line-height:1.15}.nc-w{font-size:15px;color:#2F312C;margin-top:-8px}.nc-l{font-size:13px;font-weight:700}.nc-r{display:grid;grid-template-columns:1fr 1fr;gap:8px}.nc-r button{height:46px;border-radius:23px;border:1px solid #DADCD5;background:#fff;color:#0A0A0A;font:inherit;font-size:15px;cursor:pointer}.nc-r button[aria-pressed="true"]{background:#0A0A0A;color:#E2FE78;border-color:#0A0A0A}
+.nc-in textarea{border-radius:14px;border:1px solid #DADCD5;background:#fff;color:#0A0A0A;padding:10px 12px;font:inherit;font-size:16px;min-height:46px;resize:vertical;width:100%;box-sizing:border-box}.nc-o{border-radius:18px;background:#E2FE78;padding:12px 14px;font-size:15px;line-height:1.35}.nc-o b{display:block;font-size:16px}.nc-o.no{background:#F1F2EC}.nc-e{color:#B3261E;font-size:14px;font-weight:700}.nc-ok{width:52px;height:52px;border-radius:26px;background:#0A0A0A;color:#E2FE78;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700}.nc-in .ch-btn{width:100%}.nc-in .ch-btn[disabled]{opacity:.5}
+.ch-hero .ch-nc{align-self:flex-start;height:40px;padding:0 18px;border-radius:20px;font-size:14px}
 .ch-btn{display:flex;align-items:center;justify-content:center;height:50px;border-radius:25px;border:0;background:#0A0A0A;color:#F4F4F0;font-weight:700;font-size:15px;font-family:inherit;text-decoration:none;cursor:pointer}.ch-btn.line{background:none;color:#0A0A0A;border:1.5px solid #0A0A0A}
 .ch-dots{display:flex;gap:8px;flex-wrap:wrap}.ch-dots i{flex:1 1 24px;max-width:44px;height:44px;border-radius:12px;background:#E2FE78;border:1px solid rgba(10,10,10,.25);box-sizing:border-box}.ch-dots i.off{background:#F1F2EE;border:1.5px dashed #8A8C85}
 .ch-pay{border-radius:30px;background:#0A0A0A;color:#F4F4F0;padding:22px;display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none}.ch-pay span{display:flex;flex-direction:column;gap:4px}.ch-pay small{font-size:12.5px;color:#C9C9C4}.ch-pay small:first-child{letter-spacing:.14em;text-transform:uppercase}.ch-pay b{font:italic 800 40px/.9 "Review Condensed","Barlow Condensed","Arial Narrow",Impact,sans-serif;color:#E2FE78}.ch-renew span{width:100%}.ch-renew b{font-size:34px}.ch-rb{align-self:flex-start;margin-top:12px;height:48px;padding:0 24px;border-radius:24px;border:0;background:#E2FE78;color:#0A0A0A;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer}
@@ -624,6 +628,54 @@ async function bellOn(){if(BELL.busy)return;BELL.busy=true;render();const P=push
 /* Ask ProWorld (Nov 21, 2026): a question about the selected player. The engine answers in words and may hand back ONE card
    (lib/assistant.js). A card never does anything by itself: its Confirm button calls the same routes as the rest of the page
    (private/book, days, request), so a private still needs its time and its court, and the 24 hours still hold. */
+/* The Not coming sheet (Dec 17, 2026, brief 2A): one sheet from Home and from the calendar. It names the child, the day and the time,
+   asks why (optional), and says what the cancel does BEFORE the tap. After the tap the answer stays on screen until Done (F-47), and
+   the account is read again first, so the credit shows at once (F-95). "Coming after all" goes through the same sheet: a credit already
+   used for a make-up day is said first. */
+let NC=null;
+const ncEnd=(iso)=>{const e=new Date(iso.slice(0,7)+'-01T12:00:00');e.setMonth(e.getMonth()+1);e.setDate(0);return e};
+const ncDay=(iso)=>new Date(iso+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+function ncOpenDays(p,iso){let n=0;const m=iso.slice(0,7);const t=new Date((String(me.today)>m+'-01'?String(me.today):m+'-01')+'T12:00:00');for(let i=0;i<31;i++){const d=ymd(new Date(t.getTime()+i*864e5));if(d.slice(0,7)!==m)break;if(d===iso)continue;const x=dayInfo(p,d);if(!x.kind&&x.open)n++}return n}
+function ncWhat(p,iso){const nm=p.shortName||String(p.name||'').split(' ')[0];const by=ncEnd(iso).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+  if(p.noMakeup)return{no:true,t:'No make-up for this day',s:nm+' trains every day this program runs, so there is no make-up for a missed day. We tell the coach.'};
+  if(p.flex)return{t:'This session goes back to your package',s:'Nothing is used. We tell the coach.'};
+  if(me.creditFrom&&iso<me.creditFrom)return{no:true,t:'No make-up credit',s:'Canceled after '+(me.makeupBy||'6 PM the day before')+'. We tell the coach so they do not wait.'};
+  const n=ncOpenDays(p,iso);return{t:nm+' gets 1 make-up credit',s:'Use it by '+by+'. '+(n?'There '+(n===1?'is 1 open day':'are '+n+' open days')+' left this month to use it.':'No open day is left this month: after you confirm, write to Admin and they find a spot.')+' It does not move to the next month.'}}
+function ncOpen(pid,date,mode){NC={pid,date,mode:mode||'ask',reason:'',note:'',busy:false,err:'',out:null,mk:[]};if(mode==='back')ncBack(false);else ncPaint()}
+function ncClose(){NC=null;ncPaint();render()}
+function ncPaint(){let el=document.getElementById('nc');if(!NC){if(el)el.remove();return}if(!el){el=document.createElement('div');el.id='nc';el.className='nc';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Not coming');document.body.appendChild(el)}
+  const p=(me.players||[]).find(q=>q.id===NC.pid);if(!p){NC=null;el.remove();return}const nm=esc(p.shortName||String(p.name||'').split(' ')[0]);const tm=timeOn(p,NC.date);
+  const when=`<div class="nc-w"><b>${esc(nice(NC.date))}</b>${tm?' · '+esc(tm):''}</div>`;const err=NC.err?`<div class="nc-e" role="alert">${esc(NC.err)}</div>`:'';let h='';
+  if(NC.mode==='ask'){const w=ncWhat(p,NC.date);
+    h=`<span class="nc-k">Not coming</span><h2>${nm} is not coming?</h2>${when}
+      <div><div class="nc-l">Why? (optional)</div></div><div class="nc-r" role="group" aria-label="Reason">${[['sick','Sick'],['travel','Travel'],['school','School'],['other','Other']].map(([k,l])=>`<button type="button" data-nc-r="${k}" aria-pressed="${NC.reason===k}">${l}</button>`).join('')}</div>
+      <textarea id="nc-note" rows="1" maxlength="300" placeholder="A note for the coach (optional)" aria-label="A note for the coach">${esc(NC.note)}</textarea>
+      <div class="nc-o${w.no?' no':''}" role="status"><b>${esc(w.t)}</b>${esc(w.s)}</div>${err}
+      <button type="button" class="ch-btn" data-nc-go ${NC.busy?'disabled':''}>${NC.busy?'One moment…':'Yes, not coming'}</button><button type="button" class="ch-btn line" data-nc-x>Keep the session</button>`}
+  else if(NC.mode==='done'){const o=NC.out||{};const cr=(o.credits||[]).reduce((a,c)=>a+c.n,0);
+    h=`<div class="nc-ok" aria-hidden="true">✓</div><h2>${nm} is marked not coming</h2>${when}
+      <div class="nc-o${cr?'':' no'}" role="status"><b>${cr?cr+' make-up credit'+(cr===1?'':'s')+' added':o.flex?'Back in your package':'No make-up credit'}</b>${cr?'Use '+(cr===1?'it':'them')+' by '+esc(ncEnd(NC.date).toLocaleDateString('en-US',{month:'short',day:'numeric'}))+'. The coach knows.':o.noMakeup?nm+' trains every day this program runs. The coach knows.':o.flex?'The coach knows.':'Canceled after '+esc(o.cutoff||me.makeupBy||'6 PM the day before')+'. The coach knows.'}</div>
+      ${cr?'<button type="button" class="ch-btn" data-nc-mk>Book the make-up now</button>':''}<button type="button" class="ch-btn${cr?' line':''}" data-nc-x>Done</button>
+      <div class="nc-w" style="margin-top:0;font-size:13px">Changed your mind? Tap the day, then Coming after all, before the session starts.</div>`}
+  else if(NC.mode==='back'){h=`<span class="nc-k">Coming after all</span><h2>One moment…</h2>${when}${err}${NC.err?'<button type="button" class="ch-btn line" data-nc-x>Close</button>':''}`}
+  else if(NC.mode==='backask'){h=`<span class="nc-k">Coming after all</span><h2>The credit from this day is already used</h2>${when}
+      <div class="nc-o no" role="status"><b>Make-up day: ${esc(NC.mk.map(ncDay).join(', '))}</b>If ${nm} comes on ${esc(ncDay(NC.date))} after all, the make-up day is taken off too.</div>${err}
+      <button type="button" class="ch-btn" data-nc-both ${NC.busy?'disabled':''}>${NC.busy?'One moment…':'Yes, take both off'}</button><button type="button" class="ch-btn line" data-nc-x>Leave it as it is</button>`}
+  else{h=`<div class="nc-ok" aria-hidden="true">✓</div><h2>${nm} is coming after all</h2>${when}<div class="nc-o no" role="status"><b>Back on the schedule</b>${NC.mk.length?'The make-up day on '+esc(NC.mk.map(ncDay).join(', '))+' is taken off. ':''}Any make-up credit from this day is removed. The coach knows.</div><button type="button" class="ch-btn" data-nc-x>Done</button>`}
+  el.innerHTML=`<div class="nc-in">${h}</div>`;
+  el.onclick=(e)=>{if(e.target===el&&!NC.busy)ncClose()};
+  el.querySelectorAll('[data-nc-x]').forEach(b=>b.onclick=ncClose);
+  el.querySelectorAll('[data-nc-r]').forEach(b=>b.onclick=()=>{const n=document.getElementById('nc-note');if(n)NC.note=n.value;NC.reason=NC.reason===b.dataset.ncR?'':b.dataset.ncR;ncPaint()});
+  const go=el.querySelector('[data-nc-go]');if(go)go.onclick=async()=>{if(NC.busy)return;const n=document.getElementById('nc-note');if(n)NC.note=n.value;NC.busy=true;NC.err='';ncPaint();
+    try{const o=await api('days',{player:NC.pid,action:'away',date:NC.date,reason:NC.reason,note:NC.note});me=await api('me');if(!NC)return;NC.out=o;NC.mode='done';NC.busy=false;AWAYASK='';render();ncPaint()}catch(x){if(!NC)return;NC.busy=false;NC.err=x.message;ncPaint()}};
+  const mk=el.querySelector('[data-nc-mk]');if(mk)mk.onclick=()=>{const pid=NC.pid;NC=null;ncPaint();SEL=pid;MKMODE=true;CALOPEN[pid]=true;CALSEL='';PICK=null;render();const sc=document.getElementById('schedule');if(sc)sc.scrollIntoView({behavior:'smooth',block:'start'})};
+  const both=el.querySelector('[data-nc-both]');if(both)both.onclick=()=>ncBack(true);
+}
+async function ncBack(force){if(!NC||NC.busy)return;NC.busy=true;NC.err='';if(!force)NC.mode='back';ncPaint();
+  try{const o=await api('days',Object.assign({player:NC.pid,action:'back',date:NC.date},force?{cancelMakeup:true}:{}));if(!NC)return;NC.busy=false;
+    if(o&&o.needs==='makeup'){NC.mk=o.makeups||[];NC.mode='backask';ncPaint();return}
+    me=await api('me');if(!NC)return;NC.mk=(o&&o.makeupsOff)||[];NC.mode='backdone';render();ncPaint()}
+  catch(x){if(!NC)return;NC.busy=false;NC.err=x.message;ncPaint()}}
 /* "Not coming" asks first and says what the cancel does (F-78, R-018, Dec 16, 2026): the day chosen stays on screen, nothing is sent until Yes */
 let AWAYASK='';
 function awayWhat(p,iso){const nm=p.shortName||String(p.name||'').split(' ')[0];
@@ -863,7 +915,7 @@ function homeC(first,active){
   const hero=`<section class="ch-hero${out?' out':''}" aria-label="Next session and schedule"><div class="ch-hl"><span>Next session</span>${ns?`<b>${esc(ns.long)}</b>`:''}</div>
     <div class="ch-when">${ns?esc(ns.word):esc(prog)}</div>
     <div class="ch-what">${ns&&!pvFirst?`<b>${esc(prog)}${timeOn(p,ns.date)?' · '+esc(timeOn(p,ns.date)):''}</b>`:''}${pvDay.map(v=>`<b>${pvWord(v)}${v.time?' · '+esc(v.time):''}</b>`).join('')}</div>
-    ${ns?(out?`<span class="ch-n">${nm} is marked away that day.</span>`:''):`<span class="ch-n">The training days are not on file yet. The front desk can add them.</span>`}${scheduleC(p,nm)}</section>`;
+    ${ns?(out?`<span class="ch-n">${nm} is marked not coming that day.</span>${dayKind(p,ns.date)==='away'?`<button type="button" class="ch-btn line ch-nc" data-nc-open="${esc(ns.date)}" data-nc-mode="back">Coming after all</button>`:''}`:(!pvFirst&&!p.flex?`<button type="button" class="ch-btn line ch-nc" data-nc-open="${esc(ns.date)}">Not coming</button>`:'')):`<span class="ch-n">The training days are not on file yet. The front desk can add them.</span>`}${scheduleC(p,nm)}</section>`;
   const acts=`<div class="ch-acts">${[['private','plus','Book a private'],['court','court','Reserve a court'],['/enroll','plus','Add a program'],['#reports','card',nm+"'s report"],['#billing','card','Billing'],['#messages','chat','Messages']].map(([k,i,l])=>k[0]!=='#'&&k[0]!=='/'?`<button type="button" data-ask="${k}"><span class="ch-i">${ico(i)}</span>${l}</button>`:`<a href="${k}"><span class="ch-i">${ico(i)}</span>${l}</a>`).join('')}</div>`;
   const rp=(p.reports||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0];
   const report=`<section class="ch-card" aria-label="The report"><div class="ch-h"><h2>${nm}'s report</h2>${rp?`<span>${esc(rp.period||'')}</span>`:''}</div><p class="ch-s">${rp?'The goals for the next three months, then tennis, fitness, mental and competition, with a note from the coach.':'The coach shares the 3-month report here. The first one appears once it is sent.'}</p>${rp?'<a class="ch-btn" href="#reports">Read the report</a>':''}</section>`;
@@ -942,7 +994,7 @@ function render(){
   app.querySelectorAll('[data-absent]').forEach(b=>b.onclick=()=>{if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to confirm';setTimeout(()=>{if(b.isConnected&&b.dataset.sure==='1'){b.dataset.sure='';b.textContent='Cannot make it'}},4000);return}b.disabled=true;   // two taps, no pop-up: a phone app's pop-ups are not dependable
     daysDo({action:'away',date:b.dataset.absent},'Told the academy. Thank you.')});
   app.querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>{b.disabled=true;daysDo({action:'makeup',date:b.dataset.move},'Moved. The academy knows.')});
-  app.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{b.disabled=true;daysDo({action:'back',date:b.dataset.back},'Counted in again.')});
+  app.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>ncOpen(SEL,b.dataset.back,'back'));
   app.querySelectorAll('a[href="#schedule"]').forEach(a=>a.onclick=()=>{if(CALOPEN[SEL]!==true){CALOPEN[SEL]=true;render();const el=document.getElementById('schedule');if(el)el.scrollIntoView({behavior:'smooth'})}});
   app.querySelectorAll('[data-cal-open]').forEach(b=>b.onclick=()=>{CALOPEN[SEL]=CALOPEN[SEL]!==true;CALSEL='';MKMODE=false;const y=window.scrollY;render();window.scrollTo(0,y)});
   app.querySelectorAll('[data-ses]').forEach(b=>b.onclick=()=>{PICK=PICK||[];const id=b.dataset.ses;PICK=PICK.includes(id)?PICK.filter(x=>x!==id):PICK.concat(id);const y=window.scrollY;render();window.scrollTo(0,y)});
@@ -951,9 +1003,10 @@ function render(){
   const addp=document.getElementById('addp');if(addp)addp.onsubmit=(e)=>{e.preventDefault();peopleDo({name:document.getElementById('ap-name').value,phone:document.getElementById('ap-phone').value},'Added. They get one text to say so.')};
   app.querySelectorAll('[data-people-x]').forEach(b=>b.onclick=()=>peopleDo({remove:b.dataset.peopleX,name:b.dataset.peopleN},'Removed.'));
   app.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{PICK=null;AWAYASK='';CALSEL=CALSEL===b.dataset.day?'':b.dataset.day;const y=window.scrollY;render();window.scrollTo(0,y)});
-  app.querySelectorAll('[data-away-ask]').forEach(b=>b.onclick=()=>{AWAYASK=CALSEL;const y=window.scrollY;render();window.scrollTo(0,y)});
+  app.querySelectorAll('[data-away-ask]').forEach(b=>b.onclick=()=>ncOpen(SEL,CALSEL));
+  app.querySelectorAll('[data-nc-open]').forEach(b=>b.onclick=()=>ncOpen(SEL,b.dataset.ncOpen,b.dataset.ncMode||''));
   app.querySelectorAll('[data-away-no]').forEach(b=>b.onclick=()=>{AWAYASK='';const y=window.scrollY;render();window.scrollTo(0,y)});
-  app.querySelectorAll('[data-day-do]').forEach(b=>b.onclick=()=>{const a=b.dataset.dayDo;const d=CALSEL;b.disabled=true;AWAYASK='';if(a==='makeup')MKMODE=false;const y=window.scrollY;
+  app.querySelectorAll('[data-day-do]').forEach(b=>b.onclick=()=>{const a=b.dataset.dayDo;const d=CALSEL;if(a==='back'){ncOpen(SEL,d,'back');return}b.disabled=true;AWAYASK='';if(a==='makeup')MKMODE=false;const y=window.scrollY;
     daysDo(a==='book'?{action:a,date:d,sessions:PICK||[]}:{action:a,date:d},a==='book'?((PICK||[]).length?'Booked. The academy knows.':'Taken off.'):a==='away'?'Marked away. The academy knows.':a==='back'?'Counted in again.':a==='makeup'?'Make-up day added.':'Make-up day removed.').then(()=>window.scrollTo(0,y))});
   app.querySelectorAll('[data-mk-go]').forEach(b=>b.onclick=()=>{const p=(me.players||[]).find(q=>q.id===SEL);if(!p)return;MKMODE=true;CALOPEN[SEL]=true;CALSEL='';PICK=null;const by=p.makeupsByMonth||{};if(!CALMON)CALMON=String(me.today).slice(0,7);if(!(by[CALMON]&&by[CALMON].left>0)){const m=Object.keys(by).sort().find(k=>by[k].left>0);if(m)CALMON=m}render();const el=document.getElementById('schedule');if(el)el.scrollIntoView({behavior:'smooth',block:'start'})});
   app.querySelectorAll('[data-mk-x]').forEach(b=>b.onclick=()=>{MKMODE=false;CALSEL='';const y=window.scrollY;render();window.scrollTo(0,y)});
