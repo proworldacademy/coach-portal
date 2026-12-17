@@ -155,7 +155,7 @@ async function nextOpen(db, key, date, durMin) {
 }
 
 /* A booking reference a parent can quote (F-51, Dec 15, 2026): short, the same every time for the same booking, no lookalike letters. */
-function refOf(id) { const A = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; let h = 2166136261; for (const ch of String(id || '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } let out = ''; for (let i = 0; i < 6; i++) { out += A[h % A.length]; h = Math.floor(h / A.length) + (i === 2 ? 7919 * (String(id || '').length + 1) : 0); } return 'PV-' + out; }
+function refOf(id, pre) { const A = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; let h = 2166136261; for (const ch of String(id || '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } let out = ''; for (let i = 0; i < 6; i++) { out += A[h % A.length]; h = Math.floor(h / A.length) + (i === 2 ? 7919 * (String(id || '').length + 1) : 0); } return (pre || 'PV') + '-' + out; }
 const BILLED = 'Billed by the academy to the card on file after the lesson.';
 /* the price a parent is shown for a private (owner, Dec 16, 2026: $150 an hour); one number in billing-rules.json under "privates" */
 const HOUR_USD = Number(((CAL.RULES || {}).privates || {}).hour_usd) || 0;
