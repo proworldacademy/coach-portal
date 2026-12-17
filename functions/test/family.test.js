@@ -246,6 +246,12 @@ test('a player brought over from Play by Point shows the calendar and a Renew ca
   wire(); const db = seedClient(); const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' };
   await db.doc('players/as-mia-r').set({ enroll: { programName: 'Afterschool | Fall 2026', programShort: 'Afterschool', days: ['Tue', 'Thu'], pbp: { plan: '2 Days per week | Monthly', bySession: false } } }, { merge: true });
   await db.doc('players/ft-liam-r').set({ enroll: { programName: 'Afterschool | Fall 2026', programShort: 'Afterschool', days: ['Wed'], pbp: { plan: '1 Day / week', bySession: false } } }, { merge: true });
+  // billed in app is OFF by default (Dec 17, 2026): no Renew card until an owner turns the program, or the family, on
+  const off = await FAMILY.me(db, null, who, { today: '2026-11-18' });
+  assert.equal(off.players.find((p) => p.id === 'as-mia-r').renew, null);
+  await db.doc('settings/billing').set({ inApp: { programs: {}, families: { 'maria.rivera@example.com': true } } }, { merge: true });
+  assert.ok((await FAMILY.me(db, null, who, { today: '2026-11-18' })).players.find((p) => p.id === 'as-mia-r').renew, 'the family switch alone shows it');
+  await db.doc('settings/billing').set({ inApp: { programs: { [FAMILY.programIdOf({ enroll: { programName: 'Afterschool | Fall 2026' } })]: true }, families: {} } });
   const me = await FAMILY.me(db, null, who, { today: '2026-11-18' });
   const mia = me.players.find((p) => p.id === 'as-mia-r'); const liam = me.players.find((p) => p.id === 'ft-liam-r');
   assert.deepEqual(mia.enroll.days, ['Tue', 'Thu']);
