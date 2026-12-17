@@ -616,3 +616,12 @@ test('F-38: a second parent is greeted by the name the family gave her, never by
   assert.equal(sara.name, 'Sara Torres');
   assert.ok(jane.billing.customers.length >= 1 && sara.name !== jane.billing.customers[0].name);
 });
+
+test('a package bought for a child who has a plan shows as extra sessions left (add-on, Dec 17)', async () => {
+  const db = fakeDb({});
+  const at = Date.parse('2026-12-17T15:00:00Z');
+  const none = await FAMILY.packOf(db, { id: 'p1', enroll: { kind: 'monthly', program: 'tester' }, purchases: [] }, '2026-12-17'); assert.equal(none, null);
+  const pk = await FAMILY.packOf(db, { id: 'p1', enroll: { kind: 'monthly', program: 'tester' }, purchases: [{ kind: 'pack', sessions: 4, at, program: 'tester' }] }, '2026-12-17');
+  assert.equal(pk.left, 4); assert.equal(pk.of, 4); assert.equal(pk.addOn, true); assert.equal(pk.program, 'tester');
+  const own = await FAMILY.packOf(db, { id: 'p2', enroll: { kind: 'pack', program: 'tester' }, purchases: [{ kind: 'pack', sessions: 4, at }] }, '2026-12-17'); assert.equal(own.addOn, false);
+});
