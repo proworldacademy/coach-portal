@@ -83,6 +83,15 @@ async function newPlayerId(db, name, group, salt) {
 }
 
 /* ── the ledger + the roster for one paid checkout session (idempotent) ── */
+/* An e-mail to the family from the academy's own mailbox. Never stops an enrollment: no mailbox set up, or a refused send, answers false. */
+async function mailFamily(db, family, subject, lines) {
+  if (!family || !family.email) return false;
+  try {
+    const hello = family.name ? `Hello ${splitName(family.name).first},` : 'Hello,';
+    const text = [hello, ''].concat(lines.filter((x, i) => x !== '' || i === 1)).concat(['', `Your account: ${SITE}/family`, `Questions: ${NOTIFY.FRONT_DESK} · info@proworldacademy.com`, '', 'ProWorld Academy', 'Individually built. Fully connected.']).join('\n');
+    await require('./mail').send(db, { to: family.email, subject: 'ProWorld Academy: ' + subject, text }); return true;
+  } catch (e) { return false; }
+}
 async function record(db, stripe, session, sub, opts) {
   opts = opts || {}; const log = opts.log || (() => {});
   if (!db || !session || session.status !== 'complete') return null;
@@ -181,6 +190,16 @@ async function record(db, stripe, session, sub, opts) {
     const t0 = prog && prog.time ? prog.time.split('–')[0].trim() : '';
     const when = /^\d/.test(t0) ? ' at ' + t0 + (/[AP]M/i.test(t0) ? '' : ' PM') : '';
     told.family = await NOTIFY.text(db, family.phone, `ProWorld Academy: ${first} is enrolled in ${prog ? prog.short : m.program}${plan ? ', ' + plan.label.toLowerCase() : ''}${days.length && plan && prog && plan.days < prog.days.length ? ' (' + days.join(', ') + ')' : ''}, starting ${niceDate(m.start || today)}${when}. ${paidCents ? 'Paid today: ' + money(paidCents) + '. ' : ''}${next ? 'Next: ' + (next.cents ? money(next.cents) : 'no charge') + ' on ' + niceDate(next.date) + ', then ' + money(plan.monthly * 100) + (plan.every ? ' ' + cycle : ' on the 1st of each month') + '. ' : ''}Receipts and your card: see the email from Stripe.`);
+    /* F-35 (Dec 17, 2026): the academy's own confirmation e-mail, next to Stripe's receipt: the child, the program, the days, the first day, the coach, the next charge and how to cancel */
+    told.mail = await mailFamily(db, family, `${first} is enrolled: ${prog ? prog.short : m.program}`, [
+      `${first} is enrolled at ProWorld Academy.`, '',
+      `Program: ${prog ? CAT.display(prog.short) : m.program}${plan ? ' · ' + plan.label : ''}`,
+      days.length ? `Days: ${days.join(', ')}` : '', prog && prog.time ? `Time: ${prog.time}` : '',
+      `First day: ${niceDate(m.start || today)}`,
+      existing && existing.data.coach ? `Coach: Coach ${existing.data.coach}` : 'Coach: assigned before the first day. The name shows in your account.',
+      `Paid today: ${paidCents ? money(paidCents) : 'nothing'}`,
+      next && plan ? `Next charge: ${next.cents ? money(next.cents) : 'no charge'} on ${niceDate(next.date)}, then ${money(plan.monthly * 100)} ${plan.every ? cycle : 'on the 1st of each month'}` : '',
+      plan ? (plan.every ? 'To cancel: in your account, under Billing. It stops at the end of the days already paid.' : 'To cancel: in your account, under Billing, any time before the 1st. It takes effect at the end of the month already paid.') : '']);
   } else if (purchases.length) {
     const forCoaches = role && role.kind !== 'lesson';
     if (forCoaches) told.coaches = await NOTIFY.slack(db, 'coaches', `${role.kind === 'camp' ? 'Camp sign-up' : 'New'}: ${playerName} — ${what}`, [`*${role.kind === 'camp' ? 'Camp sign-up' : role.kind === 'pack' ? 'Pack bought' : role.kind === 'weekly' ? 'Week booked' : 'Drop-in'}: ${playerName}* — ${what}`,
@@ -190,6 +209,10 @@ async function record(db, stripe, session, sub, opts) {
       pid ? `Roster: ${created ? 'new record' : 'existing record'} (${groupWord(groupNow)})` : 'No roster change (a court or a lesson only).',
       [`<${stripeLink(opts.mode, 'payments', session.payment_intent && typeof session.payment_intent === 'object' ? session.payment_intent.id : session.payment_intent || '')}|Stripe>`, link ? `<${link}|Coach Portal>` : ''].filter(Boolean).join(' · ')]);
     told.family = await NOTIFY.text(db, family.phone, `ProWorld Academy: thank you — ${what} for ${first} is confirmed (${money(paidCents)}). ${role && role.kind === 'camp' ? 'See you at camp.' : role && (role.kind === 'pack' || role.kind === 'weekly') ? 'The front desk books the sessions with you; call ' + NOTIFY.FRONT_DESK + ' any time.' : 'The front desk will confirm the day and time.'}`);
+    told.mail = await mailFamily(db, family, `Confirmed for ${first}: ${what}`.slice(0, 140), [
+      `${what} for ${first} is confirmed.`, '', `Paid today: ${money(paidCents)}`,
+      semP ? `Days: ${days.join(', ')}` : '', semP ? `Dates: ${CAT.SEMESTER.dates}. One payment, no monthly charge until the semester ends.` : '',
+      role && (role.kind === 'pack' || role.kind === 'dropin') ? 'Book the sessions in your account, on the child\'s schedule.' : '']);
   }
   await ledger.set({ told, toldAt: Date.now() }, { merge: true });
   return Object.assign({ fresh: true }, (await ledger.get()).data());

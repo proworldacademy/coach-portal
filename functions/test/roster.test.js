@@ -55,7 +55,7 @@ test('a paid enrollment creates the player, the parent details, the note for Mon
   assert.match(ob[0].note, /^Enrolled online on .*Afterschool · 3 Days per week · Mon\/Wed\/Fri, starts Tue Oct 13, paid \$600\.65\. Parent: Jane Torres, \(561\) 555-0101, jane\.torres@example\.com\.$/);
   assert.ok(ob[0].note.length <= 400);
   const led = db._docs.get('enrollments/' + session.id);
-  assert.equal(led.player, 'as-ava-t'); assert.equal(led.kind, 'program'); assert.equal(led.paidCents, 60065); assert.equal(led.done, true); assert.deepEqual(led.told, { coaches: true, desk: true, family: true });
+  assert.equal(led.player, 'as-ava-t'); assert.equal(led.kind, 'program'); assert.equal(led.paidCents, 60065); assert.equal(led.done, true); assert.deepEqual(led.told, { coaches: true, desk: true, family: true, mail: false });
   // the messages
   assert.deepEqual(slackTexts(sent, 'coaches'), ['New player: Ava Torres — Afterschool · 3 Days per week · Mon/Wed/Fri']);
   const coachBlock = sent.find((s) => s.url.endsWith('/coaches')).body.blocks[0].text.text;
@@ -296,4 +296,23 @@ test('F-107 Spring semester in one payment: days are asked, the whole price befo
   assert.equal(s2.metadata.days, 'Mon,Tue,Wed,Thu,Fri'); assert.equal(s2.metadata.start, '2027-02-01'); assert.equal(s2.discounts.length, 1);
   assert.equal(late.quote.dueCents, Math.round(689500 * 117 / 145)); assert.equal(stripe._db.coupons[stripe._db.coupons.length - 1].amount_off, 689500 - late.quote.dueCents);
   await assert.rejects(CHECKOUT.createOneTimeSession(stripe, Object.assign({}, family, { player: who, items: [{ lookup: 'u8_spring27_2d' }, { lookup: 'u10path_fall26_dropin' }], days: ['Mon', 'Wed'] })), /paid on its own/);
+});
+
+test('F-35: an enrollment sends the academy\'s own e-mail: child, program, days, first day, coach, next charge, how to cancel; no mailbox set up changes nothing', async () => {
+  const MAIL = require('../lib/mail'); const out = [];
+  MAIL._useTransport(() => ({ sendMail: async (m) => { out.push(m); } }));
+  try {
+    const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
+    const db = fakeDb(Object.assign({ 'players/as-ava-t': { name: 'Ava Torres', shortName: 'Ava T.', group: 'as', coach: 'Eric', status: 'active' }, 'settings/mail': { user: 'info@example.test', pass: 'x' } }, SETTINGS));
+    wire();
+    const session = await paidProgramSession(stripe);
+    const rec = await ROSTER.record(db, stripe, session, await CHECKOUT.ensureEnrollment(stripe, session), { mode: 'test' });
+    assert.equal(rec.told.mail, true); assert.equal(out.length, 1);
+    const m = out[0]; assert.match(m.to, /jane\.torres@example\.com/i); assert.match(m.subject, /^ProWorld Academy: Ava is enrolled: Afterschool/);
+    for (const re of [/Hello Jane,/, /Ava is enrolled at ProWorld Academy\./, /Program: Afterschool · /, /Days: /, /First day: /, /Coach: Coach Eric/, /Paid today: \$/, /Next charge: /, /To cancel: in your account, under Billing, any time before the 1st/, /Individually built\. Fully connected\./]) assert.match(m.text, re);
+    assert.ok(!/undefined|null/.test(m.text));
+    // no mailbox: the enrollment is filed all the same
+    const db2 = fakeDb(Object.assign({}, SETTINGS)); const st2 = fakeStripe({ prices: PRICES, products: PRODUCTS }); const s2 = await paidProgramSession(st2);
+    const rec2 = await ROSTER.record(db2, st2, s2, await CHECKOUT.ensureEnrollment(st2, s2), { mode: 'test' }); assert.equal(rec2.told.mail, false); assert.ok(rec2.player);
+  } finally { MAIL._useTransport(null); }
 });
