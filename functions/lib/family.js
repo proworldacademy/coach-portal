@@ -197,7 +197,8 @@ const menuOf = (p) => (isFlex(p) ? (SESSION_MENU[p.group] || ((p.enroll || {}).p
    attended, it is used. Older packages are used first. */
 const PACK_DAYS = 90;
 async function packOf(db, p, today) {
-  const en = p.enroll || {}; if (en.kind !== 'pack') return null;
+  /* a package bought for a child who also has a plan (an add-on, Dec 17, 2026) counts too: the sessions left show on the child's card */
+  const en = p.enroll || {};
   const packs = (Array.isArray(p.purchases) ? p.purchases : []).filter((x) => x && x.kind === 'pack' && Number(x.sessions) > 0).sort((a, b) => (a.at || 0) - (b.at || 0));
   if (!packs.length) return null;
   let docs = []; try { docs = (await db.collection('familyDays').where('player', '==', p.id).get()).docs.map((d) => d.data() || {}); } catch (e) { docs = []; }
@@ -209,7 +210,7 @@ async function packOf(db, p, today) {
     if (exp < today) continue;                                                       // an expired package: what was not used is gone
     of += n; left += n - take; if (!expires && n - take > 0) expires = exp;
   }
-  return { left, of, used: usedAll, expires, program: en.program || '' };
+  return { left, of, used: usedAll, expires, program: en.kind === 'pack' ? (en.program || '') : (packs[packs.length - 1].program || en.program || ''), addOn: en.kind !== 'pack' };
 }
 /* Brief 2F (Dec 17, 2026), "Book my week": a by-the-session player books next week in one go, until Sunday 6 PM. After that the week
    is booked a day at a time on the calendar. A reminder goes out on Saturday to the families who have not booked. */
@@ -893,4 +894,4 @@ async function customRequest(db, body) {
   return { ok: true, id: ref.id };
 }
 
-module.exports = { weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
