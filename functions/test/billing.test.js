@@ -559,3 +559,23 @@ test('test refunds: only the test family is refunded, only what is paid and not 
   assert.equal(made[0].p.metadata.kind, 'test_refund'); assert.match(made[0].o.idempotencyKey, /^testrefund_ch_1_2000$/);
   assert.deepEqual(JOBS.TEST_EMAILS, ['testfamily@proworldacademy.com']);
 });
+
+/* F-100 step 2 (Dec 16, 2026): the payment page is asked to show the family's saved cards; if Stripe refuses the option, it opens as before. */
+test('enrollment asks the payment page to offer the card on file, monthly and one-time', async () => {
+  const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
+  await CHECKOUT.createMonthlySession(stripe, Object.assign({ kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'saved1' }, family));
+  const p = stripe._calls.find((c) => c.name === 'checkout.sessions.create').args.params;
+  assert.deepEqual(p.saved_payment_method_options, { allow_redisplay_filters: ['always', 'limited', 'unspecified'] });
+  assert.equal(p.payment_intent_data.setup_future_usage, 'off_session', 'a new card is still saved');
+});
+test('if Stripe refuses the saved-card option the payment page still opens, without it; any other refusal is passed on', async () => {
+  const seen = [];
+  const refusing = { checkout: { sessions: { create: async (params, opts) => { seen.push({ params, opts });
+    if (params.saved_payment_method_options) { const e = new Error('Received unknown parameter: saved_payment_method_options'); e.param = 'saved_payment_method_options'; throw e; }
+    return { id: 'cs_1', url: 'https://checkout.stripe.com/c/pay/x' }; } } } };
+  const s = await CHECKOUT.openCheckout(refusing, { mode: 'payment', customer: 'cus_1' }, { idempotencyKey: 'k' });
+  assert.equal(s.id, 'cs_1'); assert.equal(seen.length, 2);
+  assert.equal(seen[1].params.saved_payment_method_options, undefined); assert.deepEqual(seen[1].params, { mode: 'payment', customer: 'cus_1' });
+  const broken = { checkout: { sessions: { create: async () => { const e = new Error('No such customer'); e.param = 'customer'; throw e; } } } };
+  await assert.rejects(() => CHECKOUT.openCheckout(broken, { mode: 'payment' }, {}), /No such customer/);
+});

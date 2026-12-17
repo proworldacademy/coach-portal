@@ -101,6 +101,18 @@ async function siblingCoupon(stripe, pct) {
   await stripe.coupons.create({ id, percent_off: pct, duration: 'forever', name: `${SIBLING.name} ${pct}%`, metadata: { kind: 'sibling', source: 'proworld-backend' } });
   return id;
 }
+/* The card on file at enrollment (F-100 step 2, F-21, F-30; Dec 16, 2026). The payment page is asked to show the family's saved cards, so a
+   returning parent picks the card on file instead of typing it again. Stripe by default shows only cards the client ticked "save" for; the
+   academy's cards were saved by the payment itself, so every saved card is asked for. If Stripe refuses the option, the page opens as before. */
+const SAVED_CARDS = { allow_redisplay_filters: ['always', 'limited', 'unspecified'] };
+async function openCheckout(stripe, params, opts) {
+  try { return await stripe.checkout.sessions.create(Object.assign({ saved_payment_method_options: SAVED_CARDS }, params), opts); }
+  catch (e) {
+    const about = String((e && e.param) || '') + ' ' + String((e && e.message) || '');
+    if (!/saved_payment_method_options|allow_redisplay/.test(about)) throw e;
+    return stripe.checkout.sessions.create(params, opts);
+  }
+}
 async function createMonthlySession(stripe, body, opts) {
   const { player, parent, playerName } = validatePeople(body);
   if (body.authorize !== true) throw S.err(400, 'authorize', 'The monthly charge must be authorized.');
@@ -138,7 +150,7 @@ async function createMonthlySession(stripe, body, opts) {
   if (q.mode === 'charge') {
     if (!prog.firstMonth) throw S.err(409, 'first_month_product', `${prog.name} has no start-month product in Stripe.`);
     // The start month is paid now; the card is saved; the plan is created the moment Stripe confirms the payment (ensureEnrollment).
-    session = await stripe.checkout.sessions.create(Object.assign({
+    session = await openCheckout(stripe, Object.assign({
       mode: 'payment',
       line_items: [{ price_data: { currency: 'usd', product: prog.firstMonth, unit_amount: off(q.dueCents) }, quantity: 1 }],
       payment_intent_data: { setup_future_usage: 'off_session', description: `${prog.short} · ${q.lines[0].label} · ${playerName}`.slice(0, 1000), metadata: meta },
@@ -147,7 +159,7 @@ async function createMonthlySession(stripe, body, opts) {
     }, common), { idempotencyKey: body.idempotency ? 'enroll_' + S.clean(body.idempotency, 60) : undefined });
   } else if (q.mode === 'cycle') {
     // The plan's own cycle (the staff test): Checkout creates the subscription now — the first cycle is charged today, the next one follows on its own.
-    session = await stripe.checkout.sessions.create(Object.assign({
+    session = await openCheckout(stripe, Object.assign({
       mode: 'subscription',
       line_items: [{ price: price.id, quantity: 1 }],
       ...(sib ? { discounts: [{ coupon }] } : {}),
@@ -156,7 +168,7 @@ async function createMonthlySession(stripe, body, opts) {
     }, common), { idempotencyKey: body.idempotency ? 'enroll_' + S.clean(body.idempotency, 60) : undefined });
   } else {
     // Nothing today: Checkout creates the plan itself, anchored to the 1st, no proration (no one-time line, so Stripe allows it).
-    session = await stripe.checkout.sessions.create(Object.assign({
+    session = await openCheckout(stripe, Object.assign({
       mode: 'subscription',
       line_items: [{ price: price.id, quantity: 1 }],
       ...(sib ? { discounts: [{ coupon }] } : {}),
@@ -293,7 +305,7 @@ async function createOneTimeSession(stripe, body) {
   }
   const description = labels.join(' + ') + ' · ' + playerName + (note ? ' · ' + note : '');
   const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by };
-  const session = await stripe.checkout.sessions.create({
+  const session = await openCheckout(stripe, {
     mode: 'payment',
     customer: customer.id,
     customer_update: { name: 'auto', address: 'auto' },
@@ -346,4 +358,4 @@ async function sessionStatus(stripe, id, log, ctx) {
 // the clock, replaceable by the tests (their fixtures live in October 2026 and must not age)
 let CLOCK = () => Date.now();
 function _setClock(f) { CLOCK = f || (() => Date.now()); }
-module.exports = { _setClock, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
+module.exports = { _setClock, openCheckout, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
