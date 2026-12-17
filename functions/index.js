@@ -14,6 +14,23 @@ const BACKUP = require('./lib/backup');
 const LESSONS = require('./lib/lessons');
 const LEDGER = require('./lib/ledger');
 /* the sibling discount an owner set in Admin (settings/billing.siblingPercent); nothing set → the rules file decides */
+/* Billing a private (brief c-5, Dec 17, 2026): the family's card on file is charged only when that family is billed in the app
+   (the Admin switch for the family, or for a program one of its players is in; both off by default). Otherwise nothing is charged
+   and Admin bills it by hand, as today. */
+function privateDeps(db, stripe) {
+  return { tellCoach: (name, text) => LESSONS.tellCoach(db, name, text), tellDesk: (text) => NOTIFY.slack(db, 'desk', '*Private*', [text]),
+    tellFamily: async (email, m) => { try { await PUSH.send(db, [email], m.push); } catch (e) { /* no phone on */ } try { await NOTICES.personal(db, email, m.push); } catch (e) { /* the bell misses one line */ } await MAIL.send(db, { to: email, subject: m.subject, text: m.text }); },
+    charge: async (email, cents, label, id) => {
+      const set = await FAMILY.inAppSettings(db); let on = set.inApp.families[String(email || '').toLowerCase()] === true;
+      if (!on) { try { const found = await FAMILY.findPlayers(db, stripe, email); on = (found.players || []).some((p) => FAMILY.billedInApp(set, p, email)); } catch (e) { on = false; } }
+      if (!on) return { skip: true };
+      const card = await S.cardOnFile(stripe, email); if (!card) return { ok: false };
+      let pi = null;
+      try { pi = await stripe.paymentIntents.create({ amount: cents, currency: 'usd', customer: card.customer, payment_method: card.pm, payment_method_types: ['card'], confirm: true, description: String(label).slice(0, 900), metadata: { kind: 'lesson', private: id, source: 'proworld-backend', paid_with: 'card-on-file' }, receipt_email: email }, { idempotencyKey: 'private_' + id }); }
+      catch (e) { logger.warn('private not charged', { id, code: (e && e.code) || '', type: (e && e.type) || '' }); return { ok: false }; }
+      if (pi.status === 'succeeded') return { ok: true, intent: pi.id, card: card.brand + ' ' + card.last4 };
+      try { await stripe.paymentIntents.cancel(pi.id); } catch (e) { /* it expires on its own */ } return { ok: false }; } };
+}
 async function siblingOpts(db) { try { const d = await db.doc('settings/billing').get(); const v = d.exists ? (d.data() || {}).siblingPercent : undefined; return v === undefined ? {} : { siblingPercent: v }; } catch (e) { return {}; } }
 const IDEAS = require('./lib/ideas');
 const PLAN = require('./lib/plan');
@@ -278,8 +295,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* privates from the client's calendar (Nov 19, 2026): the coaches of a kind, a coach's open times on a day, book one, cancel one */
       if (route === 'POST /family/private/slots' || route === 'POST /family/private/courts' || route === 'POST /family/private/book' || route === 'POST /family/private/cancel') {
         const found = await FAMILY.findPlayers(ctx.db, stripe, who.email); const players = (found.players || []).concat(CLIENT.people(await CLIENT.get(ctx.db, who.email)));   // the adults on the profile book privates too
-        const deps = { tellCoach: (name, text) => LESSONS.tellCoach(ctx.db, name, text), tellDesk: (text) => NOTIFY.slack(ctx.db, 'desk', '*Private* — booked in the app', [text]),
-          tellFamily: async (email, m) => { try { await PUSH.send(ctx.db, [email], m.push); } catch (e) { /* no phone on */ } try { await NOTICES.personal(ctx.db, email, m.push); } catch (e) { /* the bell misses one line */ } await MAIL.send(ctx.db, { to: email, subject: m.subject, text: m.text }); } };
+        const deps = privateDeps(ctx.db, stripe);
+        if (acting) b.late = false;   // viewing as the client: a cancel that charges the card is the family's own tap, never an owner's
         if (route.endsWith('/courts')) return send(res, 200, await COACHCAL.familyCourts(ctx.db, who, b, players));
         const out = route.endsWith('/slots') ? await COACHCAL.familySlots(ctx.db, who, b, players) : route.endsWith('/book') ? await COACHCAL.familyBook(ctx.db, who, b, players, deps) : await COACHCAL.familyCancel(ctx.db, who, b, players, deps);
         if (!route.endsWith('/slots')) logger.info('family private ' + route.slice(21), { by: who.email, id: out.id || S.clean(b.id, 80) });
@@ -331,6 +348,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/push/test') return send(res, 200, await PUSH.send(ctx.db, [who.email], { title: 'PROWORLD', body: 'Notifications are on for this phone.', url: '/portal', tag: 'test' }));
       // the coach's calendar (Nov 19, 2026): a week of academy hours, privates and open times; time off
       if (route === 'POST /coach/calendar') return send(res, 200, await SCHED.week(ctx.db, who, b));
+      if (route === 'POST /coach/private/done') { const out = await COACHCAL.done(ctx.db, who, b, privateDeps(ctx.db, S.stripeFor(key))); logger.info('private done', { by: who.email, id: out.id, bill: out.bill && out.bill.state }); return send(res, 200, out); }
       if (route === 'POST /coach/private/ack') { const out = await COACHCAL.ack(ctx.db, who, b); logger.info('private received', { by: who.email, id: out.id }); return send(res, 200, out); }
       /* the rest of the one schedule (Nov 20, 2026): hours, days off through an owner, privates added by staff, the court plan, rain */
       if (route === 'POST /coach/calendar/hours') { const out = await SCHED.setHours(ctx.db, who, b); logger.info('coach hours', { by: who.email, coach: S.clean(b.coach, 40) }); return send(res, 200, out); }
@@ -468,6 +486,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       // what families booked from their calendar and is not on a court yet; parent news (Nov 19, 2026)
       if (route === 'GET /admin/family-privates') return send(res, 200, await COACHCAL.deskList(ctx.db));
       if (route === 'POST /admin/court-holds') return send(res, 200, await COURTS.dayHolds(ctx.db, S.clean(b.date, 12)));
+      if (route === 'POST /admin/family-privates/done') { const out = await COACHCAL.done(ctx.db, Object.assign({}, who, { admin: true }), b, privateDeps(ctx.db, stripe)); logger.info('private done (admin)', { by: who.email, id: out.id, bill: out.bill && out.bill.state }); return send(res, 200, out); }
       if (route === 'POST /admin/family-privates/mark') return send(res, 200, await COACHCAL.deskMark(ctx.db, who, b));
       /* notifications for the parents (Nov 22, 2026): weather, events, camps, sent now or at a time, with a reminder the evening before */
       if (route === 'GET /admin/notices') return send(res, 200, await NOTICES.list(ctx.db, who));
