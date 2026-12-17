@@ -91,3 +91,17 @@ test('the invoice carries the name on the parent\'s profile, never the cardholde
   assert.equal(B.payerName(null, {}, [{ name: 'Card Holder' }]), 'Card Holder');
   assert.equal(B.payerName(null, {}, []), '');
 });
+
+test('billing history (brief c-3, Dec 17): each line has its card, receipt number and status; a start month paid in the app with the card on file is a line too', async () => {
+  const sd = seed();
+  sd.charges[0] = Object.assign(sd.charges[0], { receipt_number: '1234-5678', payment_method_details: { card: { brand: 'amex', last4: '7007' } } });
+  sd.charges.push({ id: 'ch_file', payment_intent: 'pi_file', status: 'succeeded', amount: 60065, amount_refunded: 0, created: U('2026-11-21'), receipt_url: 'https://pay.stripe.test/r/file', receipt_number: '2222-0001', description: 'Afterschool · 3 Days per week · Mon/Wed/Fri · Mia Rivera', metadata: { paid_with: 'card-on-file', kind: 'program', player: 'Mia Rivera' }, payment_method_details: { card: { brand: 'amex', last4: '7007' } } });
+  sd.charges.push({ id: 'ch_other', payment_intent: 'pi_other', status: 'succeeded', amount: 500, amount_refunded: 0, created: U('2026-11-21'), metadata: {} });   // not a card-on-file payment: not listed twice
+  const a = await B.activity(stripeStub(sd), CUS, { today: '2026-11-22', names: {} });
+  const court = a.items.find((x) => x.label === 'Court rental, 1 hour');
+  assert.deepEqual([court.card, court.number, court.status], ['Amex 7007', '1234-5678', 'Refunded']);
+  const file = a.items.find((x) => x.id === 'ch_file');
+  assert.deepEqual([file.date, file.label, file.player, file.cat, file.cents, file.card, file.number, file.status], ['2026-11-21', 'Afterschool, first month', 'Mia Rivera', 'tuition', 60065, 'Amex 7007', '2222-0001', 'Paid']);
+  assert.equal(a.items.some((x) => x.id === 'ch_other'), false); assert.equal(a.items.length, 5);
+  assert.equal(a.items.find((x) => x.label === 'Full Time, November tuition').status, 'Paid');
+});
