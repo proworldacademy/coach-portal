@@ -313,7 +313,7 @@ function pay(btn,other){
   busy=true;btn.disabled=true;btn.innerHTML=inApp?'<span class="spin"></span> Charging your card…':'<span class="spin"></span> Opening secure payment…';
   const done=()=>{busy=false;btn.disabled=false;btn.textContent=word};
   if(inApp){post('/api/family/enroll/pay',body,true).then(out=>{try{sessionStorage.setItem('pw-enroll-done',JSON.stringify(Object.assign({at:Date.now(),email:e.parent.email},out)))}catch(x){/* the page below still says it */}location.href='/enroll/done?a=1'})
-    .catch(err=>{done();const m=err.message||'The card was not charged.';toast(m);const n=document.querySelector('.stripe-note');if(n){n.textContent=m+' Nothing was charged.';n.style.color='#B3261E';n.style.fontWeight='700'}});return}
+    .catch(err=>{done();const m=err.message||'The card was not charged.';toast(m);const n=document.querySelector('.stripe-note');if(n){n.textContent=m+(/nothing was charged/i.test(m)?'':' Nothing was charged.');n.style.color='#B3261E';n.style.fontWeight='700'}});return}
   post('/api/checkout',body,false).then(out=>{location.href=out.url})
   .catch(err=>{done();toast(err.message||'Could not start the payment. Call (561) 403-0008.')});
 }
