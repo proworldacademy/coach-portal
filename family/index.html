@@ -1121,7 +1121,9 @@ function courtsWire(){document.querySelectorAll('[data-court-x]').forEach(b=>b.o
 /* One of each (Nov 21, 2026, Antonio: "you repeat… remove the double reports, keep those little buttons"). The player card, the
    reports and billing no longer sit under the home screen a second time: each opens as its own page from its tile, with Back. */
 function showPg(){const id=(location.hash||'').slice(1);let on=false;document.querySelectorAll('.sec.pg').forEach(x=>{const m=x.id===id;x.classList.toggle('on',m);if(m)on=true});app.classList.toggle('pgon',on);app.classList.toggle('pg-billing',id==='billing');if(id==='billing'&&me)blLoad();if(on)window.scrollTo(0,0)}
-window.addEventListener('hashchange',showPg);window.addEventListener('hashchange',()=>{if(location.hash==='#schedule'&&me&&SEL&&CALOPEN[SEL]!==true){CALOPEN[SEL]=true;render();const el=document.getElementById('schedule');if(el)el.scrollIntoView()}});
+window.addEventListener('hashchange',showPg);/* F-03 (brief c-7): Schedule in the bottom bar opens the family calendar, with everything booked for everyone. A link inside the page ("Pick a make-up day") still opens the child's own calendar. */
+let SCHEDIN=false;
+window.addEventListener('hashchange',()=>{if(location.hash!=='#schedule'||!me)return;if(!SCHEDIN){history.replaceState(null,'',location.pathname);fcOpen();return}SCHEDIN=false;if(SEL&&CALOPEN[SEL]!==true){CALOPEN[SEL]=true;render();const el=document.getElementById('schedule');if(el)el.scrollIntoView()}});
 function render(){
   const first=(me.name||me.email).split(/[\s@]/)[0];
   topline.innerHTML=me.viewing?'':`<span class="who"><a href="#account" style="color:inherit;text-decoration:none"><span>${esc(me.email)}</span></a><button id="signout" type="button">Sign out</button></span>`;
@@ -1157,7 +1159,7 @@ function render(){
     daysDo({action:'away',date:b.dataset.absent},'Told the academy. Thank you.')});
   app.querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>{b.disabled=true;daysDo({action:'makeup',date:b.dataset.move},'Moved. The academy knows.')});
   app.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>ncOpen(SEL,b.dataset.back,'back'));
-  app.querySelectorAll('a[href="#schedule"]').forEach(a=>a.onclick=()=>{if(CALOPEN[SEL]!==true){CALOPEN[SEL]=true;render();const el=document.getElementById('schedule');if(el)el.scrollIntoView({behavior:'smooth'})}});
+  app.querySelectorAll('a[href="#schedule"]').forEach(a=>a.onclick=()=>{SCHEDIN=true;if(CALOPEN[SEL]!==true){CALOPEN[SEL]=true;render();const el=document.getElementById('schedule');if(el)el.scrollIntoView({behavior:'smooth'})}});
   app.querySelectorAll('[data-cal-open]').forEach(b=>b.onclick=()=>{CALOPEN[SEL]=CALOPEN[SEL]!==true;CALSEL='';MKMODE=false;const y=window.scrollY;render();window.scrollTo(0,y)});
   app.querySelectorAll('[data-ses]').forEach(b=>b.onclick=()=>{PICK=PICK||[];const id=b.dataset.ses;PICK=PICK.includes(id)?PICK.filter(x=>x!==id):PICK.concat(id);const y=window.scrollY;render();window.scrollTo(0,y)});
   app.querySelectorAll('[data-people-add]').forEach(b=>b.onclick=()=>{ADDP=true;const y=window.scrollY;render();window.scrollTo(0,y);const n=document.getElementById('ap-name');if(n)n.focus()});
