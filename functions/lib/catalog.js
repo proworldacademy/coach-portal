@@ -21,7 +21,7 @@ const PROGRAMS = [
       { id: 'halfday_w', label: 'Half Day | Weekly', price: 725, lookup: 'fulltime_fall26_core_weekly' },   // the same $725 as before, so the same Stripe price
       { id: 'fullday_w', label: 'Full Day | Weekly', price: 1095, lookup: 'fulltime_2027_fullday_weekly' },
       { id: 'fulldayprivates_w', label: 'Full Day + Privates | Weekly', price: 1345, lookup: 'fulltime_2027_fulldayprivates_weekly' }],
-    packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 1350, lookup: 'fulltime_2027_flex10' }],   // owners, Dec 16: $1,350, as in Play by Point 2027 (ITF Pro below keeps the $995 one)
+    packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 1350, lookup: 'fulltime_2027_flex10' }],   // owners, Dec 16: $1,350, as in Play by Point 2027
     dropin: { label: 'Flex session (Tennis)', price: 150, lookup: 'fulltime_2027_flex_tennis' } },
   /* ITF Pro (owner, Dec 16, 2026: "the ITF Pro price is just the full-time price… the old full-time price, copy-paste that one for now").
      The Fall 2026 Full Time lines under their own program: the same Stripe product and the same prices, so nothing new exists in Stripe.
@@ -29,15 +29,24 @@ const PROGRAMS = [
      10-pack) is one price in Stripe: it is filed under Full Time, the first of the two, and a purchase reads "Full Time" on the receipt. */
   { id: 'itf', alias: 'fulltime', name: 'ITF Pro', short: 'ITF Pro', product: 'prod_VSwdkFe4BriwDa', firstMonth: 'pw_firstmonth_fulltime', qbo: 'Full Time', sport: 'Tennis + Fitness + Mental training', ages: 'Ages 13 and over', time: '7:45 AM–7:00 PM',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'For players on the ITF and pro pathway: the full four-pillar day, built around the tournament calendar.',
+    /* Owners, Dec 16, 2026 (evening): ITF Pro sells exactly what the website and Play by Point show, the same three
+       plans and the same Stripe prices as Full Time. The $2,950 and $3,950 plans, the $1,100 week, the $995 pack and
+       the $115 session are no longer offered; they stay here as `legacy` so what was already bought is still read. */
     plans: [
-      { id: 'core', label: 'Half Day (5 days a week)', sub: 'Monthly · half day, 5 days a week', days: 5, monthly: 2950, lookup: 'fulltime_fall26_core_monthly' },
-      { id: 'intensive', label: 'Full Day (5 days a week)', sub: 'Monthly · full day, 5 days a week', days: 5, monthly: 3950, lookup: 'fulltime_fall26_intensive_monthly' },
-      // owners, Dec 16: Full Day + Privates in ITF Pro too, at the same price as in Full Time (U14) — the same Stripe prices
-      { id: 'fulldayprivates', label: 'Full Day + Privates', sub: 'Monthly · Full Day plus 8 private lessons a month', days: 5, monthly: 4600, lookup: 'fulltime_2027_fulldayprivates_monthly' }],
-    weekly: [{ id: 'core_w', label: 'Half Day | Weekly', price: 725, lookup: 'fulltime_fall26_core_weekly' }, { id: 'intensive_w', label: 'Full Day | Weekly', price: 1100, lookup: 'fulltime_fall26_intensive_weekly' },
-      { id: 'fulldayprivates_w', label: 'Full Day + Privates | Weekly', price: 1345, lookup: 'fulltime_2027_fulldayprivates_weekly' }],
-    packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 995, lookup: 'fulltime_fall26_flex10' }],
-    dropin: { label: 'Drop in (Tennis Only)', price: 115, lookup: 'fulltime_fall26_dropin' } },
+      { id: 'halfday', label: 'Half Day', sub: 'Monthly · 2 hours tennis + 1 hour fitness a day, mornings', days: 5, monthly: 2450, lookup: 'fulltime_2027_halfday_monthly' },
+      { id: 'fullday', label: 'Full Day', sub: 'Monthly · 4 hours tennis + fitness a day, mornings and afternoons', days: 5, monthly: 3650, lookup: 'fulltime_2027_fullday_monthly' },
+      { id: 'fulldayprivates', label: 'Full Day + Privates', sub: 'Monthly · Full Day plus 8 private lessons a month', days: 5, monthly: 4600, lookup: 'fulltime_2027_fulldayprivates_monthly' },
+      { id: 'core', label: 'Half Day (5 days a week)', sub: 'Monthly · half day, 5 days a week', days: 5, monthly: 2950, lookup: 'fulltime_fall26_core_monthly', legacy: true },
+      { id: 'intensive', label: 'Full Day (5 days a week)', sub: 'Monthly · full day, 5 days a week', days: 5, monthly: 3950, lookup: 'fulltime_fall26_intensive_monthly', legacy: true }],
+    weekly: [
+      { id: 'halfday_w', label: 'Half Day | Weekly', price: 725, lookup: 'fulltime_fall26_core_weekly' },
+      { id: 'fullday_w', label: 'Full Day | Weekly', price: 1095, lookup: 'fulltime_2027_fullday_weekly' },
+      { id: 'fulldayprivates_w', label: 'Full Day + Privates | Weekly', price: 1345, lookup: 'fulltime_2027_fulldayprivates_weekly' },
+      { id: 'intensive_w', label: 'Full Day | Weekly (Fall 2026)', price: 1100, lookup: 'fulltime_fall26_intensive_weekly', legacy: true }],
+    packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 1350, lookup: 'fulltime_2027_flex10' },
+      { id: 'flex10_fall26', sessions: 10, label: '10 FLEX Sessions | Tennis Only (Fall 2026)', price: 995, lookup: 'fulltime_fall26_flex10', legacy: true }],
+    dropin: { label: 'Flex session (Tennis)', price: 150, lookup: 'fulltime_2027_flex_tennis' },
+    oldDropins: [{ label: 'Drop in (Tennis Only) (Fall 2026)', price: 115, lookup: 'fulltime_fall26_dropin' }] },
   { id: 'afterschool', name: 'Afterschool | Fall 2026', short: 'Afterschool', product: 'prod_VSweKxrlHVGGqf', firstMonth: 'pw_firstmonth_afterschool', qbo: 'Afterschool', sport: 'Tennis + Fitness', ages: 'Ages 10–18', time: '4:00–7:00 PM',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'Three hours a day: technical training, athletic fitness and match play.',
     plans: [
@@ -170,6 +179,7 @@ function oneTimeLines() {
     for (const w of p.weekly || []) add(w.lookup, w.price, p.short + ' · ' + w.label, 'weekly', { program: p.id, product: p.product, qbo: p.qbo });
     for (const k of p.packs || []) add(k.lookup, k.price, p.short + ' · ' + k.label, 'pack', { program: p.id, product: p.product, qbo: p.qbo, sessions: k.sessions });
     if (p.dropin) add(p.dropin.lookup, p.dropin.price, p.short + ' · ' + p.dropin.label, 'dropin', { program: p.id, product: p.product, qbo: p.qbo });
+    for (const d of p.oldDropins || []) add(d.lookup, d.price, p.short + ' · ' + d.label, 'dropin', { program: p.id, product: p.product, qbo: p.qbo });
     if (p.trial) add(p.trial.lookup, p.trial.price, p.short + ' · ' + p.trial.label, 'trial', { program: p.id, product: p.product, qbo: p.qbo });
   }
   add = put;
@@ -195,7 +205,7 @@ function display(name) {
 }
 function publicCatalog(today) {
   return { programs: PROGRAMS.map((p) => ({ id: p.id, name: (DISPLAY[p.id] || {}).name || display(p.name), short: (DISPLAY[p.id] || {}).short || display(p.short), sport: p.sport, ages: (DISPLAY[p.id] || {}).ages || p.ages, time: p.time, days: p.days, blurb: p.blurb, hidden: p.hidden === true,
-    plans: p.plans.filter((x) => !x.legacy).map(({ id, label, sub, days, monthly, every }) => Object.assign({ id, label, sub, days, monthly }, every ? { every } : {})), weekly: (p.weekly || []).map(({ id, label, price, lookup }) => ({ id, label, price, lookup })),
+    plans: p.plans.filter((x) => !x.legacy).map(({ id, label, sub, days, monthly, every }) => Object.assign({ id, label, sub, days, monthly }, every ? { every } : {})), weekly: (p.weekly || []).filter((w) => !w.legacy).map(({ id, label, price, lookup }) => ({ id, label, price, lookup })),
     packs: (p.packs || []).filter((k) => !k.legacy).map(({ id, sessions, label, price, lookup }) => ({ id, sessions, label, price, lookup })), dropin: p.dropin ? { label: p.dropin.label, price: p.dropin.price, lookup: p.dropin.lookup } : null, trial: p.trial ? { label: p.trial.label, price: p.trial.price, lookup: p.trial.lookup } : null })),
     camps: CAMPS.filter((c) => !today || !c.to || c.to >= today).map((c) => ({ id: c.id, name: c.name, dates: c.dates, ages: c.ages, blurb: c.blurb, options: c.options.map(({ id, label, price, lookup }) => ({ id, label, price, lookup })) })),
     lessonPackages: LESSON_PACKAGES.map(({ id, label, hours, price }) => ({ id, label, hours, price })), pros: PROS, tiers: Object.fromEntries(Object.entries(LESSON_TIERS).map(([k, v]) => [k, { 1: v[1], 2: v[2], 3: v[3], 4: v[4] }])) };
