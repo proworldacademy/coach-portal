@@ -431,6 +431,45 @@ async function createOneTimeSession(stripe, body, opts) {
   return { url: session.url, id: session.id, quote: { lines: quoteLines, dueCents: total } };
 }
 
+/* Add-ons in one tap (Dec 17, 2026, the full-day brief: "Add to Mia's plan": fitness, soccer, a single session, a pack, a camp day.
+   "Each is one tap on the card on file ... and has a receipt in billing history."). The same lines and prices as the payment page; the
+   card on file of the signed-in parent is charged now. A semester and a free trial keep their own paths. A card the bank declines
+   charges nothing; a bank that wants to check the card sends the parent to the payment page. */
+async function payOneTimeOnFile(stripe, body, card) {
+  if (!card || !card.pm || !card.customer) throw S.err(409, 'no_card', 'There is no card on file. Use the secure payment page.');
+  const { player, parent, playerName } = validatePeople(body);
+  const items = Array.isArray(body.items) ? body.items.slice(0, 10) : [];
+  if (!items.length) throw S.err(400, 'items', 'Nothing to buy.');
+  const customer = await S.findOrCreateCustomer(stripe, parent);
+  if (customer.id !== card.customer) throw S.err(409, 'no_card', 'The card on file belongs to another account. Use the secure payment page.');
+  const labels = []; const quoteLines = []; let total = 0; const kinds = new Set();
+  for (const it of items) {
+    const qty = Math.max(1, Math.min(20, parseInt(it.qty, 10) || 1));
+    const { line, price } = await S.oneTimeLine(stripe, S.clean(it.lookup, 80));
+    if (line.kind === 'trial' || line.kind === 'semester') throw S.err(400, 'items', 'This one is paid on the secure payment page.');
+    const l = line.label + (qty > 1 ? ' × ' + qty : '');
+    labels.push(l); quoteLines.push({ label: l, cents: price.unit_amount * qty }); total += price.unit_amount * qty; kinds.add(line.kind);
+  }
+  if (!(total > 0)) throw S.err(400, 'items', 'Nothing to pay.');
+  const note = S.clean(body.note, 200);
+  const description = labels.join(' + ') + ' · ' + playerName + (note ? ' · ' + note : '');
+  const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by, paid_with: 'card-on-file' };
+  const idem = body.idempotency ? S.clean(body.idempotency, 60) : '';
+  let pi = null;
+  try { pi = await stripe.paymentIntents.create({ amount: total, currency: 'usd', customer: customer.id, payment_method: card.pm, payment_method_types: ['card'], confirm: true, description: description.slice(0, 1000), metadata: meta, receipt_email: parent.email }, { idempotencyKey: idem ? 'addon_' + idem : undefined }); }
+  catch (e) {
+    const t = String((e && e.type) || ''); const c = String((e && e.code) || '');
+    if (/card_error|StripeCardError/i.test(t) || /card_declined|expired_card|incorrect_cvc|insufficient_funds|authentication_required|payment_intent_authentication_failure/.test(c)) {
+      const chk = /authentication/.test(c); throw S.err(402, chk ? 'card_check' : 'declined', chk ? 'Your bank wants to confirm this card. Use the secure payment page.' : 'Your card was declined. Try another card.'); }
+    throw e;
+  }
+  if (pi.status !== 'succeeded') { try { await stripe.paymentIntents.cancel(pi.id); } catch (e) { /* it expires on its own */ } throw S.err(402, 'card_check', 'Your bank wants to confirm this card. Use the secure payment page.'); }
+  const id = 'app_' + pi.id;
+  /* shaped like a finished Checkout, so the roster, the messages and the consent follow the one path */
+  const session = { id, object: 'app.payment', status: 'complete', mode: 'payment', payment_status: 'paid', amount_total: total, customer: customer.id, customer_details: { email: parent.email, name: parent.name, phone: parent.phone }, subscription: null, payment_intent: pi.id, metadata: Object.assign({ description }, meta) };
+  return { id, session, sub: null, paid: total, card: { brand: card.brand, last4: card.last4 }, player: playerName, what: labels.join(' + '), quote: { lines: quoteLines, dueCents: total, mode: 'once' } };
+}
+
 /* What the thank-you page shows once Stripe sends the family back. For a paid start month this is also where the plan gets created. */
 function enrollmentOf(sub, m) {
   const end = S.periodEnd(sub);
@@ -469,4 +508,4 @@ async function sessionStatus(stripe, id, log, ctx) {
 // the clock, replaceable by the tests (their fixtures live in October 2026 and must not age)
 let CLOCK = () => Date.now();
 function _setClock(f) { CLOCK = f || (() => Date.now()); }
-module.exports = { _setClock, semesterQuote, openCheckout, payMonthlyOnFile, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
+module.exports = { _setClock, semesterQuote, openCheckout, payMonthlyOnFile, payOneTimeOnFile, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };

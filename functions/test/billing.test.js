@@ -634,6 +634,22 @@ test('enrolling with the card on file (brief c-1, Dec 17): one charge and the pl
   await assert.rejects(() => CHECKOUT.payMonthlyOnFile(stripe, body, {}, null), /no card on file/i);
 });
 
+test('add-ons with the card on file (brief c-4, Dec 17): a single session and a pack are one charge, filed like a payment page purchase; a semester, a declined card and another account are refused', async () => {
+  const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
+  const cus = await S.findOrCreateCustomer(stripe, family.parent); const card = { customer: cus.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' };
+  const body = Object.assign({ kind: 'items', items: [{ lookup: 'afterschool_2027_dropin' }, { lookup: 'tester_pack4' }], idempotency: 'add1' }, family);
+  const out = await CHECKOUT.payOneTimeOnFile(stripe, body, card);
+  assert.equal(stripe._calls.some((c) => c.name === 'checkout.sessions.create'), false);
+  const pi = stripe._calls.find((c) => c.name === 'paymentIntents.create').args.params;
+  assert.equal(pi.amount, 12600); assert.equal(pi.payment_method, 'pm_amex'); assert.equal(pi.metadata.paid_with, 'card-on-file'); assert.equal(pi.metadata.items, 'afterschool_2027_dropin,tester_pack4'); assert.equal(pi.metadata.player, 'Ava Torres');
+  assert.equal(out.paid, 12600); assert.match(out.id, /^app_pi_/); assert.equal(out.session.status, 'complete'); assert.equal(out.session.payment_status, 'paid'); assert.equal(out.quote.lines.length, 2);
+  await assert.rejects(() => CHECKOUT.payOneTimeOnFile(stripe, Object.assign({}, body, { items: [{ lookup: 'u8_spring27_2d' }] }), card), /secure payment page/);
+  const no = fakeStripe({ prices: PRICES, products: PRODUCTS, declineCard: true }); const c2 = await S.findOrCreateCustomer(no, family.parent);
+  await assert.rejects(() => CHECKOUT.payOneTimeOnFile(no, body, { customer: c2.id, pm: 'pm_x', brand: 'Visa', last4: '0002' }), /Your card was declined\. Try another card\./);
+  await assert.rejects(() => CHECKOUT.payOneTimeOnFile(stripe, body, { customer: 'cus_other', pm: 'pm_x' }), /another account/);
+  await assert.rejects(() => CHECKOUT.payOneTimeOnFile(stripe, body, null), /no card on file/i);
+});
+
 test('card on file: a child who already has a running plan in the program is not charged or enrolled a second time; another child and a canceled plan still go through', async () => {
   const body = Object.assign({ kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13 }, family);
   const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
