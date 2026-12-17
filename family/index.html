@@ -521,7 +521,8 @@ function scheduleC(p,nm){
   const exp=p.expired&&p.expired.n?`<p class="ch-mkl" style="opacity:.75"><i></i>${p.expired.n} make-up credit${p.expired.n===1?'':'s'} expired at the end of ${esc(mkMonth(p.expired.month))}. Credits do not move to the next month.</p>`:'';
   /* Brief 2E (Dec 17, 2026): the package, "7 of 10 left, expires Mar 17"; with none left, the way to buy more */
   const pkg=p.pack?(p.pack.left>0?`<p class="ch-mkl"><i></i>${p.pack.left} of ${p.pack.of} sessions left${p.pack.expires?' · expires '+esc(new Date(p.pack.expires+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})):''}</p>`:`<p class="ch-mkl"><i></i>No sessions left in the package.</p><div class="rowx" style="margin:6px 0 4px"><a class="ch-sm" href="/enroll?p=${encodeURIComponent(p.pack.program||'')}">Buy a package or a session</a></div>`):'';
-  const mk=pkg+(mkTxt.length?`<p class="ch-mkl"><i></i>${mkTxt.map(x=>esc(x.t)).join(' · ')}</p>`:'')+exp;   // Nov 23: closed, one plain line; the details and the button are inside the open schedule
+  const wkB=p.week&&p.week.open&&(p.week.days||[]).length?`<button type="button" class="ch-sm ch-so" data-wk-open>Book my week${p.week.booked?' · '+p.week.booked+' booked':''}</button>`:'';
+  const mk=pkg+wkB+(mkTxt.length?`<p class="ch-mkl"><i></i>${mkTxt.map(x=>esc(x.t)).join(' · ')}</p>`:'')+exp;   // Nov 23: closed, one plain line; the details and the button are inside the open schedule
   /* One bubble (Nov 22, 2026): this sits inside Next session. Closed, it is the make-up line, what is coming and one button; open, the full calendar. */
   const rest=soon.filter((x,k)=>k>0).slice(0,3);const shortList=rest.length?`<ul class="ch-soon">${rest.map(x=>`<li><i class="${x.k}"></i><b>${esc(x.iso===me.today?'Today':new Date(x.iso+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}))}</b><span>${esc(x.what)}${x.time?' · '+esc(x.time):''}</span></li>`).join('')}</ul>`:'';
   const mkAny=!flex&&Object.values(p.makeupsByMonth||{}).some(v=>v.left>0);const canHere=MKMODE?cells.filter(c=>/class="[^"]*\bcan\b/.test(c)).length:0;
@@ -530,7 +531,7 @@ function scheduleC(p,nm){
   const brks=(me.breaks||[]).filter(b=>b.from.slice(0,7)<=CALMON&&b.to.slice(0,7)>=CALMON);const brkNote=brks.map(b=>`<p class="ch-brk"><i></i><span><b>${esc(new Date(b.from+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}))} to ${esc(new Date(b.to+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}))} · ${esc(b.label)}.</b> No program sessions.${b.camp?` <a href="/enroll?camp=${esc(b.camp.id)}">${esc(b.camp.title)} runs then</a>.`:''}</span></p>`).join('');
   const btn=flex?'':`<button type="button" class="ch-sm ch-so" data-cal-open aria-expanded="${open}">${open?'Close the schedule':'Open the schedule'}</button>`;
   if(!open)return `<div class="ch-sch" id="schedule">${mk}${shortList}${btn}</div>`;
-  return `<div class="ch-sch" id="schedule">${mk}<div class="ch-pan">${flex?`<p class="ch-s">Tap a day and pick the sessions ${nm} is coming to, or book a private. The academy sees it right away.</p>`:''}${monNav}<div class="ch-cal">${['M','T','W','T','F','S','S'].map(x=>`<b aria-hidden="true">${x}</b>`).join('')}${cells.join('')}</div>${MKMODE?'<div class="ch-key"><span><i class="can"></i>Open for the make-up</span><span><i></i>Training</span></div>':key}${brkNote}${pick}${MKMODE?'':list}</div>${btn}</div>`.replace('<div class="ch-pan">','<div class="ch-pan">'+mkBtn).replace('<div class="ch-sch" id="schedule">'+mk,'<div class="ch-sch" id="schedule">'+pkg);
+  return `<div class="ch-sch" id="schedule">${mk}<div class="ch-pan">${flex?`<p class="ch-s">Tap a day and pick the sessions ${nm} is coming to, or book a private. The academy sees it right away.</p>`:''}${monNav}<div class="ch-cal">${['M','T','W','T','F','S','S'].map(x=>`<b aria-hidden="true">${x}</b>`).join('')}${cells.join('')}</div>${MKMODE?'<div class="ch-key"><span><i class="can"></i>Open for the make-up</span><span><i></i>Training</span></div>':key}${brkNote}${pick}${MKMODE?'':list}</div>${btn}</div>`.replace('<div class="ch-pan">','<div class="ch-pan">'+mkBtn).replace('<div class="ch-sch" id="schedule">'+mk,'<div class="ch-sch" id="schedule">'+pkg+wkB);
 }
 /* Messages (Nov 17, 2026): the coaches linked to each player, and Admin for registration, billing and the account. */
 function messagesC(active,sel){
@@ -760,6 +761,28 @@ function prPaint(){let el=document.getElementById('pr');if(!PR){if(el)el.remove(
     else{const ml=(document.querySelector('[data-pr-m][aria-pressed="true"]')||{}).textContent||PR.from;when=(PR.type==='pause'?'Pause from ':'Cancel before ')+ml;
       text=(PR.type==='pause'?'Pause the plan of '+p.name+' from the 1st of '+ml+'.':'Cancel the plan of '+p.name+': '+ml+' is not to be charged.')+(PR.why?' Reason: '+PR.why+'.':'')+(PR.note?' Note: '+PR.note:'')}
     try{await api('request',{kind:PR.type,player:PR.pid,text,when});me=await api('me');if(!PR)return;PR.busy=false;PR.done=true;render();prPaint()}catch(x){if(!PR)return;PR.busy=false;PR.err=x.message;prPaint()}};
+}
+/* Brief 2F (Dec 17, 2026), "Book my week": next week in two taps. The sheet opens with last week's sessions already picked (or what is
+   booked for next week), the parent confirms. Open until Sunday 6 PM; after that a day is booked on the calendar. */
+let WK=null;
+function wkOpen(pid){const p=(me.players||[]).find(q=>q.id===pid);if(!p||!p.week)return;const by={};(p.days||[]).forEach(d=>{if(d.kind==='book')by[d.date]=d.sessions||[]});
+  const any=p.week.days.some(d=>(by[d]||[]).length);const picks={};
+  p.week.days.forEach(d=>{const prev=ymd(new Date(new Date(d+'T12:00:00').getTime()-7*864e5));picks[d]=((any?by[d]:by[prev])||[]).slice()});
+  WK={pid,picks,busy:false,err:'',done:null};wkPaint()}
+function wkClose(){WK=null;wkPaint()}
+function wkPaint(){let el=document.getElementById('wk');if(!WK){if(el)el.remove();return}if(!el){el=document.createElement('div');el.id='wk';el.className='nc';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Book my week');document.body.appendChild(el)}
+  const p=(me.players||[]).find(q=>q.id===WK.pid);if(!p||!p.week){WK=null;el.remove();return}const nm=esc(p.shortName||String(p.name||'').split(' ')[0]);
+  const n=Object.values(WK.picks).reduce((a,b)=>a+b.length,0);const ses=p.sessions||[];const dl=(d,o)=>new Date(d+'T12:00:00').toLocaleDateString('en-US',o);let h='';
+  if(WK.done)h=`<div class="nc-ok" aria-hidden="true">✓</div><h2>Week booked</h2><div class="nc-o" role="status"><b>${WK.done.sessions} session${WK.done.sessions===1?'':'s'} for the week of ${esc(dl(p.week.monday,{month:'short',day:'numeric'}))}</b>The academy knows. You can change it here until Sunday at 6 PM.</div><button type="button" class="ch-btn" data-wk-x>Done</button>`;
+  else h=`<span class="nc-k">${nm} · week of ${esc(dl(p.week.monday,{month:'short',day:'numeric'}))}</span><h2>Book my week</h2>${p.week.days.map(d=>`<div class="nc-l">${esc(dl(d,{weekday:'long',month:'short',day:'numeric'}))}</div><div class="nc-r" style="grid-template-columns:repeat(${Math.max(1,Math.min(4,ses.length))},1fr)" role="group" aria-label="${esc(dl(d,{weekday:'long'}))}">${ses.map(m=>`<button type="button" data-wk-s="${d}|${esc(m.id)}" aria-pressed="${(WK.picks[d]||[]).includes(m.id)}" aria-label="${esc(m.time+' '+m.label)}">${esc(m.time)}</button>`).join('')}</div>`).join('')}
+    ${p.pack?`<div class="nc-o no" role="status"><b>${p.pack.left} session${p.pack.left===1?'':'s'} left in the package</b>Sessions booked are held from it.</div>`:''}${WK.err?`<div class="nc-e" role="alert">${esc(WK.err)}</div>`:''}
+    <button type="button" class="ch-btn" data-wk-go ${WK.busy?'disabled':''}>${WK.busy?'Booking…':n?'Confirm '+n+' session'+(n===1?'':'s'):'Confirm: no sessions next week'}</button><button type="button" class="ch-btn line" data-wk-x>Not now</button>`;
+  el.innerHTML=`<div class="nc-in">${h}</div>`;
+  el.onclick=(e)=>{if(e.target===el&&!WK.busy)wkClose()};
+  el.querySelectorAll('[data-wk-x]').forEach(b=>b.onclick=wkClose);
+  el.querySelectorAll('[data-wk-s]').forEach(b=>b.onclick=()=>{const [d,id]=b.dataset.wkS.split('|');const a=WK.picks[d]||[];WK.picks[d]=a.includes(id)?a.filter(x=>x!==id):a.concat(id);WK.err='';const y=el.firstElementChild.scrollTop;wkPaint();const c=document.querySelector('#wk .nc-in');if(c)c.scrollTop=y});
+  const go=el.querySelector('[data-wk-go]');if(go)go.onclick=async()=>{if(WK.busy)return;WK.busy=true;WK.err='';wkPaint();
+    try{const o=await api('days',{player:WK.pid,action:'week',picks:WK.picks});me=await api('me');if(!WK)return;WK.busy=false;WK.done=o;render();wkPaint()}catch(x){if(!WK)return;WK.busy=false;WK.err=x.message;wkPaint()}};
 }
 /* "Not coming" asks first and says what the cancel does (F-78, R-018, Dec 16, 2026): the day chosen stays on screen, nothing is sent until Yes */
 let AWAYASK='';
@@ -1096,6 +1119,7 @@ function render(){
   app.querySelectorAll('[data-day-do]').forEach(b=>b.onclick=()=>{const a=b.dataset.dayDo;const d=CALSEL;if(a==='back'){ncOpen(SEL,d,'back');return}if(a==='nomakeup'){mkCancelOpen(SEL,d);return}if(a==='makeup'){mkOpen(SEL,d.slice(0,7));return}b.disabled=true;AWAYASK='';if(a==='makeup')MKMODE=false;const y=window.scrollY;
     daysDo(a==='book'?{action:a,date:d,sessions:PICK||[]}:{action:a,date:d},a==='book'?((PICK||[]).length?'Booked. The academy knows.':'Taken off.'):a==='away'?'Marked away. The academy knows.':a==='back'?'Counted in again.':a==='makeup'?'Make-up day added.':'Make-up day removed.').then(()=>window.scrollTo(0,y))});
   app.querySelectorAll('[data-mk-go]').forEach(b=>b.onclick=()=>mkOpen(SEL,CALMON||''));
+  app.querySelectorAll('[data-wk-open]').forEach(b=>b.onclick=()=>wkOpen(SEL));
   app.querySelectorAll('[data-mk-x]').forEach(b=>b.onclick=()=>{MKMODE=false;CALSEL='';const y=window.scrollY;render();window.scrollTo(0,y)});
   app.querySelectorAll('[data-mon]').forEach(b=>b.onclick=()=>{const [y0,m0]=CALMON.split('-').map(Number);const d=new Date(y0,m0-1+Number(b.dataset.mon),1,12);CALMON=ymd(d).slice(0,7);CALSEL='';const y=window.scrollY;render();window.scrollTo(0,y)});
   app.querySelectorAll('[data-book]').forEach(b=>b.onclick=()=>bkOpen(b.dataset.book,b.dataset.bookDay));
