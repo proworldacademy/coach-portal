@@ -661,9 +661,21 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         const ref = ctx.db.doc('familyRequests/' + S.clean(b.id, 80)); const d = await ref.get(); if (!d.exists) throw S.err(404, 'request', 'That request is not on file.');
         const r = d.data() || {}; if ((r.state || 'open') !== 'open') throw S.err(400, 'done', 'That request is already done.');
         await ref.set({ status: 'approved', approvedAt: Date.now(), approvedBy: who.email }, { merge: true });
-        const what = { pause: 'pause the plan', cancel: 'cancel the plan', days: 'change the training days' }[r.kind] || 'make the change'; const short = r.playerName ? ROSTER.shortName(r.playerName) : 'your player';
+        const what = { pause: 'pause the plan', cancel: 'cancel the plan', days: 'change the training days', program: 'change the program or plan' }[r.kind] || 'make the change'; const short = r.playerName ? ROSTER.shortName(r.playerName) : 'your player';
         if (r.email) { try { const said = `Your request to ${what} for ${short} is approved. Admin makes the change and marks it done in the app.`; await schedDeps(ctx.db).tellFamily(r.email, { subject: 'ProWorld: your request is approved', text: `${said}\n\nProWorld Academy`, push: { title: 'Request approved', body: said, url: '/family#requests', tag: 'request' } }); } catch (e) { /* the status shows in the app */ } }
         logger.info('family request approved', { id: d.id, by: who.email, kind: r.kind });
+        return send(res, 200, { ok: true });
+      }
+      /* A family request is marked done by Admin: the family is told behind the bell and by e-mail, with Admin's line if there is one (Dec 17, 2026: the parent screen says "you get a notice", and for Done nothing was sent). */
+      if (route === 'POST /admin/request/done') {
+        if (!(who.owner || who.admin || who.role === 'desk' || who.billing)) throw S.err(403, 'admin', 'Admin only.');
+        const ref = ctx.db.doc('familyRequests/' + S.clean(b.id, 80)); const d = await ref.get(); if (!d.exists) throw S.err(404, 'request', 'That request is not on file.');
+        const r = d.data() || {}; if ((r.state || 'open') !== 'open') return send(res, 200, { ok: true, already: true });
+        const reply = S.clean(b.reply, 300);
+        await ref.set({ state: 'done', reply, repliedAt: Date.now(), repliedBy: who.email }, { merge: true });
+        const what = { pause: 'pause the plan', cancel: 'cancel the plan', days: 'change the training days', program: 'change the program or plan', court: 'reserve a court', private: 'book a private lesson', makeup: 'place a make-up day' }[r.kind] || ''; const short = r.playerName ? ROSTER.shortName(r.playerName) : '';
+        if (r.email) { try { const said = `${what ? 'Your request to ' + what + (short ? ' for ' + short : '') : 'Your request'} is done.${reply ? ' Admin: ' + reply : ''}`; await schedDeps(ctx.db).tellFamily(r.email, { subject: 'ProWorld: your request is done', text: `${said}\n\nProWorld Academy`, push: { title: 'Request done', body: said.slice(0, 180), url: '/family#requests', tag: 'request' } }); } catch (e) { /* the status shows in the app */ } }
+        logger.info('family request done', { id: d.id, by: who.email, kind: r.kind });
         return send(res, 200, { ok: true });
       }
       /* Admin adds a make-up credit by hand, with a reason (brief 2C, R-030): same-month rule, the family is told, the reason is kept. */
