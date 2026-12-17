@@ -29,6 +29,16 @@
 .rowx.between{justify-content:space-between}
 .who{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-2);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 6px 4px 14px;backdrop-filter:blur(10px);flex:none;max-width:48vw}
 .who span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fc-g{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:10px 0 4px}
+.fc-g i{font-style:normal;font-size:10.5px;letter-spacing:.08em;color:var(--muted);text-align:center;padding:2px 0}
+.fc-g button{aspect-ratio:1/1;min-height:40px;border:1px solid var(--line);border-radius:10px;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--ink);font-size:13px}
+.fc-g button:disabled{opacity:.35}
+.fc-g button.today{border-color:var(--ink)}
+.fc-g button[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.fc-g u{display:flex;gap:2px;height:5px;text-decoration:none}
+.fc-g s{width:5px;height:5px;border-radius:50%;background:#0A0A0A;text-decoration:none}
+.fc-g button[aria-pressed="true"] s{background:#E2FE78}
+.fc-g s.aw{background:transparent;border:1px solid currentColor}
 .who-i{flex:none;width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;letter-spacing:.02em}
 .who button{color:var(--muted);border:1px solid var(--line-2);border-radius:999px;padding:5px 10px;font-size:11.5px;white-space:nowrap;transition:.2s}
 .who button:hover{border-color:var(--ink);color:var(--ink)}
@@ -820,16 +830,22 @@ function fcPaint(){let el=document.getElementById('fc');if(!FC){if(el)el.remove(
   const wdays=[0,1,2,3,4,5,6].map(i=>ymd(new Date(mon0.getTime()+(wk*7+i)*864e5)));const sd=(d)=>new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});
   const weekNav=`<div class="ch-mon" style="margin:8px 0 2px"><button type="button" data-fc-wk="-1" ${wk>0?'':'disabled'} aria-label="Week before">‹</button><b>${esc(sd(wdays[0]))} to ${esc(sd(wdays[6]))}</b><button type="button" data-fc-wk="1" ${wk<3?'':'disabled'} aria-label="Week after">›</button></div>`;
   const weekRows=wdays.map(d=>{const its=items.filter(x=>x.date===d);return dayHead(d)+(its.length?its.map(line).join(''):`<p class="n" style="margin:4px 0 0">${d<me.today?'Past':'Nothing booked'}</p>`)}).join('');
-  const rows=FC.view==='list'?items.map(x=>{const head=x.date!==last?dayHead(x.date):'';last=x.date;return head+line(x)}).join(''):weekNav+weekRows;
+  /* the month view (brief c-7): the four weeks as a grid, a dot per booking; a tap on a day lists what is on it */
+  const mdays=[];for(let i=0;i<28;i++)mdays.push(ymd(new Date(mon0.getTime()+i*864e5)));const lastDay=ymd(new Date(t0.getTime()+27*864e5));
+  if(FC.view==='month'&&!FC.day)FC.day=String(me.today);
+  const monthGrid=`<div class="fc-g" role="grid" aria-label="Four weeks">${['M','T','W','T','F','S','S'].map(x=>`<i aria-hidden="true">${x}</i>`).join('')}${mdays.map(d=>{const its=items.filter(x=>x.date===d);const off=d<me.today||d>lastDay;return `<button type="button" data-fc-day="${d}" ${off?'disabled':''} aria-pressed="${FC.day===d}" class="${d===me.today?'today':''}" aria-label="${esc(dl(d))}, ${its.length?its.length+' booked':'nothing booked'}"><b>${Number(d.slice(8))}</b><u>${its.slice(0,3).map(x=>`<s class="${x.kind==='away'?'aw':''}"></s>`).join('')}</u></button>`}).join('')}</div>`;
+  const monthDay=FC.day?dayHead(FC.day)+((items.filter(x=>x.date===FC.day).map(line).join(''))||'<p class="n" style="margin:4px 0 0">Nothing booked</p>'):'';
+  const rows=FC.view==='list'?items.map(x=>{const head=x.date!==last?dayHead(x.date):'';last=x.date;return head+line(x)}).join(''):FC.view==='month'?monthGrid+monthDay:weekNav+weekRows;
   /* make-up credits as chips (c-7, step 6): one per child who has credits to place; a tap opens the make-up picker */
   const credits=(me.players||[]).filter(p=>p.status!=='finished'&&(p.makeupsLeft||0)>0&&(!FC.who||FC.who===p.id)).map(p=>`<button type="button" class="ch-sm ch-so" style="margin:6px 6px 0 0" data-fc-mk="${esc(p.id)}">${esc(p.shortName||String(p.name||'').split(' ')[0])} · ${p.makeupsLeft} make-up credit${p.makeupsLeft===1?'':'s'}${p.makeupsUntil?' · use by '+esc(sd(p.makeupsUntil)):''}</button>`).join('');
   const chips=names.length>1?`<div class="chips" role="group" aria-label="Who" style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px">${[{who:'',name:'Everyone'}].concat(names).map(n=>`<button type="button" class="ch-btn${FC.who===n.who?'':' line'}" style="width:auto;padding:8px 14px" data-fc-who="${esc(n.who)}" aria-pressed="${FC.who===n.who}">${esc(n.name)}</button>`).join('')}</div>`:'';
-  const views=`<div role="group" aria-label="View" style="display:flex;gap:6px;margin:10px 0 0">${[['week','Week'],['list','List']].map(([k,l])=>`<button type="button" class="ch-btn${FC.view===k?'':' line'}" style="width:auto;padding:8px 14px" data-fc-view="${k}" aria-pressed="${FC.view===k}">${l}</button>`).join('')}</div>`;
+  const views=`<div role="group" aria-label="View" style="display:flex;gap:6px;margin:10px 0 0">${[['week','Week'],['month','Month'],['list','List']].map(([k,l])=>`<button type="button" class="ch-btn${FC.view===k?'':' line'}" style="width:auto;padding:8px 14px" data-fc-view="${k}" aria-pressed="${FC.view===k}">${l}</button>`).join('')}</div>`;
   el.innerHTML=`<div class="nc-in"><span class="nc-k">The next four weeks</span><h2>Family calendar</h2>${views}${chips}${credits?`<div>${credits}</div>`:''}${rows||'<div class="nc-o" role="status"><b>Nothing booked yet</b>Sessions, privates and courts show here as soon as they are on the schedule.</div>'}<div style="display:grid;gap:8px;margin-top:16px">${items.length?'<button type="button" class="ch-btn line" data-fc-ics>Add to my calendar</button>':''}<button type="button" class="ch-btn" data-fc-x>Done</button></div></div>`;
   el.onclick=(e)=>{if(e.target===el){FC=null;fcPaint()}};
   el.querySelectorAll('[data-fc-x]').forEach(b=>b.onclick=()=>{FC=null;fcPaint()});
   el.querySelectorAll('[data-fc-who]').forEach(b=>b.onclick=()=>{FC.who=b.dataset.fcWho;fcPaint()});
   el.querySelectorAll('[data-fc-view]').forEach(b=>b.onclick=()=>{FC.view=b.dataset.fcView;fcPaint()});
+  el.querySelectorAll('[data-fc-day]').forEach(b=>b.onclick=()=>{FC.day=b.dataset.fcDay;fcPaint()});
   el.querySelectorAll('[data-fc-wk]').forEach(b=>b.onclick=()=>{FC.wk=Math.max(0,Math.min(3,(FC.wk||0)+Number(b.dataset.fcWk)));fcPaint()});
   el.querySelectorAll('[data-fc-mk]').forEach(b=>b.onclick=()=>{const pid=b.dataset.fcMk;MKBACK=Object.assign({},FC);FC=null;fcPaint();SEL=pid;render();mkOpen(pid,String(me.today).slice(0,7))});
   el.querySelectorAll('[data-fc-go]').forEach(b=>b.onclick=()=>{const [pid,iso]=b.dataset.fcGo.split('|');FC=null;fcPaint();SEL=pid;CALOPEN[pid]=true;CALMON=iso.slice(0,7);CALSEL=iso;MKMODE=false;render();const sc=document.getElementById('schedule');if(sc)sc.scrollIntoView({behavior:'smooth',block:'start'})});
