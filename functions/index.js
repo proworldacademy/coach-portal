@@ -19,7 +19,7 @@ const LEDGER = require('./lib/ledger');
    and Admin bills it by hand, as today. */
 function privateDeps(db, stripe) {
   return { tellCoach: (name, text) => LESSONS.tellCoach(db, name, text), tellDesk: (text) => NOTIFY.slack(db, 'desk', '*Private*', [text]),
-    tellFamily: async (email, m) => { try { await PUSH.send(db, [email], m.push); } catch (e) { /* no phone on */ } try { await NOTICES.personal(db, email, m.push); } catch (e) { /* the bell misses one line */ } await MAIL.send(db, { to: email, subject: m.subject, text: m.text }); },
+    tellFamily: async (email, m) => { try { await PUSH.send(db, [email], m.push); } catch (e) { /* no phone on */ } try { await NOTICES.personal(db, email, m.push); } catch (e) { /* the bell misses one line */ } await MAIL.send(db, { to: email, subject: m.subject, text: await helloName(db, email, m.text) }); },
     charge: async (email, cents, label, id) => {
       const set = await FAMILY.inAppSettings(db); let on = set.inApp.families[String(email || '').toLowerCase()] === true;
       if (!on) { try { const found = await FAMILY.findPlayers(db, stripe, email); on = (found.players || []).some((p) => FAMILY.billedInApp(set, p, email)); } catch (e) { on = false; } }
@@ -33,6 +33,11 @@ function privateDeps(db, stripe) {
 }
 /* The adults of a family (F-40, Dec 17, 2026): an adult player added by one parent shows for every sign-in of the same family.
    The family is the e-mails on its players' own contact records (the main one and the sign-ins the family added), nothing wider. */
+/* F-37 (App Testing): academy e-mails opened with a bare "Hello,". With a name on the client profile it greets by first name. */
+async function helloName(db, email, text) {
+  const t = String(text || ''); if (!/^Hello,\n/.test(t)) return t;
+  try { const c = await CLIENT.get(db, email); const first = S.clean(String((c && c.name) || '').trim().split(/\s+/)[0], 30); return first && /^[\p{L}'-]+$/u.test(first) ? t.replace(/^Hello,/, `Hello ${first},`) : t; } catch (e) { return t; }
+}
 async function familyPeople(db, email, players) {
   const low = (v) => String(v || '').trim().toLowerCase(); const ems = new Set([low(email)]);
   for (const p of players || []) { try { const c = await db.doc(`players/${p.id}/private/contact`).get(); const d = c.exists ? (c.data() || {}) : {}; if (d.email) ems.add(low(d.email)); for (const l of (Array.isArray(d.logins) ? d.logins : [])) if (l && l.email) ems.add(low(l.email)); } catch (e) { /* this player adds nobody */ } }
@@ -81,7 +86,7 @@ async function ownerEmails(db) { const out = new Set(); try { (await db.collecti
 async function directorEmails(db) { const out = new Set(); try { (await db.collection('groups').get()).docs.forEach((d) => ((d.data() || {}).directors || []).forEach((e) => out.add(String(e).toLowerCase()))); } catch (e) { /* none */ } return Array.from(out); }
 function schedDeps(db) { const many = async (emails, title, text, url) => { for (const e of emails) { try { await TEAM.direct(db, e, text); } catch (err) { /* next */ } } try { if (emails.length) await PUSH.send(db, emails, { title, body: text.slice(0, 180), url, tag: 'schedule' }); } catch (err) { /* no phone on */ } };
   return { tellCoach: (name, text) => LESSONS.tellCoach(db, name, text), tellDesk: (text) => NOTIFY.slack(db, 'desk', '*Schedule*', [text]),
-    tellFamily: async (email, m) => { try { await PUSH.send(db, [email], m.push); } catch (e) { /* no phone on */ } try { await NOTICES.personal(db, email, m.push); } catch (e) { /* the bell misses one line */ } await MAIL.send(db, { to: email, subject: m.subject, text: m.text }); },
+    tellFamily: async (email, m) => { try { await PUSH.send(db, [email], m.push); } catch (e) { /* no phone on */ } try { await NOTICES.personal(db, email, m.push); } catch (e) { /* the bell misses one line */ } await MAIL.send(db, { to: email, subject: m.subject, text: await helloName(db, email, m.text) }); },
     tellOwners: async (text) => many(await ownerEmails(db), 'Time off request', text, '/portal#/calendar'),
     tellStaff: async (text) => { try { await NOTIFY.slack(db, 'desk', '*Rain*', [text]); } catch (e) { /* next */ } await many(Array.from(new Set((await ownerEmails(db)).concat(await directorEmails(db)))), 'Rain', text, '/backend'); } }; }
 const NEWS = require('./lib/news');
