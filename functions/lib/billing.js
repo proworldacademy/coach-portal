@@ -22,6 +22,8 @@ const money = (c) => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toLocaleStri
 const catOf = (kind, label, sub) => sub ? 'tuition' : /private|lesson/i.test(String(kind) + ' ' + String(label)) ? 'private' : 'extra';
 const monthOf = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
 
+/* what a line says about itself (brief c-3: every charge with its status) */
+const statusOf = (paid, refunded) => (!refunded ? 'Paid' : refunded >= paid ? 'Refunded' : 'Partly refunded');
 async function activity(stripe, customers, opts) {
   opts = opts || {}; const today = opts.today || CAL.todayET();
   const from = isDate(opts.from) ? opts.from : CAL.addDays(today, -BACK_DAYS); const to = isDate(opts.to) ? opts.to : today;
@@ -30,7 +32,8 @@ async function activity(stripe, customers, opts) {
   if (!stripe) return { from, to, items };
   for (const c of customers || []) {
     const byPi = {};                                            // payment intent → what was refunded and the receipt
-    try { let n = 0; for await (const ch of stripe.charges.list({ customer: c.id, created, limit: 100 })) { if (n++ > 300) break; const pi = typeof ch.payment_intent === 'string' ? ch.payment_intent : (ch.payment_intent && ch.payment_intent.id); if (pi && ch.status === 'succeeded') byPi[pi] = { refunded: ch.amount_refunded || 0, receipt: ch.receipt_url || '' }; } } catch (e) { /* no refunds known */ }
+    try { let n = 0; for await (const ch of stripe.charges.list({ customer: c.id, created, limit: 100 })) { if (n++ > 300) break; const pi = typeof ch.payment_intent === 'string' ? ch.payment_intent : (ch.payment_intent && ch.payment_intent.id); if (pi && ch.status === 'succeeded') { const cd = (ch.payment_method_details && ch.payment_method_details.card) || {}; byPi[pi] = { refunded: ch.amount_refunded || 0, receipt: ch.receipt_url || '', card: cd.last4 ? String(cd.brand || 'card').replace(/^./, (x) => x.toUpperCase()) + ' ' + cd.last4 : '', number: ch.receipt_number || '', ch }; } } } catch (e) { /* no refunds known */ }
+    const usedPi = new Set();
     try {
       let n = 0;
       for await (const inv of stripe.invoices.list({ customer: c.id, status: 'paid', created, limit: 100, expand: ['data.payments'] })) {
@@ -40,8 +43,8 @@ async function activity(stripe, customers, opts) {
         const label = sub ? (sm.program_name || first(inv.description) || 'Tuition') + ', ' + monthOf(date) + ' tuition'
           : m.kind === 'late_fee' ? 'Late fee' : first(inv.description) || first(line && line.description) || 'Payment';
         let pi = ''; try { const p = inv.payments && inv.payments.data && inv.payments.data.find((x) => x.payment && x.payment.payment_intent); pi = p ? (typeof p.payment.payment_intent === 'string' ? p.payment.payment_intent : p.payment.payment_intent.id) : (typeof inv.payment_intent === 'string' ? inv.payment_intent : ''); } catch (e) { pi = ''; }
-        const r = byPi[pi] || {};
-        items.push({ id: inv.id, date, at: inv.created, label: S.clean(label, 120), player: nameOf(sm.player || m.player), cat: catOf(m.kind, label, sub), cents: inv.amount_paid, refunded: r.refunded || 0, receipt: inv.invoice_pdf || inv.hosted_invoice_url || r.receipt || '' });
+        const r = byPi[pi] || {}; if (pi) usedPi.add(pi);
+        items.push({ id: inv.id, date, at: inv.created, label: S.clean(label, 120), player: nameOf(sm.player || m.player), cat: catOf(m.kind, label, sub), cents: inv.amount_paid, refunded: r.refunded || 0, receipt: inv.invoice_pdf || inv.hosted_invoice_url || r.receipt || '', card: r.card || '', number: inv.number || r.number || '', status: statusOf(inv.amount_paid, r.refunded) });
       }
     } catch (e) { /* no invoices */ }
     try {
@@ -51,10 +54,16 @@ async function activity(stripe, customers, opts) {
         if (s.mode !== 'payment' || s.payment_status !== 'paid' || s.invoice || !(s.amount_total > 0) || s.created < created.gte || s.created > created.lte) continue;
         const m = s.metadata || {}; const li = s.line_items && s.line_items.data && s.line_items.data[0];
         const label = first(li && li.description) || (m.kind === 'court-rental' ? 'Court rental' : 'Payment'); const pi = typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent && s.payment_intent.id) || '';
-        const r = byPi[pi] || {};
-        items.push({ id: s.id, date: CAL.dateOfUnixET(s.created), at: s.created, label: S.clean(label, 120), player: nameOf(m.player), cat: catOf(m.kind, label, false), cents: s.amount_total, refunded: r.refunded || 0, receipt: r.receipt || '' });
+        const r = byPi[pi] || {}; if (pi) usedPi.add(pi);
+        items.push({ id: s.id, date: CAL.dateOfUnixET(s.created), at: s.created, label: S.clean(label, 120), player: nameOf(m.player), cat: catOf(m.kind, label, false), cents: s.amount_total, refunded: r.refunded || 0, receipt: r.receipt || '', card: r.card || '', number: r.number || '', status: statusOf(s.amount_total, r.refunded) });
       }
     } catch (e) { /* no purchases */ }
+    /* a start month paid in the app with the card on file (Dec 17, 2026) has no payment page and no invoice: its charge is the line */
+    for (const [pi, r] of Object.entries(byPi)) {
+      const ch = r.ch; const m = (ch && ch.metadata) || {}; if (usedPi.has(pi) || !ch || m.paid_with !== 'card-on-file' || !(ch.amount > 0)) continue;
+      const label = m.kind === 'program' ? (first(ch.description) || m.program_name || 'Tuition') + ', first month' : first(ch.description) || 'Payment';
+      items.push({ id: ch.id, date: CAL.dateOfUnixET(ch.created), at: ch.created, label: S.clean(label, 120), player: nameOf(m.player), cat: catOf(m.kind, label, true), cents: ch.amount, refunded: r.refunded || 0, receipt: r.receipt || '', card: r.card || '', number: r.number || '', status: statusOf(ch.amount, r.refunded) });
+    }
   }
   items.sort((a, b) => b.at - a.at);
   return { from, to, items };
