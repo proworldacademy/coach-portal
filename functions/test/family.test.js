@@ -601,3 +601,18 @@ test('the $1 Tester package: a player whose plan is a Tester package books the T
   const out = await FAMILY.days(db, who, { player: 'ft-liam-r', action: 'book', date: '2027-01-12', sessions: ['tst'] }, players, { today });
   assert.equal(out.pack.left, 3);
 });
+
+test('F-38: a second parent is greeted by the name the family gave her, never by the cardholder of the main e-mail', async () => {
+  wire();
+  const db = fakeDb(seedRoster()); const stripe = fakeStripe({ prices: PRICES });
+  await paidEnrollment(stripe, db);
+  const jane = await FAMILY.me(db, stripe, { email: 'jane.torres@example.com', name: '' }, { today: '2026-10-13' });
+  const ava = jane.players[0].id;
+  // the family adds a second sign-in for the same child
+  db._docs.set('familyLogins/sara@example.test', { players: [ava] });
+  const c = db._docs.get(`players/${ava}/private/contact`) || {}; db._docs.set(`players/${ava}/private/contact`, Object.assign({}, c, { logins: [{ email: 'sara@example.test', name: 'Sara Torres' }] }));
+  const sara = await FAMILY.me(db, stripe, { email: 'sara@example.test', name: '' }, { today: '2026-10-13' });
+  assert.deepEqual(sara.players.map((p) => p.name), ['Ava Torres']);
+  assert.equal(sara.name, 'Sara Torres');
+  assert.ok(jane.billing.customers.length >= 1 && sara.name !== jane.billing.customers[0].name);
+});
