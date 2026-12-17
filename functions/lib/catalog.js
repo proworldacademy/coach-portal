@@ -15,6 +15,7 @@ const PROGRAMS = [
       { id: 'halfday', label: 'Half Day', sub: 'Monthly · 2 hours tennis + 1 hour fitness a day, mornings', days: 5, monthly: 2450, lookup: 'fulltime_2027_halfday_monthly' },
       { id: 'fullday', label: 'Full Day', sub: 'Monthly · 4 hours tennis + fitness a day, mornings and afternoons', days: 5, monthly: 3650, lookup: 'fulltime_2027_fullday_monthly' },
       { id: 'fulldayprivates', label: 'Full Day + Privates', sub: 'Monthly · Full Day plus 8 private lessons a month', days: 5, monthly: 4600, lookup: 'fulltime_2027_fulldayprivates_monthly' },
+      { id: 'three', label: '3 Sessions a Week', sub: 'Monthly · three half-day sessions a week, on the days you pick', days: 3, monthly: 1650, lookup: 'fulltime_2027_3sessions_monthly' },   // F-106 (owners, Dec 17, 2026)
       { id: 'core', label: 'CORE Program (Half Day – 5 Days/week)', sub: 'Monthly · half day, 5 days a week', days: 5, monthly: 2950, lookup: 'fulltime_fall26_core_monthly', legacy: true },
       { id: 'intensive', label: 'INTENSIVE Program 9 (Full Day)', sub: 'Monthly · full day, 5 days a week', days: 5, monthly: 3950, lookup: 'fulltime_fall26_intensive_monthly', legacy: true }],
     weekly: [
@@ -27,7 +28,8 @@ const PROGRAMS = [
      The Fall 2026 Full Time lines under their own program: the same Stripe product and the same prices, so nothing new exists in Stripe.
      `alias` tells the catalog sync that the product and its start-month product belong to Full Time. A line both programs sell (the $725 week, the
      10-pack) is one price in Stripe: it is filed under Full Time, the first of the two, and a purchase reads "Full Time" on the receipt. */
-  { id: 'itf', alias: 'fulltime', name: 'ITF Pro', short: 'ITF Pro', product: 'prod_VSwdkFe4BriwDa', firstMonth: 'pw_firstmonth_fulltime', qbo: 'Full Time', sport: 'Tennis + Fitness + Mental training', ages: 'Ages 13 and over', time: '7:45 AM–7:00 PM',
+  /* hidden: true (owners, Dec 17, 2026, R-088, Q37): not on the public list until the 2027 ITF Pro price is confirmed; the link ?p=itf and the customized plan still work */
+  { id: 'itf', hidden: true, alias: 'fulltime', name: 'ITF Pro', short: 'ITF Pro', product: 'prod_VSwdkFe4BriwDa', firstMonth: 'pw_firstmonth_fulltime', qbo: 'Full Time', sport: 'Tennis + Fitness + Mental training', ages: 'Ages 13 and over', time: '7:45 AM–7:00 PM',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'For players on the ITF and pro pathway: the full four-pillar day, built around the tournament calendar.',
     /* Owners, Dec 16, 2026 (evening): ITF Pro sells exactly what the website and Play by Point show, the same three
        plans and the same Stripe prices as Full Time. The $2,950 and $3,950 plans, the $1,100 week, the $995 pack and
@@ -56,14 +58,16 @@ const PROGRAMS = [
     weekly: null,
     packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 1095, lookup: 'afterschool_2027_flex10' },
       { id: 'flex10_fall26', sessions: 10, label: '10 FLEX Sessions | Tennis Only (Fall 2026)', price: 995, lookup: 'afterschool_fall26_flex10', legacy: true }],   // not sold any more; kept so packs already bought are still read   // owners, Dec 16: $1,095 (website and Play by Point 2027); the single session stays $115
-    dropin: { label: 'Drop in (Tennis Only)', price: 115, lookup: 'afterschool_fall26_dropin' } },
+    dropin: { label: 'Drop in (Tennis Only)', price: 125, lookup: 'afterschool_2027_dropin' },          // F-108 (owners, Dec 17, 2026): $125
+    oldDropins: [{ label: 'Drop in (Tennis Only) (Fall 2026)', price: 115, lookup: 'afterschool_fall26_dropin' }] },
   { id: 'u10adv', name: '10 & Under Advanced | Fall 2026', short: '10U Advanced', product: 'prod_VSwfSjJ9qNDzc9', firstMonth: 'pw_firstmonth_u10adv', qbo: 'U10', sport: 'Tennis', ages: '10 & under', time: '4:30–6:00 PM',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'The competitive 10 & under group: orange and green ball, match play every week.',
     plans: [
       { id: '2', label: '2 Days per Week', days: 2, monthly: 525, lookup: 'u10adv_fall26_2d_monthly' },
       { id: '3', label: '3 Days per Week', days: 3, monthly: 745, lookup: 'u10adv_fall26_3d_monthly' },
       { id: '5', label: '5 Days per Week', days: 5, monthly: 1125, lookup: 'u10adv_fall26_5d_monthly' }],
-    weekly: null, packs: null, dropin: { label: '1 Session', price: 75, lookup: 'u10adv_fall26_dropin' } },
+    weekly: null, packs: null, dropin: { label: '1 Session', price: 85, lookup: 'u10_2027_dropin' },          // F-104 (owners, Dec 17, 2026): U10 single session $85
+    oldDropins: [{ label: '1 Session (Fall 2026)', price: 75, lookup: 'u10adv_fall26_dropin' }] },
   { id: 'u10path', name: '10 & Under Pathway | Fall 2026', short: '10U Pathway', product: 'prod_VSwfrBU79qetLs', firstMonth: 'pw_firstmonth_u10path', qbo: 'U10', sport: 'Tennis', ages: '10 & under', time: '4:30–6:00 PM',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'Red, orange and green ball. The ProWorld way into the game.',
     plans: [
@@ -120,17 +124,17 @@ const CAMPS = [
       { id: 'full', label: 'FULL DAY – DROP IN', price: 175, lookup: 'tg26_u10_full_dropin' }, { id: 'full3', label: '3 FULL DAYS', price: 450, lookup: 'tg26_u10_full3' }, { id: 'full4', label: '4 FULL DAYS', price: 575, lookup: 'tg26_u10_full4' },
       { id: 'sat', label: 'SATURDAY DROP IN', price: 60, lookup: 'tg26_u10_saturday_dropin' }] },
   /* Winter 2026 — Dec 21–31, Mon–Thu; closed Fri Dec 25 and Fri Jan 1; Thu Dec 24 and Thu Dec 31 are half days only. WEEKLY = one Mon–Thu week. */
-  { id: 'wi13', from: '2026-12-21', to: '2026-12-31', name: '13+ | Winter Camp 2026', product: 'prod_VUkyUXYiRwnVcY', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25', ages: 'Ages 13–25', blurb: 'Half day: morning tennis + fitness. Full day adds 2–4 PM tennis (Mon–Wed). Dec 24 and 31 half days only.',
+  { id: 'wi13', from: '2026-12-21', to: '2026-12-31', name: '13+ | Winter Camp 2026', product: 'prod_VUkyUXYiRwnVcY', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25 · Dec 24 and Dec 31 are half days only', ages: 'Ages 13–25', blurb: 'Half day: morning tennis + fitness. Full day adds 2–4 PM tennis (Mon–Wed). Dec 24 and 31 half days only.',
     options: [
       { id: 'half', label: 'HALF DAY – DROP IN', price: 175, lookup: 'wi26_13plus_half_dropin' }, { id: 'full', label: 'FULL DAY', price: 275, lookup: 'wi26_13plus_full_dropin' },
       { id: 'half3', label: '3 HALF DAYS', price: 450, lookup: 'wi26_13plus_half3' }, { id: 'half4', label: '4 HALF DAYS', price: 550, lookup: 'wi26_13plus_half4' },
       { id: 'full3', label: '3 FULL DAYS', price: 715, lookup: 'wi26_13plus_full3' }, { id: 'week', label: 'WEEKLY (Mon–Thu)', price: 795, lookup: 'wi26_13plus_week' }] },
-  { id: 'wiu13', from: '2026-12-21', to: '2026-12-31', name: 'U-13 | Winter Camp 2026', product: 'prod_VUkyFDuTo7pXai', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25', ages: 'Ages 10–12', blurb: 'Half day 9–12, full day 9–3 (Mon–Wed): athletic development, tennis, mental and match analysis. Dec 24 and 31 half days only.',
+  { id: 'wiu13', from: '2026-12-21', to: '2026-12-31', name: 'U-13 | Winter Camp 2026', product: 'prod_VUkyFDuTo7pXai', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25 · Dec 24 and Dec 31 are half days only', ages: 'Ages 10–12', blurb: 'Half day 9–12, full day 9–3 (Mon–Wed): athletic development, tennis, mental and match analysis. Dec 24 and 31 half days only.',
     options: [
       { id: 'half', label: 'HALF DAY – DROP IN', price: 150, lookup: 'wi26_u13_half_dropin' }, { id: 'full', label: 'FULL DAY', price: 250, lookup: 'wi26_u13_full_dropin' },
       { id: 'half3', label: '3 HALF DAYS', price: 350, lookup: 'wi26_u13_half3' }, { id: 'half4', label: '4 HALF DAYS', price: 400, lookup: 'wi26_u13_half4' },
       { id: 'full3', label: '3 FULL DAYS', price: 650, lookup: 'wi26_u13_full3' }, { id: 'week', label: 'WEEKLY (Mon–Thu)', price: 720, lookup: 'wi26_u13_week' }] },
-  { id: 'wiu10', from: '2026-12-21', to: '2026-12-31', name: 'U-10 | Winter Camp 2026', product: 'prod_VUkzheU15PadgU', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25', ages: '10 & under', blurb: 'Half day 9–12, full day 9–3 (Mon–Wed): athletic development, tennis, afternoon adventures. Dec 24 and 31 half days only.',
+  { id: 'wiu10', from: '2026-12-21', to: '2026-12-31', name: 'U-10 | Winter Camp 2026', product: 'prod_VUkzheU15PadgU', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25 · Dec 24 and Dec 31 are half days only', ages: '10 & under', blurb: 'Half day 9–12, full day 9–3 (Mon–Wed): athletic development, tennis, afternoon adventures. Dec 24 and 31 half days only.',
     options: [
       { id: 'half', label: 'HALF DAY – DROP IN', price: 125, lookup: 'wi26_u10_half_dropin' }, { id: 'half3', label: '3 HALF DAYS', price: 255, lookup: 'wi26_u10_half3' }, { id: 'half4', label: '4 HALF DAYS', price: 340, lookup: 'wi26_u10_half4' },
       { id: 'full', label: 'FULL DAY – DROP IN', price: 175, lookup: 'wi26_u10_full_dropin' }, { id: 'full3', label: '3 FULL DAYS', price: 450, lookup: 'wi26_u10_full3' }, { id: 'week', label: 'WEEKLY (Mon–Thu)', price: 515, lookup: 'wi26_u10_week' }] }
@@ -199,12 +203,16 @@ function plan(programId, planId) { const p = program(programId); return p ? p.pl
 /* The names a family reads (Antonio, Dec 16, 2026: "match the website"; plan R-002): no term label, and the young groups under
    the website's names: Tots (ages 2 to 4), U10 Pathway (5 to 10), U10 Advanced (7 to 10). The catalog `name` stays as it is:
    it is the Stripe product name and the key the Play by Point import matches on. */
-const DISPLAY = { u10adv: { name: 'U10 Advanced', short: 'U10 Advanced', ages: 'Ages 7–10' }, u10path: { name: 'U10 Pathway', short: 'U10 Pathway', ages: 'Ages 5–10' }, tots: { name: 'Tots', short: 'Tots', ages: 'Ages 2–4' } };
+/* F-104 (owners, Dec 17, 2026): only U8 and U10 remain. U8 (ages 2 to 8) is the program sold until now as U10 Pathway, at the same
+   prices; U10 (ages 7 to 10) is the one sold as U10 Advanced. Tots is not sold any more: its families move to U8 from January, by
+   Admin. The program ids and the Stripe prices stay, so plans already running are untouched. */
+const DISPLAY = { u10adv: { name: 'U10', short: 'U10', ages: 'Ages 7–10' }, u10path: { name: 'U8', short: 'U8', ages: 'Ages 2–8' }, tots: { name: 'Tots', short: 'Tots', ages: 'Ages 2–4' } };
+const RETIRED = ['tots'];                                                            // still read for plans already running, never offered
 function display(name) {
-  return String(name || '').replace(/\s*\|\s*Fall 2026/i, '').replace(/^10\s*&\s*Under\s+(Advanced|Pathway)\b/i, 'U10 $1').replace(/^10U\s+(Advanced|Pathway)\b/i, 'U10 $1').replace(/^4\s*&\s*Under\b/i, 'Tots').trim();
+  return String(name || '').replace(/\s*\|\s*Fall 2026/i, '').replace(/^(10\s*&\s*Under|10U|U10)\s+Advanced\b/i, 'U10').replace(/^(10\s*&\s*Under|10U|U10)\s+Pathway\b/i, 'U8').replace(/^4\s*&\s*Under\b/i, 'Tots').trim();
 }
 function publicCatalog(today) {
-  return { programs: PROGRAMS.map((p) => ({ id: p.id, name: (DISPLAY[p.id] || {}).name || display(p.name), short: (DISPLAY[p.id] || {}).short || display(p.short), sport: p.sport, ages: (DISPLAY[p.id] || {}).ages || p.ages, time: p.time, days: p.days, blurb: p.blurb, hidden: p.hidden === true,
+  return { programs: PROGRAMS.filter((p) => !RETIRED.includes(p.id)).map((p) => ({ id: p.id, name: (DISPLAY[p.id] || {}).name || display(p.name), short: (DISPLAY[p.id] || {}).short || display(p.short), sport: p.sport, ages: (DISPLAY[p.id] || {}).ages || p.ages, time: p.time, days: p.days, blurb: p.blurb, hidden: p.hidden === true,
     plans: p.plans.filter((x) => !x.legacy).map(({ id, label, sub, days, monthly, every }) => Object.assign({ id, label, sub, days, monthly }, every ? { every } : {})), weekly: (p.weekly || []).filter((w) => !w.legacy).map(({ id, label, price, lookup }) => ({ id, label, price, lookup })),
     packs: (p.packs || []).filter((k) => !k.legacy).map(({ id, sessions, label, price, lookup }) => ({ id, sessions, label, price, lookup })), dropin: p.dropin ? { label: p.dropin.label, price: p.dropin.price, lookup: p.dropin.lookup } : null, trial: p.trial ? { label: p.trial.label, price: p.trial.price, lookup: p.trial.lookup } : null })),
     camps: CAMPS.filter((c) => !today || !c.to || c.to >= today).map((c) => ({ id: c.id, name: c.name, dates: c.dates, ages: c.ages, blurb: c.blurb, options: c.options.map(({ id, label, price, lookup }) => ({ id, label, price, lookup })) })),

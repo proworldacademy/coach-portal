@@ -358,14 +358,15 @@ test('a player who trains every day the program runs has no make-up day; a part-
   assert.equal(FAMILY.everyDay(bySession), false, 'a player who books by the session is not on fixed days');
 });
 
-test('names a family reads (R-002): no term label; Tots, U10 Pathway, U10 Advanced as on the website; past camps are gone', () => {
+test('names a family reads (R-002, F-104): no term label; only U8 and U10 are offered, Tots is not sold any more; past camps are gone', () => {
   assert.equal(CAT.display('Afterschool | Fall 2026'), 'Afterschool');
-  assert.equal(CAT.display('10 & Under Pathway | Fall 2026'), 'U10 Pathway');
-  assert.equal(CAT.display('10U Advanced'), 'U10 Advanced');
+  assert.equal(CAT.display('10 & Under Pathway | Fall 2026'), 'U8');
+  assert.equal(CAT.display('10U Advanced'), 'U10'); assert.equal(CAT.display('U10 Pathway'), 'U8');
   assert.equal(CAT.display('4 & Under | Fall 2026'), 'Tots');
   assert.equal(CAT.display('Tester Program — staff test'), 'Tester Program — staff test');
   const pub = CAT.publicCatalog('2026-12-16'); const by = Object.fromEntries(pub.programs.map((p) => [p.id, p]));
-  assert.equal(by.u10path.name, 'U10 Pathway'); assert.equal(by.u10adv.name, 'U10 Advanced'); assert.equal(by.tots.name, 'Tots'); assert.equal(by.tots.ages, 'Ages 2–4');
+  assert.equal(by.u10path.name, 'U8'); assert.equal(by.u10path.ages, 'Ages 2–8'); assert.equal(by.u10adv.name, 'U10'); assert.equal(by.u10adv.dropin.price, 85); assert.equal(by.tots, undefined, 'Tots is not offered'); assert.ok(CAT.program('tots'), 'a Tots plan already running is still read');
+  assert.equal(by.afterschool.dropin.price, 125);
   assert.ok(pub.programs.every((p) => !/Fall 2026/.test(p.name)));
   assert.ok(pub.camps.every((c) => !/Thanksgiving/.test(c.name)), 'the Thanksgiving camps are over');
   assert.equal(CAT.program('u10path').name, '10 & Under Pathway | Fall 2026', 'the Stripe and Play by Point name is untouched');

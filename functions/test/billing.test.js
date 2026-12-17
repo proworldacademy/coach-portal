@@ -64,7 +64,9 @@ test('functions/index.js parses (it is never required by the tests, so a stray c
 
 test('every catalog line has a lookup key and the lines are unique', () => {
   const lines = CAT.oneTimeLines();
-  assert.equal(Object.keys(lines).length, 118);                                              // 94 Play by Point lines + the $1 test private + 18 winter camp lines + 3 Full Time 2027 lines
+  assert.equal(Object.keys(lines).length, 120);                                              // + the U10 $85 single and the Afterschool $125 drop-in (F-104, F-108)
+  assert.equal(lines.u10_2027_dropin.price, 85); assert.equal(lines.afterschool_2027_dropin.price, 125); assert.equal(lines.afterschool_fall26_dropin.price, 115); assert.equal(lines.u10adv_fall26_dropin.price, 75);
+  //                                              // 94 Play by Point lines + the $1 test private + 18 winter camp lines + 3 Full Time 2027 lines
   for (const p of CAT.PROGRAMS) for (const pl of p.plans) if (!pl.every) assert.match(pl.lookup, /_monthly$/);
   assert.equal(lines['lesson_tester_1p_60m'].price, 1); assert.equal(lines['lesson_tester_1p_60m'].qbo, 'Test');
   assert.ok(lines['tg26_u10_saturday_dropin'] && lines['tg26_u10_saturday_dropin'].price === 60);
@@ -353,7 +355,7 @@ function liveLikeProducts() {
 }
 test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by Point, the staff test with its monthly plan, the three winter camps, the six Full Time 2027 prices); the sync creates the start-month products and rewrites descriptions, never prices', async () => {
   assert.equal(SYNC.expectedProducts().length, 31);
-  assert.equal(SYNC.expectedPrices().length, 141);
+  assert.equal(SYNC.expectedPrices().length, 144);   // + F-104 U10 single $85, F-106 U14 three sessions $1,650, F-108 Afterschool drop-in $125
   const wi = SYNC.expectedPrices().filter((x) => /^wi26_/.test(x.lookup));
   assert.equal(wi.length, 18); assert.ok(wi.every((x) => !x.recurring && /^prod_VUk/.test(x.product)));
   assert.equal(wi.find((x) => x.lookup === 'wi26_u10_week').cents, 51500);
@@ -361,7 +363,7 @@ test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by P
   const before = await SYNC.checkCatalog(stripe);
   assert.equal(before.products.missing.length, 6); assert.ok(before.products.missing.every((m) => m.create && /^pw_firstmonth_/.test(m.id)));
   assert.equal(before.products.stale.length, 25); assert.equal(before.products.ok, 0);
-  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [141, 141, 0, 0]);
+  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [144, 144, 0, 0]);
   assert.equal(before.fixable, 31); assert.equal(before.blocking, 0); assert.equal(before.ready, false);
   const lines = [];
   const out = await SYNC.syncCatalog(stripe, (l) => lines.push(l));
@@ -371,7 +373,7 @@ test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by P
   assert.equal(made.statement_descriptor, 'PROWORLD AFTERSCHOOL'); assert.equal(made.metadata.kind, 'first_month');
   assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.description, 'Afterschool program · Aug 10 – Dec 18, 2026.');
   assert.ok(!stripe._calls.some((c) => /^prices\.(create|update)/.test(c.name)), 'prices are never written');
-  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 141);
+  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 144);
   // a second sync changes nothing
   const again = await SYNC.syncCatalog(stripe);
   assert.deepEqual([again.done.created.length, again.done.updated.length], [0, 0]);
@@ -395,7 +397,7 @@ test('the tester plan: charged today through a subscription Checkout with no anc
   const pub = CAT.publicCatalog();
   const t = pub.programs.find((p) => p.id === 'tester');
   assert.equal(t.hidden, true); assert.deepEqual(t.plans[0].every, { interval: 'day', count: 3 });
-  assert.ok(pub.programs.filter((p) => p.hidden).length === 1, 'only the tester is hidden');
+  assert.deepEqual(pub.programs.filter((p) => p.hidden).map((p) => p.id).sort(), ['itf', 'tester'], 'the tester, and ITF Pro until its 2027 price is confirmed (Q37)');
   assert.equal(CAT.cycleWord(CAT.plan('tester', '3d')), 'every 3 days'); assert.equal(CAT.cycleWord(CAT.plan('afterschool', '3')), 'a month');
   const q = CHECKOUT.monthlyQuote('tester', '3d', '2026-10-22', '2026-10-22', Date.UTC(2026, 9, 22, 14, 0, 0) / 1000);
   assert.equal(q.mode, 'cycle'); assert.equal(q.dueCents, 300); assert.equal(q.start, '2026-10-22');
@@ -492,9 +494,9 @@ test('sibling discount: an owner can change the percentage or turn it off, and t
 /* ── Full Time 2027 and ITF Pro ── */
 test('Full Time and ITF Pro sell the same 2027 plans from the same Stripe product; the Fall 2026 prices are still read', async () => {
   const pub = CAT.publicCatalog('2026-12-16'); const by = Object.fromEntries(pub.programs.map((p) => [p.id, p]));
-  assert.deepEqual(by.fulltime.plans.map((x) => [x.id, x.monthly]), [['halfday', 2450], ['fullday', 3650], ['fulldayprivates', 4600]]);
+  assert.deepEqual(by.fulltime.plans.map((x) => [x.id, x.monthly]), [['halfday', 2450], ['fullday', 3650], ['fulldayprivates', 4600], ['three', 1650]]);   // F-106: U14, 3 sessions a week
   assert.deepEqual(by.fulltime.weekly.map((x) => x.price), [725, 1095, 1345]); assert.equal(by.fulltime.dropin.price, 150); assert.equal(by.fulltime.packs[0].price, 1350); assert.deepEqual(by.afterschool.packs.map((x) => x.price), [1095]);
-  assert.equal(by.itf.name, 'ITF Pro'); assert.equal(by.itf.hidden, false);
+  assert.equal(by.itf.name, 'ITF Pro'); assert.equal(by.itf.hidden, true);   // hidden until the 2027 price is confirmed (owners, Dec 17)
   assert.deepEqual(by.itf.plans.map((x) => [x.id, x.monthly]), [['halfday', 2450], ['fullday', 3650], ['fulldayprivates', 4600]]);
   assert.deepEqual(by.itf.weekly.map((x) => x.price), [725, 1095, 1345]); assert.deepEqual(by.itf.packs.map((x) => x.price), [1350]); assert.equal(by.itf.dropin.price, 150);
   assert.equal(CAT.plan('itf', 'intensive').legacy, true, 'an ITF Pro plan already on $3,950 is still recognised');
