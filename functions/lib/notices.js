@@ -84,7 +84,7 @@ async function reach(db, n, today) {
 
 function shape(id, x, full) {
   const o = { id, title: x.title || '', body: x.body || '', kind: KINDS[x.kind] ? x.kind : 'news', kindLabel: KINDS[x.kind] || 'News', group: x.group || '', groupLabel: GROUPS[x.group || ''] || 'Everyone', camp: x.camp || '', url: x.url || '', date: x.date || '',
-    sendAt: x.sendAt || 0, state: x.state || 'sent', remind: x.remind === true, reminded: x.reminded === true, text: x.text === true, auto: x.auto === true, by: x.auto ? '' : (x.byName || ''), at: x.at || 0, sentAt: x.sentAt || 0, stats: x.stats || null };
+    sendAt: x.sendAt || 0, state: x.state || 'sent', remind: x.remind === true, reminded: x.reminded === true, text: x.text === true, auto: x.auto === true, by: x.auto ? '' : (x.byName || ''), at: x.at || 0, sentAt: x.sentAt || 0, stats: x.stats || null, personal: x.personal === true };
   if (full) o.to = Array.isArray(x.to) ? x.to : [];
   return o;
 }
@@ -149,7 +149,7 @@ async function saveSettings(db, who, body) { await db.doc('settings/notices').se
 
 /* The Admin screen: what is waiting, what went out, what goes by itself. */
 async function list(db, who) {
-  const now = CLOCK(); const today = CAL.todayET(new Date(now)); const rows = (await all(db)).map((x) => { const o = Object.assign({}, x); delete o.to; return o; });
+  const now = CLOCK(); const today = CAL.todayET(new Date(now)); const rows = (await all(db)).filter((x) => !x.personal).map((x) => { const o = Object.assign({}, x); delete o.to; return o; });   // a notice written for one family is not a broadcast
   const camps = CAT.campsComing(today).map((c) => ({ id: c.ids[0], title: c.title, dates: c.dates, from: c.from, auto: CAMP_DAYS.map((d) => CAL.addDays(c.from, -d)).filter((d) => d >= today) }));
   return { today, scheduled: rows.filter((x) => x.state === 'scheduled').sort((a, b) => a.sendAt - b.sendAt), sent: rows.filter((x) => x.state === 'sent').sort((a, b) => b.sentAt - a.sentAt).slice(0, 30),
     waitingReminders: rows.filter((x) => x.state === 'sent' && x.remind && !x.reminded && x.date > today).map((x) => ({ id: x.id, title: x.title, date: x.date })),
@@ -186,6 +186,15 @@ async function tick(db, opts) {
   return out;
 }
 
+/* A notice for one family (Dec 17, 2026): what the app tells a parent by push and e-mail about their own player (a make-up credit, 2
+   sessions left in the package, a request approved) is also kept behind the bell, so it can be read again in the app. */
+async function personal(db, email, m) {
+  email = low(email); const title = String((m && m.title) || '').trim().slice(0, 120); if (!email || !title) return null;
+  const now = CLOCK();
+  const ref = await db.collection('familyNotices').add({ title, body: String((m && m.body) || '').slice(0, 400), kind: 'news', url: String((m && m.url) || '/family').slice(0, 200), state: 'sent', sentAt: now, at: now, to: [email], personal: true, auto: true });
+  return ref.id;
+}
+
 /* ── the parent's side: the list behind the bell, and the switches ── */
 function prefsOf(p) { p = p || {}; return { weather: p.weather !== false, events: p.events !== false, camps: p.camps !== false, text: p.text !== false }; }
 async function forFamily(db, email) {
@@ -201,4 +210,4 @@ async function setPrefs(db, email, body) {
   const x = await db.doc('familyPrefs/' + low(email)).get(); return { ok: true, prefs: prefsOf(x.exists ? x.data() : {}) };
 }
 
-module.exports = { KINDS, GROUPS, TEMPLATES, CAMP_DAYS, directory, reach, create, count, cancel, list, deliver, tick, settings, saveSettings, forFamily, markRead, setPrefs, _clock: (f) => { CLOCK = f || (() => Date.now()); } };
+module.exports = { personal, KINDS, GROUPS, TEMPLATES, CAMP_DAYS, directory, reach, create, count, cancel, list, deliver, tick, settings, saveSettings, forFamily, markRead, setPrefs, _clock: (f) => { CLOCK = f || (() => Date.now()); } };

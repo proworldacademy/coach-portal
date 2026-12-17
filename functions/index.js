@@ -55,7 +55,7 @@ async function ownerEmails(db) { const out = new Set(); try { (await db.collecti
 async function directorEmails(db) { const out = new Set(); try { (await db.collection('groups').get()).docs.forEach((d) => ((d.data() || {}).directors || []).forEach((e) => out.add(String(e).toLowerCase()))); } catch (e) { /* none */ } return Array.from(out); }
 function schedDeps(db) { const many = async (emails, title, text, url) => { for (const e of emails) { try { await TEAM.direct(db, e, text); } catch (err) { /* next */ } } try { if (emails.length) await PUSH.send(db, emails, { title, body: text.slice(0, 180), url, tag: 'schedule' }); } catch (err) { /* no phone on */ } };
   return { tellCoach: (name, text) => LESSONS.tellCoach(db, name, text), tellDesk: (text) => NOTIFY.slack(db, 'desk', '*Schedule*', [text]),
-    tellFamily: async (email, m) => { try { await PUSH.send(db, [email], m.push); } catch (e) { /* no phone on */ } await MAIL.send(db, { to: email, subject: m.subject, text: m.text }); },
+    tellFamily: async (email, m) => { try { await PUSH.send(db, [email], m.push); } catch (e) { /* no phone on */ } try { await NOTICES.personal(db, email, m.push); } catch (e) { /* the bell misses one line */ } await MAIL.send(db, { to: email, subject: m.subject, text: m.text }); },
     tellOwners: async (text) => many(await ownerEmails(db), 'Time off request', text, '/portal#/calendar'),
     tellStaff: async (text) => { try { await NOTIFY.slack(db, 'desk', '*Rain*', [text]); } catch (e) { /* next */ } await many(Array.from(new Set((await ownerEmails(db)).concat(await directorEmails(db)))), 'Rain', text, '/backend'); } }; }
 const NEWS = require('./lib/news');
@@ -279,7 +279,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /family/private/slots' || route === 'POST /family/private/courts' || route === 'POST /family/private/book' || route === 'POST /family/private/cancel') {
         const found = await FAMILY.findPlayers(ctx.db, stripe, who.email); const players = (found.players || []).concat(CLIENT.people(await CLIENT.get(ctx.db, who.email)));   // the adults on the profile book privates too
         const deps = { tellCoach: (name, text) => LESSONS.tellCoach(ctx.db, name, text), tellDesk: (text) => NOTIFY.slack(ctx.db, 'desk', '*Private* — booked in the app', [text]),
-          tellFamily: async (email, m) => { try { await PUSH.send(ctx.db, [email], m.push); } catch (e) { /* no phone on */ } await MAIL.send(ctx.db, { to: email, subject: m.subject, text: m.text }); } };
+          tellFamily: async (email, m) => { try { await PUSH.send(ctx.db, [email], m.push); } catch (e) { /* no phone on */ } try { await NOTICES.personal(ctx.db, email, m.push); } catch (e) { /* the bell misses one line */ } await MAIL.send(ctx.db, { to: email, subject: m.subject, text: m.text }); } };
         if (route.endsWith('/courts')) return send(res, 200, await COACHCAL.familyCourts(ctx.db, who, b, players));
         const out = route.endsWith('/slots') ? await COACHCAL.familySlots(ctx.db, who, b, players) : route.endsWith('/book') ? await COACHCAL.familyBook(ctx.db, who, b, players, deps) : await COACHCAL.familyCancel(ctx.db, who, b, players, deps);
         if (!route.endsWith('/slots')) logger.info('family private ' + route.slice(21), { by: who.email, id: out.id || S.clean(b.id, 80) });

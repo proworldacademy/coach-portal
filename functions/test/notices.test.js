@@ -134,3 +134,15 @@ test('breaks: the family calendar gets the breaks ahead by name, with the camp t
   assert.deepEqual(b[0], { from: '2026-11-23', to: '2026-11-27', label: 'Thanksgiving break', camp: { title: 'Thanksgiving Camp 2026', id: 'tg13' } });
   assert.equal(b[1].label, 'Winter break'); assert.equal(require('../lib/family').breaksAhead('2026-11-28')[0].label, 'Winter break');
 });
+
+test('a notice for one family is kept behind the bell: only that family sees it, and Admin\'s list of broadcasts does not', async () => {
+  const { fakeDb } = require('./fake-db'); const db = fakeDb({});
+  N._clock(() => Date.parse('2026-12-17T18:00:00Z'));
+  const id = await N.personal(db, 'Sam@Example.test', { title: 'Sam M. has 2 sessions left', body: 'Sam M. has 2 sessions left in the Tester package.', url: '/family' });
+  assert.ok(id);
+  const sam = await N.forFamily(db, 'sam@example.test'); assert.equal(sam.items.length, 1); assert.equal(sam.items[0].title, 'Sam M. has 2 sessions left'); assert.equal(sam.unread, 1);
+  assert.equal((await N.forFamily(db, 'other@example.test')).items.length, 0);
+  assert.equal((await N.list(db, { email: 'owner@example.test' })).sent.length, 0);
+  assert.equal(await N.personal(db, 'sam@example.test', { title: '' }), null);
+  N._clock();
+});
