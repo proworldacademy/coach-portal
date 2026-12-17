@@ -25,7 +25,7 @@ const REQUEST_KINDS = { court: 'Court reservation', private: 'Private lesson', c
   admin: 'Registration and billing', invoice: 'Invoice',
   custom: 'Customized program',
   // the plan (Dec 17, 2026, brief 2G): one Request button, one Admin inbox, a status the parent can follow
-  pause: 'Pause the plan', cancel: 'Cancel the plan', days: 'Change training days' };   // owner, Dec 16, 2026: a button to ask to meet a coach about a program built around the player
+  pause: 'Pause the plan', cancel: 'Cancel the plan', days: 'Change training days', program: 'Change program or plan' };   // owner, Dec 16, 2026: a button to ask to meet a coach about a program built around the player
 
 /* ── who is asking ── */
 async function requireFamily(req, opts) {
@@ -896,10 +896,10 @@ async function request(db, who, body, players) {
   const when = S.clean(body.when, 80);
   const pid = S.clean(body.player, 60);
   const p = (players || []).find((x) => x.id === pid) || null;
-  if (['pause', 'cancel', 'days'].includes(kind)) {
+  if (['pause', 'cancel', 'days', 'program'].includes(kind)) {
     if (!p) throw S.err(400, 'player', 'Which player is this for?');
     let open = []; try { open = (await db.collection('familyRequests').where('email', '==', who.email).get()).docs.map((d) => d.data() || {}).filter((r) => (r.state || 'open') === 'open' && r.kind === kind && r.player === p.id); } catch (e) { open = []; }
-    if (open.length) throw S.err(409, 'open', `A request to ${kind === 'days' ? 'change the days' : kind + ' the plan'} for ${ROSTER.shortName(p.name)} is already with Admin. Its status is under Requests.`);
+    if (open.length) throw S.err(409, 'open', `A request to ${kind === 'days' ? 'change the days' : kind === 'program' ? 'change the program or plan' : kind + ' the plan'} for ${ROSTER.shortName(p.name)} is already with Admin. Its status is under Requests.`);
   }
   const doc = { email: who.email, name: S.clean(body.name, 80) || who.name || '', phone: S.clean(body.phone, 30), kind, player: p ? p.id : '', playerName: p ? p.name : '', text, when, at: Date.now(), state: 'open', status: 'received', source: 'family' };
   const ref = await db.collection('familyRequests').add(doc);
