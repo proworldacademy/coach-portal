@@ -214,7 +214,7 @@ const cutoffWords = () => { const h = MAKEUP.cancel_by_hour; return `${h % 12 ==
 function everyDay(p) { const t = trainDays(p); return !isFlex(p) && t.length > 0 && openDays(p).every((d) => t.includes(d)); }
 function makeupsLeft(days, missed, month) {
   const inM = (d) => !month || String(d.date).slice(0, 7) === month;
-  return Math.max(0, days.filter((d) => d.kind === 'away' && !d.late && inM(d)).length + (MAKEUP.no_show_credit ? (missed || 0) : 0) - days.filter((d) => (d.kind === 'makeup' || d.kind === 'makeupx') && inM(d)).length);
+  return Math.max(0, days.filter((d) => ((d.kind === 'away' && !d.late) || d.kind === 'credit') && inM(d)).length + (MAKEUP.no_show_credit ? (missed || 0) : 0) - days.filter((d) => (d.kind === 'makeup' || d.kind === 'makeupx') && inM(d)).length);
 }
 /* Month by month (Nov 22, 2026: "I marked her absent on December 3 and there is no way to add the make-up"): a day away next month
    gives a make-up for next month, and the family can place it as soon as the day is marked away. This month plus the months ahead
@@ -228,7 +228,7 @@ function breaksAhead(today) {
   return out;
 }
 function makeupMonths(days, missed, today) {
-  const out = {}; const now = today.slice(0, 7); const months = new Set([now]); (days || []).forEach((d) => { if (d.kind === 'away' && String(d.date).slice(0, 7) >= now) months.add(String(d.date).slice(0, 7)); });
+  const out = {}; const now = today.slice(0, 7); const months = new Set([now]); (days || []).forEach((d) => { if ((d.kind === 'away' || d.kind === 'credit') && String(d.date).slice(0, 7) >= now) months.add(String(d.date).slice(0, 7)); });
   for (const m of months) { const left = makeupsLeft(days, m === now ? missed : 0, m); if (!left && m !== now) continue; const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7)); out[m] = { left, until: CAL.addDays(`${mo === 12 ? y + 1 : y}-${String(mo === 12 ? 1 : mo + 1).padStart(2, '0')}-01`, -1) }; }
   return out;
 }
@@ -255,6 +255,40 @@ async function tellDirector(db, p, text) {
     for (const e of to) await TEAM.direct(db, e, text);
     return [...to];
   } catch (e) { console.error('family tellDirector error', e.message); return []; }
+}
+/* Credits the academy gives (Dec 17, 2026, brief 2C and 2D): a rain call, or Admin by hand with a reason. Kept apart from the family's own
+   day marks (familyCredits/<player>_<date>_<source>), so the attendance board is not touched. A credit belongs to the month of its date
+   and follows the same-month rule. A player who trains every day gets these too (the academy canceled), though not the ones for a day
+   they gave up themselves. */
+async function creditsOf(db, pid) { try { return (await db.collection('familyCredits').where('player', '==', pid).get()).docs.map((d) => d.data() || {}).filter((d) => isDate(d.date)).map((d) => ({ date: d.date, kind: 'credit', src: d.source || 'admin', why: d.reason || '' })); } catch (e) { return []; } }
+/* what counts toward the credits of a player: every-day players count only what the academy gave */
+function countable(p, days, credits) { return (everyDay(p) ? days.filter((d) => d.kind === 'makeup' || d.kind === 'makeupx') : days).concat(credits || []); }
+async function grantCredit(db, p, o) {
+  const date = isDate(o.date) ? o.date : CAL.todayET(); const src = o.source === 'rain' ? 'rain' : 'admin';
+  const id = `${p.id}_${date}_${src}${src === 'admin' ? '_' + (o.key || Date.now()) : ''}`; const ref = db.doc('familyCredits/' + id);
+  const had = await ref.get(); if (had.exists) return { id, fresh: false, until: monthEnd(date.slice(0, 7)) };
+  await ref.set({ player: p.id, playerName: p.name || p.id, date, source: src, reason: S.clean(o.reason, 300), by: o.by || '', at: Date.now() });
+  return { id, fresh: true, until: monthEnd(date.slice(0, 7)) };
+}
+/* tell a family something about its schedule: push and e-mail, never throwing */
+async function tellOne(opts, email, title, said, tag) { if (!opts || !opts.tell || !email) return; try { await opts.tell(email, { push: { title, body: said.slice(0, 180), url: '/family', tag: tag || 'schedule' }, subject: 'ProWorld: ' + title, text: `${said}\n\nProWorld Academy` }); } catch (e) { console.error('family notice error', e.message); } }
+/* The 25th (brief 2C): every player with a make-up credit not used yet this month gets one reminder, with the last day. `only` limits it
+   to some players (the test tool). The family's e-mail comes from the roster feed. */
+async function creditReminders(db, today, tell, o) {
+  o = o || {}; today = today || CAL.todayET(); const m = today.slice(0, 7); const out = { checked: 0, told: [] };
+  let feed = { players: [] }; try { feed = await require('./feed').roster(db); } catch (e) { feed = { players: [] }; }
+  const mail = new Map((feed.players || []).map((x) => [x.id, String((x.parent && x.parent.email) || '').trim().toLowerCase()]));
+  const ids = new Set(); for (const col of ['familyDays', 'familyCredits']) { try { (await db.collection(col).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.player && String(x.date || '').slice(0, 7) === m) ids.add(x.player); }); } catch (e) { /* none */ } }
+  for (const pid of ids) {
+    if (o.only && !o.only.includes(pid)) continue; out.checked++;
+    const snap = await db.doc('players/' + pid).get(); if (!snap.exists) continue; const p = Object.assign({ id: pid }, snap.data() || {});
+    const left = makeupsLeft(countable(p, await daysOf(db, pid, today), await creditsOf(db, pid)), 0, m); if (left < 1) continue;
+    const key = `familyCredits/_reminded_${pid}_${m}`; if (!o.force && (await db.doc(key).get()).exists) continue;
+    const short = ROSTER.shortName(p.name); const email = (o.emailOf && o.emailOf(pid)) || mail.get(pid) || '';
+    await tellOne({ tell }, email, `${short} has ${left} make-up credit${left === 1 ? '' : 's'} to use`, `${short} has ${left} make-up credit${left === 1 ? '' : 's'} to use by ${sayDay(monthEnd(m))}. ${left === 1 ? 'It does' : 'They do'} not move to the next month. Open the app and tap Book now.`, 'credit-' + pid);
+    await db.doc(key).set({ at: Date.now(), left, month: m, kind: 'reminder' }); out.told.push({ player: pid, left, email: !!email });
+  }
+  return out;
 }
 /* The make-up picker (Dec 17, 2026, brief 2B): every session of the player's own program with a free spot, from now to the end of the
    month, not only the usual days. A session's room is settings/capacity (set in Admin): { groups: { <group>: n }, default: n }; with no
@@ -302,6 +336,7 @@ async function days(db, who, body, players, opts) {
   const ref = (d) => db.doc(`familyDays/${p.id}_${d}`);
   const base = { player: p.id, playerName: p.name || p.id, email: who.email, at: Date.now() };
   const have = await daysOf(db, p.id, today);
+  const all = countable(p, have, await creditsOf(db, p.id));                         // what the credits are counted on
   const range = () => {
     const from = S.clean(body.from || body.date, 10); let to = S.clean(body.to || body.from || body.date, 10);
     if (!isDate(from) || !isDate(to)) throw S.err(400, 'date', 'Pick the day.');
@@ -338,23 +373,26 @@ async function days(db, who, body, players, opts) {
     const drop = [];
     if (!everyDay(p) && !isFlex(p)) for (const m of [...new Set(hit.map((d) => d.slice(0, 7)))]) {
       const inM = (x) => String(x.date).slice(0, 7) === m; const going = hit.filter((d) => d.slice(0, 7) === m);
-      const credits = have.filter((x) => x.kind === 'away' && !x.late && inM(x) && !going.includes(x.date)).length;
+      const credits = have.filter((x) => x.kind === 'away' && !x.late && inM(x) && !going.includes(x.date)).length + all.filter((x) => x.kind === 'credit' && inM(x)).length;
       const used = have.filter((x) => x.kind === 'makeup' && inM(x) && x.date >= today).map((x) => x.date).sort().reverse();
-      const all = have.filter((x) => x.kind === 'makeup' && inM(x)).length;
-      for (let over = all - credits; over > 0 && used.length; over--) drop.push(used.shift());
+      const placed = have.filter((x) => x.kind === 'makeup' && inM(x)).length;
+      for (let over = placed - credits; over > 0 && used.length; over--) drop.push(used.shift());
     }
     if (drop.length && body.cancelMakeup !== true) return { ok: false, action, needs: 'makeup', makeups: drop.sort(), dates: hit };
     for (const d of drop) await ref(d).delete();
     for (const d of hit) await ref(d).delete();
     if (hit.length) await NOTIFY.slack(db, 'desk', `*Coming after all* — ${p.name}`, [hit.length === 1 ? sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])} · ${hit.length} sessions`, `Changed by the family (${who.email}) in the client account.`, drop.length ? `The make-up day${drop.length === 1 ? '' : 's'} that used the credit ${drop.length === 1 ? 'is' : 'are'} taken off too: ${drop.map(sayDay).join(', ')}.` : ''].filter(Boolean));
     if (hit.length) await tellDirector(db, p, `*${p.name}* is coming after all: ${hit.length === 1 ? dowOf(hit[0]) + ' ' + sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])}`}. The family changed it in the app.`);
+    if (hit.length) await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: coming after all`, `${ROSTER.shortName(p.name)} is back on the schedule for ${hit.length === 1 ? dowOf(hit[0]) + ' ' + sayDay(hit[0]) : sayDay(hit[0]) + ' to ' + sayDay(hit[hit.length - 1])}. Any make-up credit from ${hit.length === 1 ? 'this day' : 'these days'} is removed.${drop.length ? ' The make-up day on ' + drop.map(sayDay).join(', ') + ' is taken off too.' : ''}`, 'away-' + p.id);
     return { ok: true, action, dates: hit, makeupsOff: drop };
   }
   if (action === 'options') {
-    if (everyDay(p)) return { ok: true, action, noMakeup: true, options: [], free: 0, left: 0 };
-    const att = await attendance(db, [p], today); const mth = /^\d{4}-\d{2}$/.test(String(body.month || '')) ? String(body.month) : today.slice(0, 7);
+    const mth = /^\d{4}-\d{2}$/.test(String(body.month || '')) ? String(body.month) : today.slice(0, 7);
+    /* a player who trains every day has no free day of their own: a credit the academy gave (rain) goes to the desk, which finds the spot */
+    if (everyDay(p)) { const l = makeupsLeft(all, 0, mth); return { ok: true, action, noMakeup: l < 1, options: [], free: 0, left: l, until: monthEnd(mth), month: mth, cutoff: cutoffWords() }; }
+    const att = await attendance(db, [p], today);
     const out = await makeupOptions(db, p, have, today, hour, mth);
-    return Object.assign({ ok: true, action, left: makeupsLeft(have, mth === today.slice(0, 7) ? att[p.id].missed : 0, mth), cutoff: cutoffWords(), bookHours: BOOK_HOURS }, out);
+    return Object.assign({ ok: true, action, left: makeupsLeft(all, mth === today.slice(0, 7) ? att[p.id].missed : 0, mth), cutoff: cutoffWords(), bookHours: BOOK_HOURS }, out);
   }
   if (action === 'makeup') {
     const d = S.clean(body.date, 10);
@@ -367,7 +405,7 @@ async function days(db, who, body, players, opts) {
     if (have.some((x) => x.date === d && x.kind === 'makeup')) return { ok: true, action, dates: [d] };
     const att = await attendance(db, [p], today);
     const mth = d.slice(0, 7); const thisMonth = mth === today.slice(0, 7);
-    if (makeupsLeft(have, thisMonth ? att[p.id].missed : 0, mth) < 1) throw S.err(400, 'credit', have.some((x) => x.kind === 'away') ? 'A make-up day is used in the same month as the day missed. Pick a day in that month, or write to Admin.' : `A make-up day goes with a session canceled by ${cutoffWords()}. Mark the day away in time first, or write to Admin.`);
+    if (makeupsLeft(all, thisMonth ? att[p.id].missed : 0, mth) < 1) throw S.err(400, 'credit', have.some((x) => x.kind === 'away') ? 'A make-up day is used in the same month as the day missed. Pick a day in that month, or write to Admin.' : `A make-up day goes with a session canceled by ${cutoffWords()}. Mark the day away in time first, or write to Admin.`);
     /* room and the hour (brief 2B): a full session is refused; today's session only up to two hours before it starts */
     if (d === today) { const st = startHour(timeOf(p, d)); if (st != null && hour > st - BOOK_HOURS) throw S.err(400, 'late', `A make-up is booked up to ${BOOK_HOURS} hours before the session starts. Pick another day.`); }
     const cap = await capacityOf(db, p.group); if (cap) { const exp = await expectedOn(db, p, [d]); if ((exp[d] || 0) >= cap) throw S.err(409, 'full', 'That session is full. Pick another one.'); }
@@ -375,6 +413,7 @@ async function days(db, who, body, players, opts) {
     await ref(d).set(Object.assign({ date: d, kind: 'makeup' }, stands ? { for: stands } : {}, base));
     await NOTIFY.slack(db, 'desk', `*Make-up day* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Picked by the family (${who.email}) in the client account. The attendance board expects the player that day. Not possible? Tell the family.`]);
     await tellDirector(db, p, `*${p.name}* comes for a make-up day: ${dowOf(d)} ${sayDay(d)}. The family picked it in the app. The attendance expects the player that day.`);
+    await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: make-up booked`, `${ROSTER.shortName(p.name)} has a make-up session on ${dowOf(d)} ${sayDay(d)}${timeOf(p, d) ? ', ' + timeOf(p, d) : ''}${stands ? ', for the session of ' + dowOf(stands) + ' ' + sayDay(stands) : ''}. To take it off and keep the credit, do it by ${cutoffWords()}.`, 'makeup-' + p.id);
     return { ok: true, action, dates: [d], for: stands, until: monthEnd(mth) };
   }
   if (action === 'nomakeup') {
@@ -387,6 +426,7 @@ async function days(db, who, body, players, opts) {
       if (inTime) await ref(d).delete(); else await ref(d).set({ kind: 'makeupx', cancelledAt: Date.now() }, { merge: true });
       await NOTIFY.slack(db, 'desk', `*Make-up day removed* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Removed by the family (${who.email}).`, inTime ? 'In time: the credit is back on the account.' : `After ${cutoffWords()}: the credit is used.`]);
       await tellDirector(db, p, `*${p.name}* is not coming for the make-up day: ${dowOf(d)} ${sayDay(d)}. The family took it off in the app.`);
+      await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: make-up taken off`, `The make-up session of ${dowOf(d)} ${sayDay(d)} is taken off. ${inTime ? 'The credit is back: use it by ' + sayDay(monthEnd(d.slice(0, 7))) + '.' : 'It was after ' + cutoffWords() + ', so the credit is used.'}`, 'makeup-' + p.id);
       return { ok: true, action, dates: [d], back: inTime, cutoff: cutoffWords(), until: monthEnd(d.slice(0, 7)) };
     }
     return { ok: true, action, dates: [d] };
@@ -662,6 +702,7 @@ async function me(db, stripe, who, opts) {
     const en = p.enroll || {};
     const prog = en.program ? CAT.program(en.program) : null;
     const dz = await perH[p.id].days();
+    const crs = await creditsOf(db, p.id); const dzc = countable(p, dz, crs);
     out.push({
       id: p.id, name: p.name, shortName: ROSTER.shortName(p.name), camp: (() => { try { const c = (CAT.campsComing(today) || [])[0]; if (!c) return ''; const dob = String(p.dob || (p.enroll && p.enroll.dob) || ''); const age = /^\d{4}-\d{2}-\d{2}$/.test(dob) ? Math.floor((Date.parse(today) - Date.parse(dob)) / (365.25 * 864e5)) : 0; return CAT.campFor(p.group || '', c.ids, age); } catch (e) { return ''; } })(), group: p.group || '', groupLabel: ROSTER.GROUP_LABEL[p.group] || (p.sport === 'soccer' ? 'Soccer' : p.sport === 'fitness' ? 'Fitness' : ''),
       coach: firstName(p.coach), coach2: firstName(p.coach2), coaches: coachesOf(p).map((c) => ({ key: c.key, name: c.name })), status: p.status || 'active', source: p.source || '',
@@ -671,7 +712,7 @@ async function me(db, stripe, who, opts) {
       purchases: (Array.isArray(p.purchases) ? p.purchases : []).slice(-10).reverse().map((x) => ({ at: x.at, label: x.label, cents: x.cents, kind: x.kind, sessions: x.sessions || 0, hours: x.hours || 0 })),
       attendance: att[p.id],
       flex: isFlex(p), sessions: menuOf(p), people: await perH[p.id].people(),
-      days: dz, noMakeup: everyDay(p), makeupsLeft: everyDay(p) ? 0 : makeupsLeft(dz, att[p.id] && att[p.id].missed, today.slice(0, 7)), makeupsUntil: monthEnd, makeupsByMonth: everyDay(p) ? {} : makeupMonths(dz, att[p.id] && att[p.id].missed, today), privates: privates.filter((x) => x.pid === p.id).map((x) => ({ date: x.date, time: x.time, coach: x.coach, id: x.own ? x.id : '', ref: x.ref || '', kind: x.kind || '', court: x.court || '' })).sort((a, b) => String(a.date).localeCompare(String(b.date))), openDays: openDays(p), closed,
+      days: dz, noMakeup: everyDay(p), makeupsLeft: makeupsLeft(dzc, everyDay(p) ? 0 : att[p.id] && att[p.id].missed, today.slice(0, 7)), makeupsUntil: monthEnd, makeupsByMonth: makeupMonths(dzc, everyDay(p) ? 0 : att[p.id] && att[p.id].missed, today), creditsGiven: crs.filter((c) => c.date.slice(0, 7) >= today.slice(0, 7)).map((c) => ({ date: c.date, src: c.src })), expired: (() => { const pm = CAL.addDays(today.slice(0, 7) + '-01', -1).slice(0, 7); const n = makeupsLeft(dzc, 0, pm); return n > 0 ? { month: pm, n } : null; })(), privates: privates.filter((x) => x.pid === p.id).map((x) => ({ date: x.date, time: x.time, coach: x.coach, id: x.own ? x.id : '', ref: x.ref || '', kind: x.kind || '', court: x.court || '' })).sort((a, b) => String(a.date).localeCompare(String(b.date))), openDays: openDays(p), closed,
       reports: await perH[p.id].reports()
     });
   }
@@ -756,4 +797,4 @@ async function customRequest(db, body) {
   return { ok: true, id: ref.id };
 }
 
-module.exports = { enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };

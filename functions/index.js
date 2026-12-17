@@ -351,6 +351,9 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/payroll/extra') { const out = await PAYROLL.addExtra(ctx.db, who, b, schedDeps(ctx.db)); logger.info('payroll extra', { by: who.email, id: out.id, status: out.status }); return send(res, 200, out); }
       if (route === 'POST /coach/payroll/extra/decide') { const out = await PAYROLL.decideExtra(ctx.db, who, b); logger.info('payroll extra decided', { by: who.email, id: S.clean(b.id, 80) }); return send(res, 200, out); }
       if (route === 'POST /coach/payroll/mine') return send(res, 200, await PAYROLL.myExtras(ctx.db, who));
+      /* the rain call on one session (brief 2D): any staff member lists today's sessions; the call gives the credits and tells the families */
+      if (route === 'POST /coach/rain/sessions') { const r = await SCHED.rainSessions(ctx.db, S.clean(b.date, 12)); return send(res, 200, { date: r.date, sessions: r.sessions, outcomes: SCHED.RAIN_OUT }); }
+      if (route === 'POST /coach/rain/call') { const out = await SCHED.rainCall(ctx.db, who, b, schedDeps(ctx.db)); logger.info('rain call', { by: who.email, key: S.clean(b.key, 80), outcome: out.outcome, credits: out.credits, told: out.told }); return send(res, 200, out); }
       if (route === 'POST /coach/rain') { const out = await SCHED.rain(ctx.db, who, b, schedDeps(ctx.db)); if (b.send) logger.info('rain notice', { by: who.email, send: b.send, sent: out.sent, total: out.total }); return send(res, 200, out); }
       if (route === 'POST /coach/calendar/off') { const out = await SCHED.setOff(ctx.db, who, b); logger.info('coach calendar off', { by: who.email, date: S.clean(b.date, 12), remove: !!b.remove }); return send(res, 200, out); }
       if (route === 'GET /coach/inbox') return send(res, 200, await COACHTEXT.inbox(ctx.db, who));
@@ -599,6 +602,29 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* The sibling discount (R-094): owners read and set the percentage; 0 turns it off. New plans only; a plan already running keeps what it has. */
       /* How many players a session takes (Dec 17, 2026, brief 2B, R-086): the room the make-up picker counts against. Owners set it:
          one number for every group, and one per group where it differs. Empty means open (no limit). */
+      /* Admin adds a make-up credit by hand, with a reason (brief 2C, R-030): same-month rule, the family is told, the reason is kept. */
+      if (route === 'POST /admin/credit') {
+        if (!(who.owner || who.admin || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.');
+        const reason = S.clean(b.reason, 300); if (!reason) throw S.err(400, 'reason', 'Write the reason.');
+        const snap = await ctx.db.doc('players/' + S.clean(b.player, 80)).get(); if (!snap.exists) throw S.err(404, 'player', 'Which player?');
+        const p = Object.assign({ id: snap.id }, snap.data() || {});
+        const g = await FAMILY.grantCredit(ctx.db, p, { source: 'admin', reason, by: who.email });
+        let email = ''; try { const c = await ctx.db.doc(`players/${p.id}/private/contact`).get(); email = String((c.exists && (c.data() || {}).email) || '').trim().toLowerCase(); } catch (e) { email = ''; }
+        const short = ROSTER.shortName(p.name); const until = CAL.MONTHS[CAL.parts(g.until).m].slice(0, 3) + ' ' + CAL.parts(g.until).d; const said = `${short} got 1 make-up credit from the academy, use by ${until}. Open the app and tap Book now.`;
+        if (email) { try { await schedDeps(ctx.db).tellFamily(email, { subject: `ProWorld: a make-up credit for ${short}`, text: `${said}\n\nProWorld Academy`, push: { title: '1 make-up credit added', body: said, url: '/family', tag: 'credit-' + p.id } }); } catch (e) { /* the credit is on the account */ } }
+        logger.info('credit added by hand', { by: who.email, player: p.id });
+        return send(res, 200, { ok: true, until: g.until, told: !!email });
+      }
+      /* Test tool: the 25th's reminder for unused credits, now, for the players of ONE Tester plan */
+      if (route === 'POST /admin/test/credit-reminder') {
+        if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
+        const id = subIdOf(b); const sub0 = await stripe.subscriptions.retrieve(id);
+        if (String((sub0.metadata || {}).program) !== 'tester') throw S.err(403, 'tester_only', 'This works on a Tester Program plan only.');
+        const snap = await ctx.db.collection('players').where('enroll.subscription', '==', id).get(); const ids = snap.docs.map((d) => d.id);
+        const cust = await stripe.customers.retrieve(S.customerId(sub0.customer)); const em = String((cust && cust.email) || '').toLowerCase();
+        const out = await FAMILY.creditReminders(ctx.db, CAL.todayET(), schedDeps(ctx.db).tellFamily, { only: ids, force: true, emailOf: () => em });
+        return send(res, 200, { ok: true, told: out.told.length, left: out.told.map((t) => t.left) });
+      }
       if (route === 'GET /admin/capacity' || route === 'POST /admin/capacity') {
         if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
         const ref = ctx.db.doc('settings/capacity'); const num = (v) => { const n = Number(v); return v === '' || v == null || !Number.isFinite(n) || n <= 0 ? null : Math.min(200, Math.round(n)); };
@@ -711,6 +737,8 @@ exports.dailyBilling = onSchedule({ schedule: '5 5 * * *', timeZone: CAL.TZ, reg
   let roster = { checked: 0, updated: [], finished: [] };
   try { roster = await ROSTER.syncSubscriptions(ctx.db, (await ADMIN.overview(stripe)).subscriptions, { log }); } catch (e) { logger.error('roster sync failed', { message: e.message }); }
   if (plans.created.length || plans.recorded.length || plans.errors.length) logger.info('dailyBilling plans', plans);
+  /* the 25th: one reminder for every make-up credit not used yet this month (brief 2C) */
+  if (CAL.parts(today).d === 25) { try { const r = await FAMILY.creditReminders(ctx.db, today, schedDeps(ctx.db).tellFamily); logger.info('credit reminders', { checked: r.checked, told: r.told.length }); } catch (e) { logger.error('credit reminders failed', { message: e.message }); } }
   logger.info('dailyBilling done', { today, mode: ctx.mode, plans: { checked: plans.checked, created: plans.created.length, recorded: plans.recorded.length, errors: plans.errors.length }, credits: { checked: credits.checked, credited: credits.credited.length, paused: credits.paused.length, told: credits.told, errors: credits.errors.length }, late: { checked: late.checked, failed: late.failed.length, lateFees: late.lateFees.length, holds: late.holds.length, cancelled: late.cancelled.length, errors: late.errors.length }, holds: { checked: holds.checked, released: holds.released.length, errors: holds.errors.length }, roster: { checked: roster.checked, updated: roster.updated.length, finished: roster.finished.length } });
   if (plans.errors.length || credits.errors.length || late.errors.length || holds.errors.length) logger.error('dailyBilling errors', { plans: plans.errors, credits: credits.errors, late: late.errors, holds: holds.errors });
 });

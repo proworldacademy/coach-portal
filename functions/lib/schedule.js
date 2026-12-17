@@ -324,6 +324,41 @@ async function rain(db, who, body, deps) {
   return { ok: true, on: body.send === 'rain', sent, total: emails.length };
 }
 
+/* The rain call on one session (Dec 17, 2026, brief 2D): the coach of the block, a director or the desk says what happened: canceled
+   before the start, under half played, or half or more played. The first two give every player booked on that session one make-up
+   credit, present or not (a player marked away was not booked), every-day players too (Q35); the last gives nothing. The families are
+   told by push and e-mail; the call is kept in rainCalls/<date>_<start> for Admin, with who made it and every credit it created. */
+const RAIN_OUT = { before: 'Canceled before start', under: 'Under half played', over: 'Half or more played' };
+async function rainSessions(db, date) {
+  date = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : CAL.todayET();
+  /* a plan with no hours of its own takes its program's (the staff test: 4:00 to 5:00 PM), so its session can get a rain call too */
+  const CAT = require('./catalog'); const norm = (t) => { const m = /^(\d{1,2}:\d{2})\s*(AM|PM)?\s*[–-]\s*(\d{1,2}:\d{2})\s*(AM|PM)$/i.exec(String(t || '').trim()); return m ? `${m[1]} ${(m[2] || m[4]).toUpperCase()}-${m[3]} ${m[4].toUpperCase()}` : String(t || ''); };
+  const roster = (await CC.roster(db)).map((p) => { const en = p.enroll || {}; if ((en.pbp && en.pbp.time) || en.time || !en.program) return p; const pr = CAT.program(en.program); return pr && pr.time ? Object.assign({}, p, { enroll: Object.assign({}, en, { time: norm(pr.time), programName: en.programName || pr.short }) }) : p; });
+  const list = sessionsOn(roster, date).map((x) => ({ key: `${x.start}-${x.end}-${x.label}`.replace(/[^A-Za-z0-9.-]/g, '_'), label: x.label, from: fmtT(x.start), to: fmtT(x.end), start: x.start, end: x.end, n: x.n, players: x.players }));
+  let calls = []; try { calls = (await db.collection('rainCalls').where('date', '==', date).get()).docs.map((d) => d.data() || {}); } catch (e) { calls = []; }
+  return { date, sessions: list.map((x) => { const c = calls.find((k) => k.key === x.key); return { key: x.key, label: x.label, from: x.from, to: x.to, n: x.n, called: c ? { outcome: c.outcome, words: RAIN_OUT[c.outcome] || '', by: c.byName || '', at: c.at, credits: c.credits || 0 } : null }; }), _full: list };
+}
+async function rainCall(db, who, body, deps) {
+  const FAMILY = require('./family'); const out = RAIN_OUT[body.outcome] ? body.outcome : ''; if (!out) throw S.err(400, 'outcome', 'Say what happened: canceled before start, under half played, or half or more played.');
+  const r = await rainSessions(db, body.date); const ses = r._full.find((x) => x.key === String(body.key || '')); if (!ses) throw S.err(404, 'session', 'That session is not on today\'s schedule.');
+  if (r.date > CAL.todayET()) throw S.err(400, 'date', 'A rain call is made on the day.');
+  const ref = db.doc(`rainCalls/${r.date}_${ses.key}`); const had = await ref.get(); if (had.exists) throw S.err(409, 'called', `This session already has a rain call: ${RAIN_OUT[(had.data() || {}).outcome] || ''}.`);
+  let marks = []; try { marks = (await db.collection('familyDays').where('date', '==', r.date).get()).docs.map((d) => d.data() || {}); } catch (e) { marks = []; }
+  const away = new Set(marks.filter((m) => m.kind === 'away').map((m) => m.player)); const booked = ses.players.filter((p) => !away.has(p.id));
+  let feed = { players: [] }; try { feed = await require('./feed').roster(db); } catch (e) { feed = { players: [] }; }
+  const mail = new Map((feed.players || []).map((p) => [p.id, String((p.parent && p.parent.email) || '').trim().toLowerCase()]));
+  const given = []; let told = 0;
+  if (out !== 'over') for (const p of booked) {
+    const g = await FAMILY.grantCredit(db, p, { date: r.date, source: 'rain', reason: `${RAIN_OUT[out]} · ${ses.label} ${ses.from}`, by: who.email }); if (!g.fresh) continue; given.push(p.id);
+    const short = String(p.name || '').split(' ')[0] || 'Your player'; const until = new Date(g.until + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const said = `Rain: today's ${ses.from} session was ${out === 'before' ? 'canceled' : 'cut short'}. ${short} got 1 make-up credit, use by ${until}.`;
+    const e = mail.get(p.id) || ''; if (e && deps && deps.tellFamily) { try { await deps.tellFamily(e, { subject: `ProWorld: rain, ${short} got a make-up credit`, text: `${said}\n\nOpen the app and tap Book now to pick the session.\n\nProWorld Academy`, push: { title: 'Rain: 1 make-up credit', body: said, url: '/family', tag: 'rain-' + p.id } }); told++; } catch (err) { /* the next one */ } }
+  }
+  await ref.set({ date: r.date, key: ses.key, label: ses.label, from: ses.from, to: ses.to, outcome: out, by: who.email, byName: who.name || who.email, at: CLOCK(), booked: booked.length, credits: given.length, players: given });
+  try { if (deps && deps.tellDesk) await deps.tellDesk(`Rain call by ${who.name || who.email}: ${ses.label} ${ses.from}, ${RAIN_OUT[out].toLowerCase()}. ${given.length} make-up credit${given.length === 1 ? '' : 's'} given, ${told} famil${told === 1 ? 'y' : 'ies'} told.`); } catch (e) { /* nicety */ }
+  return { ok: true, outcome: out, words: RAIN_OUT[out], booked: booked.length, credits: given.length, told };
+}
+
 /* ── the academy's courts, worked out from who is enrolled ── */
 /* The sessions of a day: the players who train that weekday, grouped by their hours. Mornings and the 2 pm session play two to a
    court; after school starts at two and may go up to four when courts are short; 10 and under play four to a court. */
@@ -403,5 +438,5 @@ async function nightly(db, log) {
 async function planAuto(db, who, body) { if (!who.owner) throw S.err(403, 'owner', 'Only an owner switches the nightly plan.'); await db.doc('settings/courtPlan').set({ auto: body.on === true, by: who.email, at: CLOCK() }, { merge: true }); return { ok: true, auto: body.on === true }; }
 async function planState(db) { try { const s = await db.doc('settings/courtPlan').get(); return { auto: !!(s.exists && (s.data() || {}).auto === true) }; } catch (e) { return { auto: false }; } }
 
-module.exports = { scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentKey, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
+module.exports = { rainSessions, rainCall, RAIN_OUT, scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentKey, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
   _clock: (f) => { CLOCK = f || (() => Date.now()); } };
