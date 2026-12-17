@@ -424,8 +424,8 @@ const SEMESTER={label:'Fall 2026',end:'Dec 18',endIso:'2026-12-18'};   // the te
    Break weeks (Palm Beach County school calendar) are not program weeks: months touched by a break are prorated the same way. */
 const BILLING={billDay:1,graceUntil:5,lateFee:50,suspendOn:10,removeOn:15,   // see backend/billing-rules.json
  
-  terms:[{label:'Fall 2026',from:'2026-08-10',to:'2026-12-18'},{label:'Spring 2027',from:'2027-01-05',to:'2027-05-27'}],
-  breaks:[{label:'Thanksgiving break',from:'2026-11-23',to:'2026-11-27',camp:'Thanksgiving camps'},{label:'Winter break',from:'2026-12-21',to:'2027-01-04',camp:'Winter break camp'},{label:'Spring break',from:'2027-03-22',to:'2027-03-26',camp:'Spring break camp'},{label:'Summer',from:'2027-05-28',to:'2027-08-08',camp:'Summer camps'}],
+  terms:[{label:'Fall 2026',from:'2026-08-10',to:'2026-12-18'},{label:'Spring 2027',from:'2027-01-04',to:'2027-05-28'}],
+  breaks:[{label:'Thanksgiving break',from:'2026-11-23',to:'2026-11-27',camp:'Thanksgiving camps'},{label:'Winter break',from:'2026-12-21',to:'2027-01-01',camp:'Winter break camp'},{label:'Spring break',from:'2027-03-22',to:'2027-03-26',camp:'Spring break camp'},{label:'Summer',from:'2027-05-29',to:'2027-08-08',camp:'Summer camps'}],
   closed:[]};
 const CAMPS=[
   {id:'tg13',name:'13+ | Thanksgiving Camp 2026',dates:'Nov 23–27 · no camp Thu Nov 26',ages:'Ages 13+',d:'Half day 9–12, full day 9–3: athletic development, tennis, match analysis.',options:[{id:'half',l:'HALF DAY – DROP IN',p:175},{id:'full',l:'FULL DAY',p:275},{id:'half3',l:'3 HALF DAYS',p:450},{id:'half4',l:'4 HALF DAYS',p:550},{id:'full3',l:'3 FULL DAYS',p:715},{id:'full4',l:'4 FULL DAYS',p:895}]},
@@ -496,7 +496,7 @@ const LESSON_TIERS={
   'SOCCER 120':{1:{45:100,60:120},2:{60:75,90:100},3:{60:60,90:76.67}},
   'Sparring':{1:{60:50}},
   'TEST $1':{1:{60:1}}};                      // the $1 staff test of a private charged to the card on file
-const PROS=[{name:'Toño Fernandez',tier:'TIER 150'},{name:'Etienne Dumas',tier:'TIER 150'},{name:'Florian Riglet',tier:'TIER 150'},{name:'Quinnton Vega',tier:'TIER 150'},{name:'Lorenzo Cava',tier:'TIER 150'},{name:'Adam Altschuler',tier:'TIER 150'},{name:'Lan Bale',tier:'TIER 150'},{name:'Nico Fernandez',tier:'TIER 120'},{name:'Mauricio Paiva',tier:'TIER 120'},{name:'Eric Samuelsson',tier:'TIER 120'},{name:'Kamryn Taub',tier:'TIER 100'},{name:'Kate Agnew',tier:'TIER 100'},{name:'Robby Talle',tier:'TIER 80'},{name:'Tara Malik',tier:'FITNESS 110'},{name:'Jesse Adarme',tier:'FITNESS 110'},{name:'Lukas Hombach',tier:'SOCCER 120'},{name:'Daniel Rila',tier:'Sparring'},{name:'Antonio Torri',tier:'TEST $1'}];
+const PROS=[{name:'Toño Fernandez',tier:'TIER 150'},{name:'Etienne Dumas',tier:'TIER 150'},{name:'Florian Riglet',tier:'TIER 150'},{name:'Quinnton Vega',tier:'TIER 150'},{name:'Lorenzo Cava',tier:'TIER 150'},{name:'Adam Altschuler',tier:'TIER 150'},{name:'Lan Bale',tier:'TIER 150'},{name:'Nico Fernandez',tier:'TIER 120'},{name:'Mauricio Paiva',tier:'TIER 120'},{name:'Eric Samuelsson',tier:'TIER 120'},{name:'Kamryn Taub',tier:'TIER 100'},{name:'Kate Agnew',tier:'TIER 100'},{name:'Robby Talle',tier:'TIER 100'},{name:'Tara Malik',tier:'FITNESS 110'},{name:'Jesse Adarme',tier:'FITNESS 110'},{name:'Lukas Hombach',tier:'SOCCER 120'},{name:'Daniel Rila',tier:'Sparring'},{name:'Antonio Torri',tier:'TEST $1'}];
 const PRO=name=>PROS.find(x=>x.name===name);
 /* Pre-paid lesson packages, as configured in Play by Point (hours = lessons on the pack) */
 const LESSON_PACKAGES=[
