@@ -602,6 +602,17 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* The sibling discount (R-094): owners read and set the percentage; 0 turns it off. New plans only; a plan already running keeps what it has. */
       /* How many players a session takes (Dec 17, 2026, brief 2B, R-086): the room the make-up picker counts against. Owners set it:
          one number for every group, and one per group where it differs. Empty means open (no limit). */
+      /* A plan request (pause, cancel, change of days) is approved before it is done (brief 2G): the family sees the status and is told. */
+      if (route === 'POST /admin/request/approve') {
+        if (!(who.owner || who.admin || who.role === 'desk' || who.billing)) throw S.err(403, 'admin', 'Admin only.');
+        const ref = ctx.db.doc('familyRequests/' + S.clean(b.id, 80)); const d = await ref.get(); if (!d.exists) throw S.err(404, 'request', 'That request is not on file.');
+        const r = d.data() || {}; if ((r.state || 'open') !== 'open') throw S.err(400, 'done', 'That request is already done.');
+        await ref.set({ status: 'approved', approvedAt: Date.now(), approvedBy: who.email }, { merge: true });
+        const what = { pause: 'pause the plan', cancel: 'cancel the plan', days: 'change the training days' }[r.kind] || 'make the change'; const short = r.playerName ? ROSTER.shortName(r.playerName) : 'your player';
+        if (r.email) { try { const said = `Your request to ${what} for ${short} is approved. Admin makes the change and marks it done in the app.`; await schedDeps(ctx.db).tellFamily(r.email, { subject: 'ProWorld: your request is approved', text: `${said}\n\nProWorld Academy`, push: { title: 'Request approved', body: said, url: '/family#requests', tag: 'request' } }); } catch (e) { /* the status shows in the app */ } }
+        logger.info('family request approved', { id: d.id, by: who.email, kind: r.kind });
+        return send(res, 200, { ok: true });
+      }
       /* Admin adds a make-up credit by hand, with a reason (brief 2C, R-030): same-month rule, the family is told, the reason is kept. */
       if (route === 'POST /admin/credit') {
         if (!(who.owner || who.admin || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.');
