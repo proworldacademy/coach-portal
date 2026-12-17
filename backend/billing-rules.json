@@ -52,11 +52,11 @@
     "cancel_by_day": "the day before",
     "no_show_credit": false
   },
-  "one_time_items": "Drop-ins, flex packs, lesson packages, private lessons, camps, court reservations and weekly plans are charged when booked, never on the 1st. Weekly plans (Full Time CORE / INTENSIVE weekly) are sold per week booked.",
+  "one_time_items": "Single sessions, packages, camps, court reservations and weekly plans are charged when booked, never on the 1st. A private lesson is charged after the lesson. Weekly plans (Full Time CORE / INTENSIVE weekly) are sold per week booked.",
   "existing_policies_kept": {
     "unbooked_attendance": "Charged at the program's drop-in rate to the card on file.",
     "flex_packages": "Only for Full Time and Afterschool / U12.",
-    "private_lessons": "Paid in advance; 12-hour cancellation.",
+    "private_lessons": "Charged to the card on file after the lesson; free to cancel until 24 hours before, later or a no-show is charged.",
     "late_pickup_usd_per_30_min": 30
   },
   "training_days": "Monday–Friday inside a term, excluding break weeks and any day listed in closed_days. Billing (owners, Dec 17, 2026): a month is charged whole; only a break marked billing: not charged (the summer) reduces a month. Spring break is a normal training week. A late start pays the calendar days left.",
