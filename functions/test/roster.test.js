@@ -274,3 +274,26 @@ test('removing a record the engine filed: the player, the parent details, the le
   await assert.rejects(REMOVE.removeRecord(db, stripe, 'nobody'), (e) => e.status === 404);
   await assert.rejects(REMOVE.removeRecord(db, stripe, '../x'), (e) => e.status === 400);
 });
+
+test('F-107 Spring semester in one payment: days are asked, the whole price before Jan 4, days left after, sibling discount on the second child, and the player gets a plan with no monthly charge that ends May 28', async () => {
+  const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
+  const db = fakeDb(SETTINGS); wire();
+  const who = { first: 'Mia', last: 'Torres', dob: '2018-01-01' };
+  await assert.rejects(CHECKOUT.createOneTimeSession(stripe, Object.assign({}, family, { player: who, items: [{ lookup: 'u8_spring27_3d' }], days: ['Mon'], _today: '2026-12-17' })), /Pick 3 training days/);
+  const out = await CHECKOUT.createOneTimeSession(stripe, Object.assign({}, family, { player: who, items: [{ lookup: 'u8_spring27_3d' }], days: ['Fri', 'Mon', 'Wed'], _today: '2026-12-17', idempotency: 's1' }));
+  assert.equal(out.quote.dueCents, 219500); assert.match(out.quote.lines[0].label, /U8 · Spring semester · 3 days a week · Jan 4 – May 28, 2027/);
+  const s = stripe._db.sessions[stripe._db.sessions.length - 1];
+  assert.equal(s.metadata.days, 'Mon,Wed,Fri'); assert.equal(s.metadata.semester, 'spring27'); assert.equal(s.metadata.start, '2027-01-04'); assert.equal(s.discounts, undefined);
+  Object.assign(s, { status: 'complete', payment_status: 'paid', amount_total: 219500, customer: stripe._db.customers[0], payment_intent: { id: 'pi_s1', payment_method: 'pm_1' }, customer_details: { email: 'jane.torres@example.com' } });
+  const rec = await ROSTER.record(db, stripe, s, null, { mode: 'test' });
+  const p = db._docs.get('players/' + rec.player);
+  assert.equal(p.enroll.kind, 'semester'); assert.deepEqual(p.enroll.days, ['Mon', 'Wed', 'Fri']); assert.equal(p.enroll.endsOn, '2027-05-28'); assert.equal(p.enroll.subscription, null); assert.equal(p.enroll.plan, '3'); assert.equal(p.enroll.program, 'u10path');
+  // joining late: Feb 1 leaves 117 of 145 days; with a sibling 10% comes off that
+  const q = CHECKOUT.semesterQuote(317500, '2027-02-01', 10);
+  assert.equal(q.left, 117); assert.equal(q.total, 145); assert.equal(q.proCents, Math.round(317500 * 117 / 145)); assert.equal(q.dueCents, Math.round(q.proCents * 0.9));
+  const late = await CHECKOUT.createOneTimeSession(stripe, Object.assign({}, family, { player: { first: 'Leo', last: 'Torres', dob: '2015-01-01' }, items: [{ lookup: 'afterschool_spring27_5d' }], _today: '2027-02-01', idempotency: 's2' }));
+  const s2 = stripe._db.sessions[stripe._db.sessions.length - 1];
+  assert.equal(s2.metadata.days, 'Mon,Tue,Wed,Thu,Fri'); assert.equal(s2.metadata.start, '2027-02-01'); assert.equal(s2.discounts.length, 1);
+  assert.equal(late.quote.dueCents, Math.round(689500 * 117 / 145)); assert.equal(stripe._db.coupons[stripe._db.coupons.length - 1].amount_off, 689500 - late.quote.dueCents);
+  await assert.rejects(CHECKOUT.createOneTimeSession(stripe, Object.assign({}, family, { player: who, items: [{ lookup: 'u8_spring27_2d' }, { lookup: 'u10path_fall26_dropin' }], days: ['Mon', 'Wed'] })), /paid on its own/);
+});

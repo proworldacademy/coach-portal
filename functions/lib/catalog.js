@@ -174,6 +174,14 @@ const COURTS = { clay: { label: 'Clay court · Non Member', price: 20, lookup: '
 const MEMBERSHIP = [{ id: 'm600', label: 'Monthly Court Rentals · $600', price: 600, lookup: 'membership_court_600_monthly' }, { id: 'm900', label: 'Monthly Court Rentals · $900', price: 900, lookup: 'membership_court_900_monthly' }];
 
 /* Every one-time line the engine may sell, by lookup key, with the dollars we expect Stripe to carry. */
+/* F-107 (owners, Dec 17, 2026): the Spring semester in one payment, Jan 4 to May 28, 2027, for U8, U10 and Afterschool, by days a week.
+   A semester payer has no monthly plan: nothing is charged on the 1st from January to May. */
+const SEMESTER = { id: 'spring27', label: 'Spring semester', start: '2027-01-04', end: '2027-05-28', dates: 'Jan 4 – May 28, 2027' };
+const SEMESTER_PRICES = { u10path: ['u8', 'U8', 1615, 2195, 3230], u10adv: ['u10', 'U10', 2275, 3225, 4870], afterschool: ['afterschool', 'Afterschool', 3175, 4475, 6895] };
+for (const [id, [key, short, a, b, c]] of Object.entries(SEMESTER_PRICES)) {
+  const p = PROGRAMS.find((x) => x.id === id);
+  if (p) p.semester = [[2, a], [3, b], [5, c]].map(([d, price]) => ({ id: String(d), days: d, price, short, label: `${SEMESTER.label} · ${d} days a week`, lookup: `${key}_spring27_${d}d` }));
+}
 function oneTimeLines() {
   const out = {};
   const put = (lookup, price, label, kind, extra) => { out[lookup] = Object.assign({ lookup, price, label, kind }, extra || {}); };
@@ -182,6 +190,7 @@ function oneTimeLines() {
     add = p.alias ? (lookup, ...rest) => { if (!out[lookup]) put(lookup, ...rest); } : put;   // a borrowed line stays filed under its own program
     for (const w of p.weekly || []) add(w.lookup, w.price, p.short + ' · ' + w.label, 'weekly', { program: p.id, product: p.product, qbo: p.qbo });
     for (const k of p.packs || []) add(k.lookup, k.price, p.short + ' · ' + k.label, 'pack', { program: p.id, product: p.product, qbo: p.qbo, sessions: k.sessions });
+    for (const m of p.semester || []) add(m.lookup, m.price, m.short + ' · ' + m.label, 'semester', { program: p.id, product: p.product, qbo: p.qbo, days: m.days, plan: m.id });
     if (p.dropin) add(p.dropin.lookup, p.dropin.price, p.short + ' · ' + p.dropin.label, 'dropin', { program: p.id, product: p.product, qbo: p.qbo });
     for (const d of p.oldDropins || []) add(d.lookup, d.price, p.short + ' · ' + d.label, 'dropin', { program: p.id, product: p.product, qbo: p.qbo });
     if (p.trial) add(p.trial.lookup, p.trial.price, p.short + ' · ' + p.trial.label, 'trial', { program: p.id, product: p.product, qbo: p.qbo });
@@ -214,7 +223,8 @@ function display(name) {
 function publicCatalog(today) {
   return { programs: PROGRAMS.filter((p) => !RETIRED.includes(p.id)).map((p) => ({ id: p.id, name: (DISPLAY[p.id] || {}).name || display(p.name), short: (DISPLAY[p.id] || {}).short || display(p.short), sport: p.sport, ages: (DISPLAY[p.id] || {}).ages || p.ages, time: p.time, days: p.days, blurb: p.blurb, hidden: p.hidden === true,
     plans: p.plans.filter((x) => !x.legacy).map(({ id, label, sub, days, monthly, every }) => Object.assign({ id, label, sub, days, monthly }, every ? { every } : {})), weekly: (p.weekly || []).filter((w) => !w.legacy).map(({ id, label, price, lookup }) => ({ id, label, price, lookup })),
-    packs: (p.packs || []).filter((k) => !k.legacy).map(({ id, sessions, label, price, lookup }) => ({ id, sessions, label, price, lookup })), dropin: p.dropin ? { label: p.dropin.label, price: p.dropin.price, lookup: p.dropin.lookup } : null, trial: p.trial ? { label: p.trial.label, price: p.trial.price, lookup: p.trial.lookup } : null })),
+    packs: (p.packs || []).filter((k) => !k.legacy).map(({ id, sessions, label, price, lookup }) => ({ id, sessions, label, price, lookup })), semester: (p.semester || []).map(({ id, days, price, label, lookup }) => ({ id, days, price, label, lookup })), dropin: p.dropin ? { label: p.dropin.label, price: p.dropin.price, lookup: p.dropin.lookup } : null, trial: p.trial ? { label: p.trial.label, price: p.trial.price, lookup: p.trial.lookup } : null })),
+    term: SEMESTER,
     camps: CAMPS.filter((c) => !today || !c.to || c.to >= today).map((c) => ({ id: c.id, name: c.name, dates: c.dates, ages: c.ages, blurb: c.blurb, options: c.options.map(({ id, label, price, lookup }) => ({ id, label, price, lookup })) })),
     lessonPackages: LESSON_PACKAGES.map(({ id, label, hours, price }) => ({ id, label, hours, price })), pros: PROS, tiers: Object.fromEntries(Object.entries(LESSON_TIERS).map(([k, v]) => [k, { 1: v[1], 2: v[2], 3: v[3], 4: v[4] }])) };
 }
@@ -234,4 +244,4 @@ function campsComing(today) {
   for (const c of CAMPS) { if (!c.to || c.to < today) continue; const title = String(c.name).split('|').pop().trim(); const g = by.get(title) || { title, from: c.from, to: c.to, dates: String(c.dates || '').split('·')[0].trim(), ids: [] }; g.ids.push(c.id); if (c.from < g.from) g.from = c.from; by.set(title, g); }
   return Array.from(by.values()).sort((a, b) => (a.from < b.from ? -1 : 1));
 }
-module.exports = { campFor, campsComing, PROGRAMS, CAMPS, LESSON_PACKAGES, LESSON_TIERS, PROS, COURTS, MEMBERSHIP, oneTimeLines, program, plan, publicCatalog, display, cycleOf, cycleWord };
+module.exports = { SEMESTER, campFor, campsComing, PROGRAMS, CAMPS, LESSON_PACKAGES, LESSON_TIERS, PROS, COURTS, MEMBERSHIP, oneTimeLines, program, plan, publicCatalog, display, cycleOf, cycleWord };
