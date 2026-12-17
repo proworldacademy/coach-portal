@@ -639,7 +639,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'GET /admin/capacity' || route === 'POST /admin/capacity') {
         if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
         const ref = ctx.db.doc('settings/capacity'); const num = (v) => { const n = Number(v); return v === '' || v == null || !Number.isFinite(n) || n <= 0 ? null : Math.min(200, Math.round(n)); };
-        if (route === 'POST /admin/capacity') { const g = {}; for (const k of ['ft', 'as', 'u10']) { const n = num((b.groups || {})[k]); if (n) g[k] = n; } await ref.set({ default: num(b.default), groups: g, by: who.email, at: Date.now() }); logger.info('session capacity set', { by: who.email }); }
+        if (route === 'POST /admin/capacity') { const g = {}; for (const k of ['ft', 'as', 'u10', 'tester']) { const n = num((b.groups || {})[k]); if (n) g[k] = n; } await ref.set({ default: num(b.default), groups: g, by: who.email, at: Date.now() }); logger.info('session capacity set', { by: who.email }); }
         const d = await ref.get(); const c = d.exists ? (d.data() || {}) : {};
         return send(res, 200, { default: c.default || null, groups: c.groups || {} });
       }

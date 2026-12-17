@@ -1022,11 +1022,11 @@ async function capacityModal(){
   try{r=await liveApi('/api/admin/capacity')}catch(e){openModal(`<h3>Session capacity</h3><p class="sub">${esc(e.message)}</p><div class="actions"><button class="btn" id="m-ok">Close</button></div>`);$('#m-ok').onclick=closeModal;return}
   const g=r.groups||{};const fld=(id,l,v)=>`<div class="field" style="max-width:180px"><label for="${id}">${l}</label><input id="${id}" type="number" min="1" max="200" step="1" inputmode="numeric" value="${v?esc(String(v)):''}" placeholder="No limit"></div>`;
   openModal(`<h3 style="font-size:28px">Session capacity</h3><p class="muted mini" style="margin-top:6px">How many players one session takes. A family placing a make-up sees the spots left and cannot take a full session. Empty means no limit. A group with its own number uses it; the others use "Every group".</p>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">${fld('cap-all','Every group',r.default)}${fld('cap-ft','Full Time and ITF Pro',g.ft)}${fld('cap-as','Afterschool',g.as)}${fld('cap-u10','10 and Under',g.u10)}</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">${fld('cap-all','Every group',r.default)}${fld('cap-ft','Full Time and ITF Pro',g.ft)}${fld('cap-as','Afterschool',g.as)}${fld('cap-u10','10 and Under',g.u10)}${fld('cap-tester','Tester program (test only)',g.tester)}</div>
   <p class="muted mini" id="cap-note" style="margin-top:8px"></p>
   <div class="actions"><button class="btn" id="cap-save">Save</button><button class="btn ghost" id="m-ok">Close</button></div>`);
   $('#m-ok').onclick=closeModal;
-  $('#cap-save').onclick=async()=>{const b=$('#cap-save');b.disabled=true;try{await liveApi('/api/admin/capacity',{default:$('#cap-all').value,groups:{ft:$('#cap-ft').value,as:$('#cap-as').value,u10:$('#cap-u10').value}});$('#cap-note').textContent='Saved at '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})+'.';toast('Session capacity saved.')}catch(e){$('#cap-note').textContent=e.message}finally{b.disabled=false}};
+  $('#cap-save').onclick=async()=>{const b=$('#cap-save');b.disabled=true;try{await liveApi('/api/admin/capacity',{default:$('#cap-all').value,groups:{ft:$('#cap-ft').value,as:$('#cap-as').value,u10:$('#cap-u10').value,tester:$('#cap-tester').value}});$('#cap-note').textContent='Saved at '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})+'.';toast('Session capacity saved.')}catch(e){$('#cap-note').textContent=e.message}finally{b.disabled=false}};
 }
 /* The sibling discount (plan R-094): owners see and change the percentage. */
 async function siblingModal(){

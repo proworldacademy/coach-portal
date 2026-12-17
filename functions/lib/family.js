@@ -302,7 +302,9 @@ function timeOf(p, d) { const en = p.enroll || {}; let byDay = {}; try { byDay =
 async function capacityOf(db, group) { try { const x = await db.doc('settings/capacity').get(); const c = x.exists ? (x.data() || {}) : {}; const n = Number((c.groups || {})[group] != null ? (c.groups || {})[group] : c.default); return Number.isFinite(n) && n > 0 ? Math.round(n) : null; } catch (e) { return null; } }
 async function expectedOn(db, p, dates) {
   const out = {}; let mates = [];
-  try { mates = (await db.collection('players').where('group', '==', p.group || '-').get()).docs.map((d) => Object.assign({ id: d.id }, d.data() || {})).filter((x) => !['finished', 'away'].includes(String(x.status || 'active'))); } catch (e) { mates = []; }
+  /* a player with no group (the staff test) is counted with the players of the same program */
+  const progId = (p.enroll || {}).program || '-';
+  try { mates = (await (p.group ? db.collection('players').where('group', '==', p.group) : db.collection('players').where('enroll.program', '==', progId)).get()).docs.map((d) => Object.assign({ id: d.id }, d.data() || {})).filter((x) => !['finished', 'away'].includes(String(x.status || 'active'))); } catch (e) { mates = []; }
   const ids = new Set(mates.map((x) => x.id));
   for (const d of dates) {
     let marks = []; try { marks = (await db.collection('familyDays').where('date', '==', d).get()).docs.map((x) => x.data() || {}); } catch (e) { marks = []; }
@@ -325,7 +327,7 @@ async function makeupOptions(db, p, have, today, hour, month) {
     if (d === today) { const st = startHour(time); if (st == null || hour > st - BOOK_HOURS) continue; }
     list.push({ date: d, dow: dowOf(d), time });
   }
-  const cap = await capacityOf(db, p.group); const exp = cap ? await expectedOn(db, p, list.map((x) => x.date)) : {};
+  const cap = await capacityOf(db, p.group || (p.enroll || {}).program || ''); const exp = cap ? await expectedOn(db, p, list.map((x) => x.date)) : {};
   const coach = [p.coach, p.coach2].filter(Boolean).map((c) => String(c).split(' ')[0]).join(' and ');
   const options = list.map((x) => { const left = cap ? Math.max(0, cap - (exp[x.date] || 0)) : null; return Object.assign(x, { coach, spots: left, full: left === 0 }); });
   return { month: mth, until: end, capacity: cap, options, free: options.filter((o) => !o.full).length, for: forDay(have, mth) };
@@ -410,7 +412,7 @@ async function days(db, who, body, players, opts) {
     if (makeupsLeft(all, thisMonth ? att[p.id].missed : 0, mth) < 1) throw S.err(400, 'credit', have.some((x) => x.kind === 'away') ? 'A make-up day is used in the same month as the day missed. Pick a day in that month, or write to Admin.' : `A make-up day goes with a session canceled by ${cutoffWords()}. Mark the day away in time first, or write to Admin.`);
     /* room and the hour (brief 2B): a full session is refused; today's session only up to two hours before it starts */
     if (d === today) { const st = startHour(timeOf(p, d)); if (st != null && hour > st - BOOK_HOURS) throw S.err(400, 'late', `A make-up is booked up to ${BOOK_HOURS} hours before the session starts. Pick another day.`); }
-    const cap = await capacityOf(db, p.group); if (cap) { const exp = await expectedOn(db, p, [d]); if ((exp[d] || 0) >= cap) throw S.err(409, 'full', 'That session is full. Pick another one.'); }
+    const cap = await capacityOf(db, p.group || (p.enroll || {}).program || ''); if (cap) { const exp = await expectedOn(db, p, [d]); if ((exp[d] || 0) >= cap) throw S.err(409, 'full', 'That session is full. Pick another one.'); }
     const stands = forDay(have, mth);
     await ref(d).set(Object.assign({ date: d, kind: 'makeup' }, stands ? { for: stands } : {}, base));
     await NOTIFY.slack(db, 'desk', `*Make-up day* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Picked by the family (${who.email}) in the client account. The attendance board expects the player that day. Not possible? Tell the family.`]);
