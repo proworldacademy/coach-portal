@@ -663,6 +663,13 @@ async function account(db, who, body, players) {
    A player brought over from Play by Point with no plan here yet gets a "Renew" card: the program and the days-a-week plan read
    from Play by Point, the days the child is booked on, billing from the next 1st. A plan our catalog does not sell online (one
    day a week, four days, a pack of sessions, a drop-in) says so, and the card sends the parent to Admin. */
+/* Billed in the app (Dec 17, 2026, Lorenzo: the January launch size is open): a family brought over from Play by Point is offered its
+   plan here (the Renew card, which starts the monthly charge) only when its program is switched on in Admin, or the family itself is.
+   Both are OFF by default: until an owner turns one on, that family keeps being billed where it is today and the app charges nothing.
+   settings/billing.inApp = { programs: { <program id>: true }, families: { <e-mail>: true } }; `invite` has the same shape. */
+async function inAppSettings(db) { try { const x = await db.doc('settings/billing').get(); const d = x.exists ? (x.data() || {}) : {}; const sh = (o) => ({ programs: Object.assign({}, (o || {}).programs), families: Object.assign({}, (o || {}).families) }); return { inApp: sh(d.inApp), invite: sh(d.invite) }; } catch (e) { return { inApp: { programs: {}, families: {} }, invite: { programs: {}, families: {} } }; } }
+function programIdOf(p) { const en = p.enroll || {}; if (en.program) return en.program; const nm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(); const pr = CAT.PROGRAMS.find((x) => nm(x.name) === nm(en.programName)); return pr ? pr.id : ''; }
+function billedInApp(set, p, email) { const s = (set && set.inApp) || { programs: {}, families: {} }; return s.families[String(email || '').toLowerCase()] === true || s.programs[programIdOf(p)] === true; }
 function renewOf(p, today) {
   const en = p.enroll || {}; if (!en.pbp || en.subscription) return null;
   const nm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -682,6 +689,7 @@ function renewOf(p, today) {
 
 /* ── the whole picture for one signed-in parent ── */
 async function me(db, stripe, who, opts) {
+  const inapp = await inAppSettings(db);
   opts = opts || {};
   const today = opts.today || CAL.todayET();
   const { players, customers } = await findPlayers(db, stripe, who.email);
@@ -710,7 +718,7 @@ async function me(db, stripe, who, opts) {
     out.push({
       id: p.id, name: p.name, shortName: ROSTER.shortName(p.name), camp: (() => { try { const c = (CAT.campsComing(today) || [])[0]; if (!c) return ''; const dob = String(p.dob || (p.enroll && p.enroll.dob) || ''); const age = /^\d{4}-\d{2}-\d{2}$/.test(dob) ? Math.floor((Date.parse(today) - Date.parse(dob)) / (365.25 * 864e5)) : 0; return CAT.campFor(p.group || '', c.ids, age); } catch (e) { return ''; } })(), group: p.group || '', groupLabel: ROSTER.GROUP_LABEL[p.group] || (p.sport === 'soccer' ? 'Soccer' : p.sport === 'fitness' ? 'Fitness' : ''),
       coach: firstName(p.coach), coach2: firstName(p.coach2), coaches: coachesOf(p).map((c) => ({ key: c.key, name: c.name })), status: p.status || 'active', source: p.source || '',
-      renew: renewOf(p, today),
+      renew: billedInApp(inapp, p, who.email) ? renewOf(p, today) : null,
       enroll: en.program || en.subscription || en.programName || (Array.isArray(en.days) && en.days.length) ? {   // a player brought over from Play by Point has days and a program name, no plan here yet
         planDays: prog ? (prog.plans || []).filter((x) => !x.legacy && !x.every && Number(x.days) > 0 && Number(x.days) < (prog.days || []).length + 1 && /day/i.test(String(x.label || '') + String(x.sub || ''))).map((x) => ({ days: Number(x.days), monthly: x.monthly, label: x.label })) : [], planMonthly: (() => { const pl = prog && en.plan ? CAT.plan(en.program, en.plan) : null; return pl ? pl.monthly : null; })(), progDays: prog ? (prog.days || []) : [],
         program: en.program || '', time: (en.pbp && en.pbp.time) || en.time || (prog && prog.time) || '', times: require('./coachcal').timesByDay(en), programName: CAT.display(en.programName || (prog ? prog.name : '')), programShort: CAT.display(en.programShort || (prog ? prog.short : '')), plan: en.plan || '', planLabel: en.planLabel || '', days: Array.isArray(en.days) ? en.days : [], start: en.start || '', monthly: en.monthly || null, status: en.status || '', hold: !!en.hold, holdReason: en.holdReason || '', endsOn: en.endsOn || null, next: en.next || null, subscription: en.subscription || '' } : null,
@@ -807,4 +815,4 @@ async function customRequest(db, body) {
   return { ok: true, id: ref.id };
 }
 
-module.exports = { creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };

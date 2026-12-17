@@ -600,6 +600,30 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* The session ledger of one player for one month (plan R-001): read only, built from the package days, the family's day
          changes and the coaches' posted lists. */
       /* The sibling discount (R-094): owners read and set the percentage; 0 turns it off. New plans only; a plan already running keeps what it has. */
+      /* Billed in the app, and invited to it: per program and per family, off by default (Dec 17, 2026, brief c-3). Owners only.
+         The invitation is one e-mail to one family, sent by an owner's click: there is no bulk send. */
+      if (route === 'GET /admin/inapp' || route === 'POST /admin/inapp') {
+        if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
+        const ref = ctx.db.doc('settings/billing'); const mailOk = (e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
+        if (route === 'POST /admin/inapp') {
+          const cur = await FAMILY.inAppSettings(ctx.db); const which = b.which === 'invite' ? 'invite' : 'inApp'; const set = cur[which];
+          if (b.program) { const pr = CAT.program(S.clean(b.program, 40)); if (!pr) throw S.err(400, 'program', 'Which program?'); if (b.on === true) set.programs[pr.id] = true; else delete set.programs[pr.id]; }
+          if (b.family) { const e = String(b.family).trim().toLowerCase(); if (!mailOk(e)) throw S.err(400, 'email', 'A valid e-mail.'); if (b.on === true) set.families[e] = true; else delete set.families[e]; }
+          await ref.set({ [which]: set, [which + 'By']: who.email, [which + 'At']: Date.now() }, { merge: true });
+          logger.info('in-app switch', { which, program: S.clean(b.program, 40), family: !!b.family, on: b.on === true, by: who.email });
+        }
+        const now = await FAMILY.inAppSettings(ctx.db);
+        return send(res, 200, Object.assign(now, { programs: CAT.PROGRAMS.filter((x) => !x.hidden && (x.plans || []).length).map((x) => ({ id: x.id, name: x.short || x.name })) }));
+      }
+      if (route === 'POST /admin/inapp/invite') {
+        if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
+        const e = String(b.family || '').trim().toLowerCase(); const now = await FAMILY.inAppSettings(ctx.db);
+        if (now.invite.families[e] !== true) throw S.err(400, 'off', 'Turn the invitation on for this family first.');
+        await MAIL.send(ctx.db, { to: e, subject: 'Your ProWorld Academy account is ready', text: ['Hello,', '', 'Your family account at ProWorld Academy is ready. In it you see the schedule, mark a day your player cannot come, book a make-up, a private lesson or a court, and see your billing.', '', 'Open it here and sign in with this e-mail address:', ROSTER.SITE + '/family', '', 'Questions: reply to this e-mail or call (561) 403-0008.', '', 'ProWorld Academy', 'Individually built. Fully connected.'].join('\n') });
+        await ctx.db.doc('settings/billing').set({ invited: { [e.replace(/\./g, ',')]: Date.now() } }, { merge: true });
+        logger.info('family invited', { by: who.email });
+        return send(res, 200, { ok: true });
+      }
       /* How many players a session takes (Dec 17, 2026, brief 2B, R-086): the room the make-up picker counts against. Owners set it:
          one number for every group, and one per group where it differs. Empty means open (no limit). */
       /* A plan request (pause, cancel, change of days) is approved before it is done (brief 2G): the family sees the status and is told. */
