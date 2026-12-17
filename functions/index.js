@@ -120,7 +120,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
     if (route === 'POST /custom-request') { const out = await FAMILY.customRequest(ctx.db, req.body || {}); logger.info('custom program request', { id: out.id || '' }); return send(res, 200, { ok: true }); }
     if (route === 'POST /checkout') {
       const stripe = S.stripeFor(key); const b = req.body || {};
-      const out = b.kind === 'monthly' ? await CHECKOUT.createMonthlySession(stripe, b, await siblingOpts(ctx.db)) : await CHECKOUT.createOneTimeSession(stripe, b);
+      const out = b.kind === 'monthly' ? await CHECKOUT.createMonthlySession(stripe, b, await siblingOpts(ctx.db)) : await CHECKOUT.createOneTimeSession(stripe, b, await siblingOpts(ctx.db));
       logger.info('checkout session', { id: out.id, kind: b.kind, program: b.program, by: b.by || 'enroll' });
       if (out.trial) {                                                          // a free session: no Stripe session to come back for — the try-out is filed now
         try { out.tryout = (await ROSTER.recordTrial(ctx.db, out.trial, { log, mode: ctx.mode })).tryout; } catch (e) { logger.error('trial not filed', { message: e.message }); }

@@ -346,16 +346,38 @@ async function ensureCardOnFile(stripe, session, sub) {
 }
 
 /* One-time purchases: camps, flex packs, weekly, drop-ins, fitness packs, lesson packages, private lessons, court reservations. */
-async function createOneTimeSession(stripe, body) {
+/* F-107: what a Spring semester costs today. Before Jan 4 the whole price; after it, the days left (calendar days, the start day counted,
+   Q33); the second child of a family gets the sibling discount on that (Q33). */
+const dayCount = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000) + 1;
+function semesterQuote(fullCents, today, sibPct) {
+  const T = CAT.SEMESTER;
+  if (today > T.end) throw S.err(400, 'items', 'The Spring semester is over.');
+  const start = today > T.start ? today : T.start;
+  const total = dayCount(T.start, T.end); const left = dayCount(start, T.end);
+  const pro = left < total ? Math.round(fullCents * left / total) : fullCents;
+  const due = sibPct ? Math.round(pro * (100 - sibPct) / 100) : pro;
+  return { start, end: T.end, total, left, fullCents, proCents: pro, dueCents: due, sibling: sibPct || 0 };
+}
+/* A sibling for a semester: another child with a running monthly plan, or another child whose semester this family already paid. */
+async function hasSemesterSibling(stripe, customerId, playerName) {
+  if (await hasSibling(stripe, customerId, playerName)) return true;
+  try {
+    const r = await stripe.paymentIntents.list({ customer: customerId, limit: 100 });
+    return (r.data || []).some((x) => x.status === 'succeeded' && x.metadata && x.metadata.semester === CAT.SEMESTER.id && x.metadata.player && !sameName(x.metadata.player, playerName));
+  } catch (e) { return false; }
+}
+async function createOneTimeSession(stripe, body, opts) {
   const { player, parent, playerName } = validatePeople(body);
   const items = Array.isArray(body.items) ? body.items.slice(0, 10) : [];
   if (!items.length) throw S.err(400, 'items', 'Nothing to buy.');
   const customer = await S.findOrCreateCustomer(stripe, parent);
   const line_items = []; const labels = []; const quoteLines = []; let total = 0; let kinds = new Set();
+  let sem = null;
   for (const it of items) {
     const qty = Math.max(1, Math.min(20, parseInt(it.qty, 10) || 1));
     const { line, price } = await S.oneTimeLine(stripe, S.clean(it.lookup, 80));
     if (line.kind === 'trial') continue;                                        // free: nothing to charge (registered below)
+    if (line.kind === 'semester') { if (items.length > 1) throw S.err(400, 'items', 'A semester is paid on its own.'); sem = { line, price }; }
     line_items.push({ price: price.id, quantity: qty }); labels.push(line.label + (qty > 1 ? ' × ' + qty : '')); quoteLines.push({ label: line.label + (qty > 1 ? ' × ' + qty : ''), cents: price.unit_amount * qty }); total += price.unit_amount * qty; kinds.add(line.kind);
   }
   const note = S.clean(body.note, 200);
@@ -365,9 +387,36 @@ async function createOneTimeSession(stripe, body) {
     return { url: `${SITE}/enroll/done?trial=1&p=${encodeURIComponent(playerName)}`, id: null, quote: { lines: [{ label: 'FREE Trial Session', cents: 0 }], dueCents: 0 },
       trial: { player, parent, playerName, program: trialLine ? trialLine.program : 'soccer', customer: customer.id, by: parent.by } };
   }
+  let semMeta = null, discounts = null;
+  if (sem) {
+    const prog = CAT.program(sem.line.program); const need = Math.min(sem.line.days, prog.days.length);
+    const picked = [...new Set(Array.isArray(body.days) ? body.days.filter((d) => prog.days.includes(d)) : [])].sort((a, b) => DOWS.indexOf(a) - DOWS.indexOf(b));
+    const sched = sem.line.days >= prog.days.length ? prog.days.slice() : picked;
+    if (sched.length !== need) throw S.err(400, 'days', `Pick ${need} training day${need > 1 ? 's' : ''}.`);
+    let running = [];
+    try { running = ((await stripe.subscriptions.list({ customer: customer.id, status: 'all', limit: 100 })).data || []).filter((x) => RUNNING.includes(x.status) && x.metadata && x.metadata.kind === 'program' && x.metadata.program === prog.id && sameName(x.metadata.player, playerName)); } catch (e) { running = []; }
+    if (running.length) throw S.err(409, 'already', `${String(playerName).split(' ')[0]} already has a monthly ${sem.line.label.split(' · ')[0]} plan. To switch to the semester, ask Admin. Nothing was charged.`);
+    const pct = siblingPercent(opts); const sib = pct && await hasSemesterSibling(stripe, customer.id, playerName) ? pct : 0;
+    const q = semesterQuote(sem.price.unit_amount, body._today || CAL.todayET(), sib);
+    semMeta = { semester: CAT.SEMESTER.id, program: prog.id, plan: sem.line.plan, days: sched.join(','), start: q.start, end: q.end };
+    if (sib) semMeta.sibling = String(sib);
+    quoteLines[0].label += ' · ' + CAT.SEMESTER.dates; labels[0] += ' · ' + sched.join('/');
+    const off = q.fullCents - q.dueCents;
+    if (off > 0) {
+      const why = [q.proCents < q.fullCents ? `Joining ${q.start}: ${q.left} of ${q.total} days` : '', sib ? `${SIBLING.name} ${sib}%` : ''].filter(Boolean).join(' + ');
+      try {
+        const c = await stripe.coupons.create({ amount_off: off, currency: 'usd', duration: 'once', max_redemptions: 1, name: why.slice(0, 40), metadata: { kind: 'semester', source: 'proworld-backend' } });
+        discounts = [{ coupon: c.id }];
+        if (q.proCents < q.fullCents) quoteLines.push({ label: `Joining ${q.start}: ${q.left} of ${q.total} days`, cents: q.proCents - q.fullCents });
+        if (sib) quoteLines.push({ label: `${SIBLING.name} ${sib}%`, cents: q.dueCents - q.proCents });
+        total = q.dueCents;
+      } catch (e) { if (e && e.status) throw e; semMeta.needs_review = `${why} was not applied (Stripe refused the coupon): refund ${(off / 100).toFixed(2)} by hand`; delete semMeta.sibling; }
+    }
+  }
   const description = labels.join(' + ') + ' · ' + playerName + (note ? ' · ' + note : '');
   const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by };
-  const session = await openCheckout(stripe, {
+  if (semMeta) Object.assign(meta, semMeta);
+  const session = await openCheckout(stripe, Object.assign(discounts ? { discounts } : {}, {
     mode: 'payment',
     customer: customer.id,
     customer_update: { name: 'auto', address: 'auto' },
@@ -378,7 +427,7 @@ async function createOneTimeSession(stripe, body) {
     metadata: meta,
     success_url: `${SITE}/enroll/done?s={CHECKOUT_SESSION_ID}`,
     cancel_url: sameSite(body.cancel_url) || `${SITE}/enroll`
-  }, { idempotencyKey: body.idempotency ? 'buy_' + S.clean(body.idempotency, 60) : undefined });
+  }), { idempotencyKey: body.idempotency ? 'buy_' + S.clean(body.idempotency, 60) : undefined });
   return { url: session.url, id: session.id, quote: { lines: quoteLines, dueCents: total } };
 }
 
@@ -420,4 +469,4 @@ async function sessionStatus(stripe, id, log, ctx) {
 // the clock, replaceable by the tests (their fixtures live in October 2026 and must not age)
 let CLOCK = () => Date.now();
 function _setClock(f) { CLOCK = f || (() => Date.now()); }
-module.exports = { _setClock, openCheckout, payMonthlyOnFile, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
+module.exports = { _setClock, semesterQuote, openCheckout, payMonthlyOnFile, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };

@@ -58,6 +58,7 @@ function purchasesOf(session) {
 function rosterRole(purchases) {
   // what kind of record a purchase earns: a camp → Campers; a pack, a week, a drop-in or a lesson → a player; a court alone → nobody
   const kinds = new Set(purchases.map((p) => p.kind));
+  if (kinds.has('semester')) { const p = purchases.find((x) => x.kind === 'semester'); return { kind: 'semester', program: p.program, group: GROUP_OF[p.program] || '' }; }
   if (kinds.has('pack') || kinds.has('weekly') || kinds.has('dropin')) { const p = purchases.find((x) => ['pack', 'weekly', 'dropin'].includes(x.kind)); return { kind: p.kind, program: p.program, group: GROUP_OF[p.program] || '' }; }
   if (kinds.has('camp')) return { kind: 'camp', program: '', group: 'camp' };
   if (kinds.has('lesson') || kinds.has('lesson_package')) return { kind: 'lesson', program: '', group: '' };
@@ -101,7 +102,9 @@ async function record(db, stripe, session, sub, opts) {
   const role = isProgram ? { kind: 'monthly', program: m.program, group: GROUP_OF[m.program] || '' } : rosterRole(purchases);
   const prog = isProgram ? CAT.program(m.program) : (role && role.program ? CAT.program(role.program) : null);
   const plan = isProgram ? CAT.plan(m.program, m.plan) : null;
-  const days = isProgram ? String(m.days || '').split(',').filter(Boolean) : [];
+  const semP = isProgram ? null : purchases.find((p) => p.kind === 'semester') || null;      // F-107: one payment for the Spring semester
+  const semLine = semP ? CAT.oneTimeLines()[semP.lookup] : null;
+  const days = isProgram || semP ? String(m.days || '').split(',').filter(Boolean) : [];
   const subId = sub ? sub.id : (typeof session.subscription === 'string' ? session.subscription : session.subscription && session.subscription.id) || null;
   const end = sub ? S.periodEnd(sub) : null; const nextDate = end ? CAL.dateOfUnixET(end) : null;
   const next = plan && nextDate ? { date: nextDate, cents: plan.every ? plan.monthly * 100 : (() => { const p = CAL.parts(nextDate); return CAL.monthChargeCents(plan.monthly * 100, p.y, p.m, 1); })() } : null;
@@ -120,6 +123,10 @@ async function record(db, stripe, session, sub, opts) {
       kind: 'monthly', program: m.program, programName: prog ? prog.name : m.program_name || '', programShort: prog ? prog.short : '', plan: m.plan, planLabel: plan ? plan.label : m.plan_label || '',
       days, start: m.start || today, monthly: plan ? plan.monthly : Number(m.monthly_usd) || 0, subscription: subId, customer: family.customer, session: session.id,
       status: sub ? sub.status : 'active', hold: false, endsOn: null, next: next || null, at: now
+    } : semP ? {
+      kind: 'semester', semester: CAT.SEMESTER.id, program: semP.program, programName: prog ? prog.name : '', programShort: prog ? prog.short : '', plan: semLine.plan, planLabel: `${semLine.days} Days per week · ${CAT.SEMESTER.label}`,
+      days, start: m.start || CAT.SEMESTER.start, monthly: 0, paidCents: session.amount_total || semP.cents, subscription: null, customer: family.customer, session: session.id,
+      status: 'active', hold: false, endsOn: CAT.SEMESTER.end, next: null, at: now
     } : null;
     const purchase = purchases.length ? purchases.map((p) => ({ at: now, session: session.id, kind: p.kind, label: p.label, cents: p.cents, lookup: p.lookup, qty: p.qty, sessions: p.sessions, hours: p.hours, program: p.program, camp: p.camp })) : [];
     if (existing) {
