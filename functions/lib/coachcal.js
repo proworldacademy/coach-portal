@@ -357,7 +357,13 @@ async function deskList(db) {
   const today = CAL.todayET(); const out = [];
   try { const snap = await db.collection('familyPrivates').where('date', '>=', today).get();
     snap.docs.forEach((d) => { const x = d.data() || {}; if (x.status === 'canceled') return; if (x.court) return;   /* it already holds a court */ out.push({ id: d.id, player: x.player, playerName: x.playerName, coach: x.coach, kind: x.kind, kindLabel: KINDS[x.kind] || 'Private', date: x.date, start: Number(x.start), dur: x.dur || 60, time: fmtT(Number(x.start)), status: x.status || 'booked', by: x.by || '' }); }); } catch (e) { /* none */ }
-  return { list: out.sort((a, b) => (a.date + String(a.start).padStart(5, '0')).localeCompare(b.date + String(b.start).padStart(5, '0'))) };
+  /* lessons given and not billed yet (brief c-5): the last 14 days up to today, for the Admin "Lesson done" and "No-show" buttons */
+  const bill = [];
+  try { const from = CAL.addDays(today, -14); const snap = await db.collection('familyPrivates').where('date', '>=', from).get();
+    snap.docs.forEach((d) => { const x = d.data() || {}; if (x.status === 'canceled' || x.date > today || (x.bill && x.bill.state)) return; const cents = Number(x.cents) || centsOf(x.dur, x.coach);
+      bill.push({ id: d.id, playerName: x.playerName, coach: x.coach, kindLabel: KINDS[x.kind] || 'Private', date: x.date, start: Number(x.start), dur: x.dur || 60, time: fmtT(Number(x.start)), price: cents ? usd(cents) : '', ref: x.ref || refOf(d.id) }); }); } catch (e) { /* none */ }
+  const byWhen = (a, b) => (a.date + String(a.start).padStart(5, '0')).localeCompare(b.date + String(b.start).padStart(5, '0'));
+  return { list: out.sort(byWhen), bill: bill.sort(byWhen) };
 }
 async function deskMark(db, who, body) { const id = S.clean(body.id, 80); const ref = db.doc('familyPrivates/' + id); const s = await ref.get(); if (!s.exists) throw S.err(404, 'private', 'Not found.'); const st = body.status === 'canceled' ? 'canceled' : 'confirmed'; if (st === 'canceled') { try { await COURTS.release(db, id); } catch (e) { /* next time */ } } await ref.set({ status: st, markedBy: who.email, markedAt: CLOCK() }, { merge: true }); return { ok: true, status: st }; }
 
