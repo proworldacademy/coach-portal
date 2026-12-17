@@ -51,23 +51,33 @@ function isTrainingDay(s) {
 }
 function weekdaysIn(y, m) { let n = 0; for (let d = 1; d <= daysInMonth(y, m); d++) { const w = dow(ymd(y, m, d)); if (w && w < 6) n++; } return n; }
 function trainingDaysIn(y, m, fromDay) { let n = 0; for (let d = fromDay || 1; d <= daysInMonth(y, m); d++) if (isTrainingDay(ymd(y, m, d))) n++; return n; }
-/* Whole dollars: price × training days ÷ weekdays, rounded — the published rule. priceCents in, cents out (dollar-rounded). */
+/* What a month costs (owners, Dec 17, 2026: "just calculate everything per month"). A month is charged whole: Thanksgiving, the winter
+   break and a spring-break week take nothing off, and a family away for a week settles it with Admin. Only the summer (and the days
+   before a term's first season) is not charged: a month cut by it is price × weekdays charged ÷ weekdays, in whole dollars, as before.
+   A late start in a whole month pays the calendar days left, the start day counted (Q39): price × days left ÷ days in the month, to the cent. */
+function inSummer(s) { return RULES.breaks.some((b) => b.billing === 'not charged' && s >= b.from && s <= b.to); }
+function isBillDay(s) { const w = dow(s); return w !== 0 && w !== 6 && !inSummer(s); }
+function billDaysIn(y, m, fromDay) { let n = 0; for (let d = fromDay || 1; d <= daysInMonth(y, m); d++) if (isBillDay(ymd(y, m, d))) n++; return n; }
 function monthChargeCents(priceCents, y, m, fromDay) {
-  const td = trainingDaysIn(y, m, fromDay), wk = weekdaysIn(y, m);
-  return Math.round((priceCents / 100) * td / wk) * 100;
+  const from = fromDay || 1; const bd = billDaysIn(y, m, 1), wk = weekdaysIn(y, m);
+  if (!bd) return 0;
+  if (bd < wk) return Math.round((priceCents / 100) * billDaysIn(y, m, from) / wk) * 100;          // a month the summer cuts: as before
+  if (from <= 1) return priceCents;
+  const dim = daysInMonth(y, m); return Math.round(priceCents * (dim - from + 1) / dim);
 }
 function breaksIn(y, m) { const a = ymd(y, m, 1), z = ymd(y, m, daysInMonth(y, m)); return RULES.breaks.filter((b) => b.from <= z && b.to >= a); }
 function firstTrainingDay(from) { let s = from; for (let i = 0; i < 400; i++) { if (isTrainingDay(s)) return s; s = addDays(s, 1); } return null; }
 function nextFirst(s) { const { y, m } = parts(s); return ymd(m === 11 ? y + 1 : y, (m + 1) % 12, 1); }
 function monthLabel(y, m) { return MONTHS_LONG[m] + ' ' + y; }
+const summerIn = (y, m) => breaksIn(y, m).filter((b) => b.billing === 'not charged');
 function monthNote(y, m) {
-  const td = trainingDaysIn(y, m, 1), wk = weekdaysIn(y, m);
-  if (td === wk) return '';
-  if (td === 0) return breaksIn(y, m).map((b) => b.label).join(' + ') + ' — no tuition';
-  return td + ' of ' + wk + ' training days · ' + breaksIn(y, m).map((b) => b.label.toLowerCase()).join(' + ') + ' off';
+  const bd = billDaysIn(y, m, 1), wk = weekdaysIn(y, m);
+  if (bd === wk) return '';
+  if (bd === 0) return summerIn(y, m).map((b) => b.label).join(' + ') + ' — no tuition';
+  return bd + ' of ' + wk + ' weekdays · ' + summerIn(y, m).map((b) => b.label.toLowerCase()).join(' + ') + ' off';
 }
 /* The factor and credit for a month: full price minus the training-day charge. */
-function monthFactor(y, m) { const td = trainingDaysIn(y, m, 1), wk = weekdaysIn(y, m); return { trainingDays: td, weekdays: wk, factor: td / wk }; }
+function monthFactor(y, m) { const td = billDaysIn(y, m, 1), wk = weekdaysIn(y, m); return { trainingDays: td, weekdays: wk, factor: td / wk }; }
 function monthCreditCents(priceCents, y, m) { return priceCents - monthChargeCents(priceCents, y, m, 1); }
 
 /* The first-month quote for a monthly plan that starts on `start` (YYYY-MM-DD).
@@ -76,11 +86,14 @@ function firstMonthQuote(priceCents, start) {
   const s = firstTrainingDay(start);
   if (!s) return { ok: false, reason: 'No training days scheduled from ' + start + '.' };
   const { y, m, d } = parts(s);
-  const td = trainingDaysIn(y, m, d), wk = weekdaysIn(y, m), full = trainingDaysIn(y, m, 1);
-  const cents = monthChargeCents(priceCents, y, m, d);
-  const prorated = td < wk;
   const lateStart = s > firstTrainingDay(ymd(y, m, 1));                           // later than the month's own first training day
-  const note = prorated ? td + ' of ' + wk + ' training days' + (lateStart ? ', from ' + MONTHS[m] + ' ' + d : '') + (breaksIn(y, m).length ? ', ' + breaksIn(y, m).map((b) => b.label.toLowerCase()).join(' + ') + ' off' : '') : '';
+  const from = lateStart ? d : 1;                                                 // a start on the month's first training day pays the month
+  const wk = weekdaysIn(y, m), full = billDaysIn(y, m, 1), td = billDaysIn(y, m, from), dim = daysInMonth(y, m);
+  const cents = monthChargeCents(priceCents, y, m, from);
+  const cut = full < wk;                                                          // a month the summer cuts
+  const prorated = cut || lateStart;
+  const note = !prorated ? '' : cut ? td + ' of ' + wk + ' weekdays' + (lateStart ? ', from ' + MONTHS[m] + ' ' + d : '') + ', ' + summerIn(y, m).map((b) => b.label.toLowerCase()).join(' + ') + ' off'
+    : (dim - d + 1) + ' of ' + dim + ' days, from ' + MONTHS[m] + ' ' + d;
   const label = MONTHS_LONG[m] + ' tuition' + (note ? ' (prorated: ' + note + ')' : '');
   const monthFirst = ymd(y, m, 1);
   const anchor = nextFirst(s);
@@ -94,9 +107,9 @@ function firstMonthQuote(priceCents, start) {
 /* What a plan's invoice dated `date` (a 1st) should charge: the month's training days, counted from the plan's start when the start falls in that month. */
 function firstChargeCents(priceCents, date, start) {
   const p = parts(date); let from = 1;
-  if (start) { const st = parts(start); if (st.y === p.y && st.m === p.m) from = st.d; }
+  if (start) { const st = parts(start); if (st.y === p.y && st.m === p.m && start > firstTrainingDay(ymd(p.y, p.m, 1))) from = st.d; }
   return monthChargeCents(priceCents, p.y, p.m, from);
 }
 
 module.exports = { RULES, TZ, MONTHS, MONTHS_LONG, ymd, parts, dow, daysInMonth, addDays, cmp, todayET, unixET, dateOfUnixET, tzOffsetMinutes,
-  isTrainingDay, inTerm, inBreak, weekdaysIn, trainingDaysIn, monthChargeCents, monthCreditCents, monthFactor, breaksIn, firstTrainingDay, nextFirst, monthLabel, monthNote, firstMonthQuote, firstChargeCents };
+  isTrainingDay, isBillDay, billDaysIn, inTerm, inBreak, weekdaysIn, trainingDaysIn, monthChargeCents, monthCreditCents, monthFactor, breaksIn, firstTrainingDay, nextFirst, monthLabel, monthNote, firstMonthQuote, firstChargeCents };

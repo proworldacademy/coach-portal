@@ -13,36 +13,34 @@ const { fakeStripe } = require('./fake-stripe');
 const { frozen } = require('./frozen');
 
 /* The published examples in backend/BILLING-RULES.md (Afterschool · 3 days · $980) */
-test('training-day calendar matches the published 2026–27 table', () => {
+test('months are charged whole (owners, Dec 17, 2026): Thanksgiving, the winter break and spring break take nothing off; only the summer is not charged', () => {
   const t = (y, m) => CAL.monthFactor(y, m);
-  assert.deepEqual([t(2026, 9).trainingDays, t(2026, 9).weekdays], [22, 22]);
-  assert.deepEqual([t(2026, 10).trainingDays, t(2026, 10).weekdays], [16, 21]);
-  assert.deepEqual([t(2026, 11).trainingDays, t(2026, 11).weekdays], [14, 23]);
-  assert.deepEqual([t(2027, 0).trainingDays, t(2027, 0).weekdays], [20, 21]);   // whole weeks: Monday Jan 4 is the first day
-  assert.deepEqual([t(2027, 1).trainingDays, t(2027, 1).weekdays], [20, 20]);
-  assert.deepEqual([t(2027, 2).trainingDays, t(2027, 2).weekdays], [18, 23]);
-  assert.deepEqual([t(2027, 3).trainingDays, t(2027, 3).weekdays], [22, 22]);
-  assert.deepEqual([t(2027, 4).trainingDays, t(2027, 4).weekdays], [20, 21]);   // Friday May 28 is the last day
+  for (const [y, m] of [[2026, 9], [2026, 10], [2026, 11], [2027, 0], [2027, 1], [2027, 2], [2027, 3]]) assert.equal(t(y, m).trainingDays, t(y, m).weekdays);
+  assert.deepEqual([t(2027, 4).trainingDays, t(2027, 4).weekdays], [20, 21]);   // Friday May 28 is the last day before the summer
   assert.equal(t(2027, 5).trainingDays, 0); assert.equal(t(2027, 6).trainingDays, 0);
   const P = 98000;
-  assert.equal(CAL.monthChargeCents(P, 2026, 10, 1), 74700);   // Nov $747
-  assert.equal(CAL.monthChargeCents(P, 2026, 11, 1), 59700);   // Dec $597
-  assert.equal(CAL.monthChargeCents(P, 2027, 0, 1), 93300);    // Jan $933
-  assert.equal(CAL.monthChargeCents(P, 2027, 2, 1), 76700);    // Mar $767
-  assert.equal(CAL.monthChargeCents(P, 2027, 4, 1), 93300);    // May $933
-  assert.equal(CAL.monthCreditCents(P, 2026, 10), 23300);
+  for (const [y, m] of [[2026, 10], [2026, 11], [2027, 0], [2027, 2]]) assert.equal(CAL.monthChargeCents(P, y, m, 1), 98000);   // Nov, Dec, Jan, Mar: the whole month
+  assert.equal(CAL.monthChargeCents(P, 2027, 4, 1), 93300);    // May $933: the summer starts May 29
+  assert.equal(CAL.monthChargeCents(P, 2027, 5, 1), 0);        // June: no tuition
+  assert.equal(CAL.monthCreditCents(P, 2026, 10), 0);
+  assert.equal(CAL.isTrainingDay('2027-03-24'), true);         // spring break week is a normal training week
+  assert.equal(CAL.isTrainingDay('2026-11-25'), false);        // the academy is still closed Thanksgiving week
 });
 
-test('a mid-month start pays the remaining training days of the month, then the 1st', () => {
+test('a late start pays the calendar days left in the month, the start day counted, to the cent (Q39); then the whole month on the 1st', () => {
   const q = CAL.firstMonthQuote(98000, '2026-10-13');
-  assert.equal(q.cents, 62400);                                   // Oct 13 start → $624 (14 of 22)
+  assert.equal(q.cents, 60065);                                   // Oct 13 start: 19 of 31 days of $980 = $600.65
+  assert.match(q.label, /October tuition \(prorated: 19 of 31 days, from Oct 13\)/);
   assert.equal(q.anchor, '2026-11-01');
   assert.equal(new Date(q.anchorUnix * 1000).toISOString(), '2026-11-01T11:00:00.000Z');   // 06:00 Delray Beach = 11:00 UTC (EDT ends Nov 1 at 2 AM → EST)
-  assert.equal(q.next.cents, 74700);
-  const w = CAL.firstMonthQuote(98000, '2026-12-19');             // a start in a break rolls to the first training day
-  assert.equal(w.start, '2027-01-04'); assert.equal(w.cents, 93300); assert.equal(w.anchor, '2027-02-01');
-  const s = CAL.firstMonthQuote(98000, '2026-11-01');             // the 1st itself: the whole month, break-adjusted, as the one-time line
-  assert.equal(s.cents, 74700); assert.equal(s.anchor, '2026-12-01');
+  assert.equal(q.next.cents, 98000);
+  assert.equal(CAL.firstMonthQuote(52500, '2027-01-18').cents, 23710);   // the brief's example: 14 of 31 days = $237.10
+  const w = CAL.firstMonthQuote(98000, '2026-12-19');             // a start in a break rolls to the first training day, and that month is paid whole
+  assert.equal(w.start, '2027-01-04'); assert.equal(w.cents, 98000); assert.equal(w.anchor, '2027-02-01');
+  const s = CAL.firstMonthQuote(98000, '2026-11-01');             // the 1st itself: the whole month
+  assert.equal(s.cents, 98000); assert.equal(s.anchor, '2026-12-01');
+  const may = CAL.firstMonthQuote(98000, '2027-05-10');           // a month the summer cuts keeps the weekday count
+  assert.equal(may.cents, 70000); assert.equal(may.next.cents, 0);
 });
 
 test('time zone helpers are DST-safe', () => {
@@ -91,7 +89,7 @@ test('monthly enrollment: the start month is a plain payment that saves the card
   const p = call.args.params;
   assert.equal(p.mode, 'payment');                                                          // no subscription at checkout → no "trial" anywhere
   assert.equal(p.line_items.length, 1);
-  assert.deepEqual(p.line_items[0].price_data, { currency: 'usd', product: 'pw_firstmonth_afterschool', unit_amount: 62400 });
+  assert.deepEqual(p.line_items[0].price_data, { currency: 'usd', product: 'pw_firstmonth_afterschool', unit_amount: 60065 });
   assert.equal(p.payment_intent_data.setup_future_usage, 'off_session');
   assert.equal(p.invoice_creation.enabled, true);
   assert.equal(p.metadata.kind, 'program'); assert.equal(p.metadata.days, 'Mon,Wed,Fri'); assert.equal(p.metadata.player, 'Ava Torres');
@@ -99,18 +97,18 @@ test('monthly enrollment: the start month is a plain payment that saves the card
   assert.equal(p.metadata.price, 'price_afterschool_fall26_3d_monthly');
   assert.equal(p.customer, stripe._db.customers[0].id);
   assert.equal(stripe._db.customers[0].email, 'jane.torres@example.com');
-  assert.ok(p.custom_text.submit.message.startsWith('Due today: October tuition (prorated: 14 of 22 training days, from Oct 13). Then $747 on Nov 1'));
+  assert.ok(p.custom_text.submit.message.startsWith('Due today: October tuition (prorated: 19 of 31 days, from Oct 13). Then $980 on Nov 1'));
   assert.ok(p.custom_text.submit.message.includes('$50 late fee'));
   assert.ok(p.custom_text.submit.message.length <= 1200);
   assert.equal(call.args.opts.idempotencyKey, 'enroll_abc');
-  assert.equal(out.quote.mode, 'charge'); assert.equal(out.quote.dueCents, 62400);
-  assert.match(out.quote.then, /^Then \$747 on Nov 1 \(16 of 21 training days · thanksgiving break off\), and \$980 on the 1st of every month after/);
+  assert.equal(out.quote.mode, 'charge'); assert.equal(out.quote.dueCents, 60065);
+  assert.match(out.quote.then, /^Then \$980 on Nov 1, and \$980 on the 1st of every month after/);
 
   // Stripe confirms the payment (the family lands on the thank-you page): the plan is created on the saved card.
   const session = stripe._db.sessions[0];
   Object.assign(session, { status: 'complete', payment_status: 'paid', customer: stripe._db.customers[0], payment_intent: { id: 'pi_1', payment_method: 'pm_card_1' }, line_items: { data: [{ description: 'Afterschool | Fall 2026 — start month (prorated by training days)', amount_total: 62400 }] }, customer_details: { email: 'jane.torres@example.com' } });
   const st = await frozen(NOW_OCT13 * 1000, () => CHECKOUT.sessionStatus(stripe, session.id));   // the plan is created "today" (Oct 13 in this story): the anchor stays Nov 1
-  assert.equal(st.status, 'complete'); assert.equal(st.paid, 62400);
+  assert.equal(st.status, 'complete'); assert.equal(st.paid, 60065);
   const created = stripe._calls.filter((c) => c.name === 'subscriptions.create');
   assert.equal(created.length, 1);
   const sp = created[0].args.params;
@@ -123,7 +121,7 @@ test('monthly enrollment: the start month is a plain payment that saves the card
   assert.equal(created[0].args.opts.idempotencyKey, 'plan_' + session.id);
   assert.equal(stripe._db.customers[0].invoice_settings.default_payment_method, 'pm_card_1');   // the same card pays one-off charges on file
   assert.equal(st.enrollment.subscription, stripe._db.subscriptions[0].id);
-  assert.deepEqual(st.enrollment.next, { date: '2026-11-01', cents: 74700 });
+  assert.deepEqual(st.enrollment.next, { date: '2026-11-01', cents: 98000 });
   assert.deepEqual(st.enrollment.days, ['Mon', 'Wed', 'Fri']);
   assert.equal(st.portalUrl, undefined); assert.equal(st.email, undefined);   // Oct 24 audit: nothing private on the thank-you answer
   // Opening the thank-you page again (or the sweep running later) never creates a second plan.
@@ -157,16 +155,16 @@ test('monthly enrollment edge cases: a start on the 1st and a start within two d
   const nov = await CHECKOUT.createMonthlySession(stripe, Object.assign({ kind: 'monthly', program: 'afterschool', plan: '5', start: '2026-11-01', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'nov' }, family));
   const pn = stripe._calls.filter((c) => c.name === 'checkout.sessions.create')[0].args.params;
   assert.equal(nov.quote.mode, 'anchor'); assert.equal(nov.quote.dueCents, 0); assert.equal(nov.quote.anchor, '2026-11-01');
-  assert.deepEqual(nov.quote.lines, [{ label: 'Nothing due today — November tuition (prorated: 16 of 21 training days, thanksgiving break off) is charged on Nov 1', cents: 0 }]);
-  assert.ok(nov.quote.then.startsWith('First charge: $1,143 on Nov 1, and $1,500 on the 1st of every month after'), nov.quote.then);
+  assert.deepEqual(nov.quote.lines, [{ label: 'Nothing due today — November tuition is charged on Nov 1', cents: 0 }]);
+  assert.ok(nov.quote.then.startsWith('First charge: $1,500 on Nov 1, and $1,500 on the 1st of every month after'), nov.quote.then);
   assert.equal(pn.mode, 'subscription'); assert.equal(pn.subscription_data.proration_behavior, 'none');
   assert.equal(new Date(pn.subscription_data.billing_cycle_anchor * 1000).toISOString(), '2026-11-01T11:00:00.000Z');
   assert.equal(pn.subscription_data.metadata.start, '2026-11-02');
   // A start in the middle of a month still ahead (Nov 10): nothing today either; Nov 1 bills the training days from Nov 10 (the job credits the rest)
   const mid = await CHECKOUT.createMonthlySession(stripe, Object.assign({ kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-11-10', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'mid' }, family));
   assert.equal(mid.quote.mode, 'anchor'); assert.equal(mid.quote.anchor, '2026-11-01');
-  assert.equal(mid.quote.lines[0].label, 'Nothing due today — November tuition (prorated: 10 of 21 training days, from Nov 10, thanksgiving break off) is charged on Nov 1');
-  assert.equal(CAL.firstChargeCents(98000, '2026-11-01', '2026-11-10'), 46700); assert.ok(mid.quote.then.startsWith('First charge: $467 on Nov 1,'));
+  assert.equal(mid.quote.lines[0].label, 'Nothing due today — November tuition (prorated: 21 of 30 days, from Nov 10) is charged on Nov 1');
+  assert.equal(CAL.firstChargeCents(98000, '2026-11-01', '2026-11-10'), 68600); assert.ok(mid.quote.then.startsWith('First charge: $686 on Nov 1,'));
   // Starting on Dec 1 (a Tuesday, a training day): December is billed on Dec 1 like any month; nothing today; the plan is anchored to Dec 1
   const dec = await CHECKOUT.createMonthlySession(stripe, Object.assign({ kind: 'monthly', program: 'afterschool', plan: '5', start: '2026-12-01', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'dec' }, family));
   const pd = stripe._calls.filter((c) => c.name === 'checkout.sessions.create')[2].args.params;
@@ -176,7 +174,7 @@ test('monthly enrollment edge cases: a start on the 1st and a start within two d
   assert.equal(pd.mode, 'subscription');
   assert.equal(new Date(pd.subscription_data.billing_cycle_anchor * 1000).toISOString(), '2026-12-01T11:00:00.000Z');
   assert.match(dec.quote.then, /^First charge: \$/);
-  assert.ok(pd.custom_text.submit.message.startsWith('Nothing due today — December tuition (prorated: 14 of 23 training days, winter break off) is charged on Dec 1. First charge: $'));
+  assert.ok(pd.custom_text.submit.message.startsWith('Nothing due today — December tuition is charged on Dec 1. First charge: $'));
   // Enrolling on Oct 30 at 10:00 for Oct 30: the 1st is under 48 hours away → Oct 30–31 on the house, plan anchored to Nov 1
   const late = await CHECKOUT.createMonthlySession(stripe, Object.assign({ kind: 'monthly', program: 'afterschool', plan: '5', start: '2026-10-30', _today: '2026-10-30', _now: Date.UTC(2026, 9, 30, 14, 0, 0) / 1000, idempotency: 'late' }, family));
   const pl = stripe._calls.filter((c) => c.name === 'checkout.sessions.create')[3].args.params;
@@ -224,7 +222,7 @@ test('thank-you page status for a completed enrollment', async () => {
   stripe._db.sessions.push({ id: 'cs_done', status: 'complete', payment_status: 'paid', mode: 'subscription', amount_total: 62400, metadata: { player: 'Ava Torres' }, customer: { id: 'cus_1' }, customer_details: { email: 'jane.torres@example.com' }, subscription: sub, line_items: { data: [{ description: 'Afterschool | Fall 2026', amount_total: 0 }, { description: 'October tuition', amount_total: 62400 }] } });
   const st = await CHECKOUT.sessionStatus(stripe, 'cs_done');
   assert.equal(st.paid, 62400);
-  assert.deepEqual(st.enrollment.next, { date: '2026-11-01', cents: 74700 });
+  assert.deepEqual(st.enrollment.next, { date: '2026-11-01', cents: 98000 });
   assert.equal(st.enrollment.plan, '3 Days per week');
   assert.equal(st.portalUrl, undefined);
   const portal = await S.portalUrl(stripe, 'cus_1', 'https://proworld-coach-portal.web.app/family');   // the signed-in family gets the card portal from /api/family/portal
@@ -257,28 +255,24 @@ test('a subscription Checkout (a 1st-of-month start, the staff test) puts the pl
 /* ── the timed rules ── */
 function sub(id, lookup, periodEnd, extra) { const price = PRICES.find((p) => p.lookup_key === lookup); return Object.assign({ id, object: 'subscription', status: 'active', customer: 'cus_' + id, metadata: { player: 'P ' + id }, items: { data: [{ id: 'si_' + id, price, current_period_end: periodEnd }] } }, extra || {}); }
 
-test('break credits: the week before Nov 1, every monthly plan gets the Thanksgiving credit once; June pauses collection', async () => {
+test('credits before the 1st (per-month rule, Dec 17): no credit for Thanksgiving; a late start is credited the days before it; a month the summer cuts is credited; June pauses collection', async () => {
   const nov1 = CAL.unixET('2026-11-01', 6, 0);
-  const stripe = fakeStripe({ subscriptions: [sub('a', 'afterschool_fall26_3d_monthly', nov1), sub('b', 'fulltime_fall26_core_monthly', nov1), sub('c', 'afterschool_fall26_3d_monthly', nov1, { metadata: { credit_2026_11: 'ii_done' } }), sub('d', 'afterschool_fall26_2d_monthly', CAL.unixET('2026-12-01', 6, 0)), sub('m', 'membership_court_600_monthly', nov1)] });
-  stripe._db.prices.push({ id: 'price_m', lookup_key: 'membership_court_600_monthly', unit_amount: 60000, type: 'recurring' });
-  stripe._db.subscriptions[4].items.data[0].price = stripe._db.prices[stripe._db.prices.length - 1];
-  const r1 = await JOBS.applyBreakCredits(stripe, '2026-10-20');
-  assert.equal(r1.credited.length, 0, 'too early on the 20th');
+  const stripe = fakeStripe({ subscriptions: [sub('a', 'afterschool_fall26_3d_monthly', nov1), sub('b', 'fulltime_fall26_core_monthly', nov1)] });
   const r2 = await JOBS.applyBreakCredits(stripe, '2026-10-25');
-  assert.deepEqual(r2.credited.map((c) => [c.subscription, c.credit]), [['a', 23300], ['b', 70200]]);   // $980 → $233 credit; $2,950 → charge $2,248 → $702 credit
-  const items = stripe._db.invoiceItems;
-  assert.equal(items[0].amount, -23300); assert.equal(items[0].subscription, 'a'); assert.equal(items[0].customer, 'cus_a');
-  assert.equal(items[0].description, 'Thanksgiving break credit — November: 16 of 21 training days');
-  assert.equal(stripe._db.subscriptions[0].metadata.credit_2026_11, items[0].id);
-  const r3 = await JOBS.applyBreakCredits(stripe, '2026-10-26');
-  assert.equal(r3.credited.length, 0, 'runs again safely: every subscription is already flagged');
-  // A plan enrolled ahead for a mid-month start (Nov 10) is credited the days before its start on the same run, break included
+  assert.equal(r2.credited.length, 0); assert.equal(stripe._db.invoiceItems.length, 0);       // November is charged whole
+  // A plan enrolled ahead for a mid-month start (Nov 10) is credited the days before its start
   const mid = fakeStripe({ subscriptions: [sub('s', 'afterschool_fall26_3d_monthly', nov1, { metadata: { start: '2026-11-10', player: 'Ava Torres' } }), sub('f', 'afterschool_fall26_3d_monthly', nov1, { metadata: { start: '2026-11-02' } })] });
   const r5 = await JOBS.applyBreakCredits(mid, '2026-11-01');                                   // the 1st itself at 05:05, an hour before the invoices
-  assert.deepEqual(r5.credited.map((c) => [c.subscription, c.credit]), [['s', 51300], ['f', 23300]]);   // $980 − $467 (10 of 21 days from Nov 10); Nov 2 is November's first training day → the plain break credit
-  assert.equal(mid._db.invoiceItems[0].description, 'Start credit — November: 10 of 21 training days from Nov 10 (thanksgiving break off)');
-  assert.equal(mid._db.invoiceItems[1].description, 'Thanksgiving break credit — November: 16 of 21 training days');
-  // June: no training days → collection paused for that month (resumes an hour before the next 1st; July is judged on its own)
+  assert.deepEqual(r5.credited.map((c) => [c.subscription, c.credit]), [['s', 29400]]);          // $980 − $686 (21 of 30 days from Nov 10); Nov 2 is November's first training day: the whole month
+  assert.equal(mid._db.invoiceItems[0].description, 'Start credit — November: 21 of 30 days from Nov 10');
+  assert.equal(mid._db.subscriptions[0].metadata.credit_2026_11, mid._db.invoiceItems[0].id);
+  const r6 = await JOBS.applyBreakCredits(mid, '2026-11-01'); assert.equal(r6.credited.length, 0, 'runs again safely');
+  // May: the summer starts May 29, so May is 20 of 21 weekdays
+  const may = fakeStripe({ subscriptions: [sub('y', 'afterschool_fall26_3d_monthly', CAL.unixET('2027-05-01', 6, 0))] });
+  const r7 = await JOBS.applyBreakCredits(may, '2027-04-26');
+  assert.deepEqual(r7.credited.map((c) => [c.subscription, c.credit]), [['y', 4700]]);
+  assert.equal(may._db.invoiceItems[0].description, 'Summer credit — May: 20 of 21 weekdays');
+  // June: nothing is charged → collection paused for that month (resumes an hour before the next 1st; July is judged on its own)
   const jun = fakeStripe({ subscriptions: [sub('j', 'afterschool_fall26_3d_monthly', CAL.unixET('2027-06-01', 6, 0))] });
   const r4 = await JOBS.applyBreakCredits(jun, '2027-05-26');
   assert.equal(r4.paused.length, 1);
@@ -338,9 +332,10 @@ test('late policy: $50 fee on the 6th, hold on the 10th, cancelled on the 15th �
   assert.deepEqual([ro.lateFees.length, ro.holds.length, ro.cancelled.length], [0, 0, 0]);
 });
 
-test('the family notice for a break month reads right', () => {
-  assert.equal(JOBS.breakMonthNotice('Afterschool', 98000, 2026, 10), 'Heads-up for November: Thanksgiving break (11/23–11/27) is not part of the Afterschool program, so the Nov 1 charge is prorated: 16 of 21 training days = $747 instead of $980. The credit shows on the invoice. Want to train that week? Thanksgiving camps (sold separately) are booked separately.');
-  assert.equal(JOBS.breakMonthNotice('Afterschool', 98000, 2026, 9), null);
+test('the family notice before a month the summer touches reads right; a month with Thanksgiving or spring break has none', () => {
+  assert.equal(JOBS.breakMonthNotice('Afterschool', 98000, 2026, 10), null);
+  assert.equal(JOBS.breakMonthNotice('Afterschool', 98000, 2027, 2), null);
+  assert.equal(JOBS.breakMonthNotice('Afterschool', 98000, 2027, 4), 'Heads-up for May: Summer (05/29–08/08) is not part of the Afterschool program, so the May 1 charge is prorated: 20 of 21 weekdays = $933 instead of $980. The credit shows on the invoice. Want to train that week? Summer camps (sold separately) are booked separately.');
   assert.match(JOBS.breakMonthNotice('Afterschool', 98000, 2027, 5), /no tuition charge on Jun 1/);
 });
 
@@ -621,10 +616,10 @@ test('enrolling with the card on file (brief c-1, Dec 17): one charge and the pl
   const out = await CHECKOUT.payMonthlyOnFile(stripe, body, {}, card);
   assert.equal(stripe._calls.some((c) => c.name === 'checkout.sessions.create'), false);                       // no Stripe page
   const pi = stripe._calls.find((c) => c.name === 'paymentIntents.create').args.params;
-  assert.equal(pi.amount, 62400); assert.equal(pi.payment_method, 'pm_amex'); assert.equal(pi.confirm, true); assert.equal(pi.metadata.paid_with, 'card-on-file');
+  assert.equal(pi.amount, 60065); assert.equal(pi.payment_method, 'pm_amex'); assert.equal(pi.confirm, true); assert.equal(pi.metadata.paid_with, 'card-on-file');
   const sub = stripe._calls.find((c) => c.name === 'subscriptions.create').args.params;
   assert.equal(sub.default_payment_method, 'pm_amex'); assert.equal(sub.proration_behavior, 'none'); assert.ok(sub.billing_cycle_anchor > NOW_OCT13);
-  assert.equal(out.paid, 62400); assert.deepEqual(out.card, { brand: 'Amex', last4: '7007' }); assert.equal(out.session.status, 'complete'); assert.equal(out.session.metadata.player, 'Ava Torres');
+  assert.equal(out.paid, 60065); assert.deepEqual(out.card, { brand: 'Amex', last4: '7007' }); assert.equal(out.session.status, 'complete'); assert.equal(out.session.metadata.player, 'Ava Torres');
   assert.match(out.id, /^app_pi_/); assert.equal(sub.metadata.session, out.id); assert.ok(out.enrollment && out.enrollment.subscription);
   // declined: plain words, and no plan
   const no = fakeStripe({ prices: PRICES, products: PRODUCTS, declineCard: true }); const c2 = await S.findOrCreateCustomer(no, family.parent);

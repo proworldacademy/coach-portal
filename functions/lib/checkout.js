@@ -71,9 +71,9 @@ function monthlyQuote(programId, planId, start, today, now) {
   const an = CAL.parts(anchor);
   const first = dueCents > 0 ? 'Then' : 'First charge:';
   const then = (next.cents === 0
-    ? `No charge on ${next.label} (${CAL.breaksIn(an.y, an.m).map((b) => b.label.toLowerCase()).join(', ')}).`
+    ? `No charge on ${next.label} (${CAL.breaksIn(an.y, an.m).filter((b) => b.billing === 'not charged').map((b) => b.label.toLowerCase()).join(', ')}).`
     : `${first} ${money(next.cents)} on ${next.label}${next.note && mode !== 'anchor' ? ' (' + next.note + ')' : ''},`)
-    + ` and ${money(plan.monthly * 100)} on the 1st of every month after — months with a school break are prorated automatically. Cancel from your account any time before the 1st.`;
+    + ` and ${money(plan.monthly * 100)} on the 1st of every month after. Cancel from your account any time before the 1st.`;
   return { program: prog, plan, start: q.start, startLabel: 'Starts ' + CAL.MONTHS[sp.m] + ' ' + sp.d, lines, dueCents, then, mode, anchor, anchorUnix, next };
 }
 /* A plan with its own cycle (the staff test, every 3 days): the first cycle is charged today and the plan renews from now — no 1st, no
