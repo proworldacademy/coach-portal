@@ -648,3 +648,25 @@ test('extra sessions for a child on a plan (owner, Dec 17): picked on a day she 
   const off = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'nomakeup', date: free[0] }, players, { today, tell }); assert.equal(off.back, true); assert.equal(off.pack, true);
   assert.equal((await FAMILY.packOf(db, Object.assign({}, mia, { purchases: [{ at, kind: 'pack', sessions: 2, program: 'afterschool' }] }), today)).left, 2, 'back in the package');
 });
+
+test('swap one session (brief 2G): the day is given up and the new one booked in one step, credits end where they started; a late day, a day she trains and another month are refused', async () => {
+  wire(); const db = seedClient(); const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' }; const today = '2026-11-02';
+  await db.doc('players/as-mia-r').set({ enroll: { kind: 'monthly', program: 'afterschool', days: ['Tue', 'Thu'] } }, { merge: true });
+  const { players } = await FAMILY.findPlayers(db, null, who.email);
+  let me = await FAMILY.me(db, null, who, { today }); const before = me.players.find((p) => p.id === 'as-mia-r').makeupsLeft;
+  const told = []; const tell = async (email, x) => { told.push(x.push.title); };
+  const ask = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'swap', from: '2026-11-05' }, players, { today });
+  assert.equal(ask.ask, true); assert.ok(ask.options.some((o) => o.date === '2026-11-06')); assert.ok(!ask.options.some((o) => o.date === '2026-11-05' || o.date === '2026-11-10'), 'never a day she trains');
+  assert.ok(ask.options.every((o) => o.date.slice(0, 7) === '2026-11'));
+  await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'swap', from: '2026-11-05', date: '2026-11-10' }, players, { today }), /Pick a session/);
+  await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'swap', from: '2026-11-05', date: '2026-12-02' }, players, { today }), /Pick a session/);
+  await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'swap', from: '2026-11-04', date: '2026-11-06' }, players, { today }), /no training to move/);
+  await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'swap', from: '2026-11-03', date: '2026-11-06' }, players, { today, hour: 19 }), /moved by/);
+  assert.equal(db._docs.get('familyDays/as-mia-r_2026-11-03'), undefined, 'nothing is given up when the move is refused');
+  const out = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'swap', from: '2026-11-05', date: '2026-11-06' }, players, { today, tell });
+  assert.deepEqual(out.dates, ['2026-11-06']); assert.match(told[0], /session moved/);
+  assert.equal(db._docs.get('familyDays/as-mia-r_2026-11-05').kind, 'away'); assert.equal(db._docs.get('familyDays/as-mia-r_2026-11-06').for, '2026-11-05');
+  me = await FAMILY.me(db, null, who, { today }); const m = me.players.find((p) => p.id === 'as-mia-r');
+  assert.equal(m.makeupsLeft, before, 'one credit earned, one used');
+  assert.ok(m.days.some((x) => x.date === '2026-11-06' && x.kind === 'makeup'));
+});
