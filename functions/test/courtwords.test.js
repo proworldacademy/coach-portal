@@ -16,6 +16,7 @@ test('F-46: a waiting list of times or courts says what is loading', () => {
 });
 
 test('F-47: the answer after canceling a court stays 8 seconds', () => {
-  assert.equal((page.match(/toast\(courtMsg\(c\),false,8000\)/g) || []).length, 2);
+  assert.equal((page.match(/COURTSAID=\{msg:courtMsg\(c\),t:Date\.now\(\)\};toast\(COURTSAID\.msg,false,8000\)/g) || []).length, 2);
+  assert.ok(page.includes('${courtSaid()}'), 'and it stays written under Your courts for a minute');
   assert.ok(page.includes('function toast(msg,err,ms){'));
 });
