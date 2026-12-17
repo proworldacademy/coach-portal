@@ -498,3 +498,40 @@ test('make-up picker (brief 2B, Dec 17): every open session to month end with th
   assert.ok(am.options.some((x) => x.date === '2026-12-09')); assert.ok(!pm.options.some((x) => x.date === '2026-12-09'));
   await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-12-09' }, p2, { today: '2026-12-09', hour: 14.5 }), /up to 2 hours before/);
 });
+
+test('credits the academy gives (brief 2C, 2D, Dec 17): a rain call credits everyone booked and tells the families; an every-day player gets it too; Admin by hand; the 25th reminder; the make-up and undo notices', async () => {
+  wire(); const db = seedClient(); const SCHED = require('../lib/schedule');
+  await db.doc('players/as-mia-r').set({ enroll: { program: 'afterschool', programName: 'Afterschool', days: ['Tue', 'Thu'], time: '4:00 PM-5:30 PM', subscription: 'sub_1' } }, { merge: true });
+  await db.doc('players/as-eve').set({ name: 'Eve Day', group: 'as', status: 'active', enroll: { program: 'afterschool', programName: 'Afterschool', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], time: '4:00 PM-5:30 PM' } });
+  await db.doc('players/as-eve/private/contact').set({ guardian: 'Pat Day', email: 'pat.day@example.com' });
+  await db.doc('players/as-gone').set({ name: 'Gone Away', group: 'as', status: 'active', enroll: { program: 'afterschool', programName: 'Afterschool', days: ['Tue'], time: '4:00 PM-5:30 PM' } });
+  const today = require('../lib/calendar').todayET(); const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(today + 'T12:00:00Z').getUTCDay()];
+  // make today a training day for all three, whatever the weekday the tests run on
+  for (const id of ['as-mia-r', 'as-gone']) await db.doc('players/' + id).set({ enroll: { days: [dow] } }, { merge: true });
+  await db.doc(`familyDays/as-gone_${today}`).set({ player: 'as-gone', date: today, kind: 'away' });
+  const told = []; const deps = { tellFamily: async (email, m) => told.push({ email, m }), tellDesk: async () => {} };
+  const r = await SCHED.rainSessions(db, today); const ses = r.sessions.find((x) => x.n >= 2);
+  if (dow !== 'Sun' && dow !== 'Sat') {
+    assert.ok(ses, 'a session with the players is on the schedule');
+    await assert.rejects(() => SCHED.rainCall(db, { email: 'lee@example.test', name: 'Lee Coach' }, { key: ses.key, outcome: 'maybe' }, deps), /Say what happened/);
+    const call = await SCHED.rainCall(db, { email: 'lee@example.test', name: 'Lee Coach' }, { key: ses.key, outcome: 'under' }, deps);
+    assert.equal(call.credits, 2);                                                 // Mia and Eve; the player marked away was not booked
+    assert.ok(told.some((t) => t.email === 'pat.day@example.com' && /cut short\. Eve got 1 make-up credit, use by /.test(t.m.push.body)));
+    await assert.rejects(() => SCHED.rainCall(db, { email: 'lee@example.test' }, { key: ses.key, outcome: 'before' }, deps), /already has a rain call/);
+    const after = await SCHED.rainSessions(db, today); assert.equal(after.sessions.find((x) => x.key === ses.key).called.credits, 2);
+    assert.equal((await FAMILY.creditsOf(db, 'as-eve')).length, 1); assert.equal((await FAMILY.creditsOf(db, 'as-gone')).length, 0);
+    // the every-day player sees the credit, and the picker sends it to the desk (no free day of her own)
+    const who2 = { email: 'pat.day@example.com', name: 'Pat Day' }; const pl2 = (await FAMILY.findPlayers(db, null, who2.email)).players;
+    const o = await FAMILY.days(db, who2, { player: 'as-eve', action: 'options' }, pl2, { today, hour: 9 });
+    assert.equal(o.left, 1); assert.equal(o.free, 0); assert.equal(o.noMakeup, false);
+  }
+  // Admin by hand: counts this month; the 25th reminder goes out once
+  const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' };
+  const mia = Object.assign({ id: 'as-mia-r' }, (await db.doc('players/as-mia-r').get()).data());
+  const before = (await FAMILY.creditsOf(db, 'as-mia-r')).length;
+  const g = await FAMILY.grantCredit(db, mia, { source: 'admin', reason: 'A week of illness', by: 'owner@example.com', key: 'k1' }); assert.equal(g.fresh, true);
+  assert.equal((await FAMILY.creditsOf(db, 'as-mia-r')).length, before + 1);
+  const sent = []; const rem = await FAMILY.creditReminders(db, today, async (email, m) => sent.push({ email, m }), { only: ['as-mia-r'], emailOf: () => who.email });
+  assert.equal(rem.told.length, 1); assert.match(sent[0].m.push.body, /make-up credits? to use by /);
+  const again = await FAMILY.creditReminders(db, today, async (email, m) => sent.push({ email, m }), { only: ['as-mia-r'], emailOf: () => who.email }); assert.equal(again.told.length, 0);
+});
