@@ -62,13 +62,13 @@
   "training_days": "Monday–Friday inside a term, excluding break weeks and any day listed in closed_days.",
   "terms": [
     {"label": "Fall 2026", "from": "2026-08-10", "to": "2026-12-18"},
-    {"label": "Spring 2027", "from": "2027-01-05", "to": "2027-05-27"}
+    {"label": "Spring 2027", "from": "2027-01-04", "to": "2027-05-28"}
   ],
   "breaks": [
     {"label": "Thanksgiving break", "from": "2026-11-23", "to": "2026-11-27", "camps": "Thanksgiving camps (sold separately)"},
-    {"label": "Winter break", "from": "2026-12-21", "to": "2027-01-04", "camps": "Winter break camp (sold separately)"},
+    {"label": "Winter break", "from": "2026-12-21", "to": "2027-01-01", "camps": "Winter break camp (sold separately)"},
     {"label": "Spring break", "from": "2027-03-22", "to": "2027-03-26", "camps": "Spring break camp (sold separately)"},
-    {"label": "Summer", "from": "2027-05-28", "to": "2027-08-08", "camps": "Summer camps (sold separately)"}
+    {"label": "Summer", "from": "2027-05-29", "to": "2027-08-08", "camps": "Summer camps (sold separately)"}
   ],
   "closed_days": [],
   "school_single_holidays_2026_27": {
@@ -79,11 +79,11 @@
     {"month": "2026-10", "training_days": 22, "weekdays": 22, "factor": 1.0},
     {"month": "2026-11", "training_days": 16, "weekdays": 21, "factor": 0.762, "break": "Thanksgiving break Nov 23–27"},
     {"month": "2026-12", "training_days": 14, "weekdays": 23, "factor": 0.609, "break": "Winter break from Dec 21 (last training day Dec 18)"},
-    {"month": "2027-01", "training_days": 19, "weekdays": 21, "factor": 0.905, "break": "Winter break through Jan 4 (first training day Jan 5)"},
+    {"month": "2027-01", "training_days": 20, "weekdays": 21, "factor": 0.952, "break": "Winter break through Jan 1 (first training day Monday Jan 4)"},
     {"month": "2027-02", "training_days": 20, "weekdays": 20, "factor": 1.0},
     {"month": "2027-03", "training_days": 18, "weekdays": 23, "factor": 0.783, "break": "Spring break Mar 22–26"},
     {"month": "2027-04", "training_days": 22, "weekdays": 22, "factor": 1.0},
-    {"month": "2027-05", "training_days": 19, "weekdays": 21, "factor": 0.905, "break": "Summer from May 28 (last training day May 27)"},
+    {"month": "2027-05", "training_days": 20, "weekdays": 21, "factor": 0.952, "break": "Summer from May 29 (last training day Friday May 28)"},
     {"month": "2027-06", "training_days": 0, "weekdays": 22, "factor": 0, "break": "Summer — no regular tuition; summer camps separate"},
     {"month": "2027-07", "training_days": 0, "weekdays": 22, "factor": 0, "break": "Summer — no regular tuition; summer camps separate"},
     {"month": "2027-08", "training_days": null, "weekdays": 22, "factor": null, "break": "Fall 2027 start to be set from the 2027–28 school calendar"}

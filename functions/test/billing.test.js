@@ -18,18 +18,18 @@ test('training-day calendar matches the published 2026–27 table', () => {
   assert.deepEqual([t(2026, 9).trainingDays, t(2026, 9).weekdays], [22, 22]);
   assert.deepEqual([t(2026, 10).trainingDays, t(2026, 10).weekdays], [16, 21]);
   assert.deepEqual([t(2026, 11).trainingDays, t(2026, 11).weekdays], [14, 23]);
-  assert.deepEqual([t(2027, 0).trainingDays, t(2027, 0).weekdays], [19, 21]);
+  assert.deepEqual([t(2027, 0).trainingDays, t(2027, 0).weekdays], [20, 21]);   // whole weeks: Monday Jan 4 is the first day
   assert.deepEqual([t(2027, 1).trainingDays, t(2027, 1).weekdays], [20, 20]);
   assert.deepEqual([t(2027, 2).trainingDays, t(2027, 2).weekdays], [18, 23]);
   assert.deepEqual([t(2027, 3).trainingDays, t(2027, 3).weekdays], [22, 22]);
-  assert.deepEqual([t(2027, 4).trainingDays, t(2027, 4).weekdays], [19, 21]);
+  assert.deepEqual([t(2027, 4).trainingDays, t(2027, 4).weekdays], [20, 21]);   // Friday May 28 is the last day
   assert.equal(t(2027, 5).trainingDays, 0); assert.equal(t(2027, 6).trainingDays, 0);
   const P = 98000;
   assert.equal(CAL.monthChargeCents(P, 2026, 10, 1), 74700);   // Nov $747
   assert.equal(CAL.monthChargeCents(P, 2026, 11, 1), 59700);   // Dec $597
-  assert.equal(CAL.monthChargeCents(P, 2027, 0, 1), 88700);    // Jan $887
+  assert.equal(CAL.monthChargeCents(P, 2027, 0, 1), 93300);    // Jan $933
   assert.equal(CAL.monthChargeCents(P, 2027, 2, 1), 76700);    // Mar $767
-  assert.equal(CAL.monthChargeCents(P, 2027, 4, 1), 88700);    // May $887
+  assert.equal(CAL.monthChargeCents(P, 2027, 4, 1), 93300);    // May $933
   assert.equal(CAL.monthCreditCents(P, 2026, 10), 23300);
 });
 
@@ -40,7 +40,7 @@ test('a mid-month start pays the remaining training days of the month, then the 
   assert.equal(new Date(q.anchorUnix * 1000).toISOString(), '2026-11-01T11:00:00.000Z');   // 06:00 Delray Beach = 11:00 UTC (EDT ends Nov 1 at 2 AM → EST)
   assert.equal(q.next.cents, 74700);
   const w = CAL.firstMonthQuote(98000, '2026-12-19');             // a start in a break rolls to the first training day
-  assert.equal(w.start, '2027-01-05'); assert.equal(w.cents, 88700); assert.equal(w.anchor, '2027-02-01');
+  assert.equal(w.start, '2027-01-04'); assert.equal(w.cents, 93300); assert.equal(w.anchor, '2027-02-01');
   const s = CAL.firstMonthQuote(98000, '2026-11-01');             // the 1st itself: the whole month, break-adjusted, as the one-time line
   assert.equal(s.cents, 74700); assert.equal(s.anchor, '2026-12-01');
 });

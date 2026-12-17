@@ -150,7 +150,7 @@ const LESSON_TIERS = {
 const PROS = [
   { name: 'Toño Fernandez', tier: 'TIER 150' }, { name: 'Etienne Dumas', tier: 'TIER 150' }, { name: 'Florian Riglet', tier: 'TIER 150' }, { name: 'Quinnton Vega', tier: 'TIER 150' }, { name: 'Lorenzo Cava', tier: 'TIER 150' }, { name: 'Adam Altschuler', tier: 'TIER 150' }, { name: 'Lan Bale', tier: 'TIER 150' },
   { name: 'Nico Fernandez', tier: 'TIER 120' }, { name: 'Mauricio Paiva', tier: 'TIER 120' }, { name: 'Eric Samuelsson', tier: 'TIER 120' },
-  { name: 'Kamryn Taub', tier: 'TIER 100' }, { name: 'Kate Agnew', tier: 'TIER 100' }, { name: 'Robby Talle', tier: 'TIER 80' },
+  { name: 'Kamryn Taub', tier: 'TIER 100' }, { name: 'Kate Agnew', tier: 'TIER 100' }, { name: 'Robby Talle', tier: 'TIER 100' },
   { name: 'Tara Malik', tier: 'FITNESS 110' }, { name: 'Jesse Adarme', tier: 'FITNESS 110' }, { name: 'Lukas Hombach', tier: 'SOCCER 120' }, { name: 'Daniel Rila', tier: 'Sparring' },
   { name: 'Antonio Torri', tier: 'TEST $1' }
 ];
