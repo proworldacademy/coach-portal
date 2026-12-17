@@ -734,7 +734,10 @@ function postSheet(sheet,sess){
 function setRole(r){if(!ROLES[r])return;state.role=r;state.roleChosen=true;location.hash=r;if(window.PWCTX)pickRole(window.PWCTX);if(!ROLES[state.role].tabs.includes(state.view))state.view=ROLES[state.role].tabs[0];save();render()}   // never above what the staff record allows
 function setView(v){if(window.PWCTX){pickRole(window.PWCTX);if(!ROLES[state.role].tabs.includes(v))return}state.view=v;if(v==='enroll'&&state.enroll.done)state.enroll=emptyEnroll();if(parse(state.courtsDate)<TODAY)state.courtsDate=iso(TODAY);closeModal();save();render();window.scrollTo({top:0,behavior:'auto'})}
 // the menu links are /backend#courts, #messages, #privates…: a hash change on this page switches the view (Antonio, Oct 25: 'Courts does not even click' on the phone)
-function maxRole(ctx){const r=String(ctx&&ctx.rec&&ctx.rec.role||'').toLowerCase();return (ctx&&(ctx.owner||ctx.admin))?'owner':(ctx&&ctx.director)||r==='director'?'director':r==='desk'?'desk':'coach'}
+/* Dec 17, 2026: a coach record with Billing ticked on the Dashboard is on the front desk's side everywhere else (the menu offers Front desk
+   and Players & billing, the server answers), but this page gave it the coach's three tabs, so those links landed on Attendance. Now whoever
+   is on the desk side (ctx.desk, set by the sign-in) gets the front desk's tabs here. Owners-only tools stay owners-only. */
+function maxRole(ctx){const r=String(ctx&&ctx.rec&&ctx.rec.role||'').toLowerCase();return (ctx&&(ctx.owner||ctx.admin))?'owner':(ctx&&ctx.director)||r==='director'?'director':r==='desk'||(ctx&&ctx.desk===true)?'desk':'coach'}
 /* Nov 19, 2026 (management: "I press Privates and it takes me to Attendance"): a link from a menu names a page of this screen. If the
    role being previewed does not have that page, the click used to be dropped and the screen stayed where it was. Now the page asked
    for always opens, as the person's own role, whenever that person may open it at all. */

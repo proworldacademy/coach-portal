@@ -39,6 +39,8 @@ const WHO = {
   director: { name: 'Dee Director', role: 'director', pages: ['start', 'coach-portal', 'tryouts', 'backend', 'attendance'] },
   desk: { name: 'Dana Desk', role: 'desk', pages: ['start', 'tryouts', 'backend', 'billing', 'attendance'] },
   marketing: { name: 'Mia Marketing', role: 'marketing', pages: ['start', 'mkt'] },
+  admin: { name: 'Ada Admin', role: 'admin', pages: ['start', 'coach-portal', 'tryouts', 'backend', 'billing', 'attendance'] },   // an administrator who is not an owner (Dec 17, 2026)
+  billingcoach: { name: 'Bo Coach', role: 'coach', coachAs: 'Bo', pages: ['start', 'coach-portal', 'tryouts', 'backend', 'billing', 'attendance'] },   // a coach record with Billing ticked: the front desk's pages of Admin
   owner: { name: 'Olive Owner', role: 'admin', owner: true, pages: [] }
 };
 const BASE = JSON.parse(JSON.stringify(H.CLIENT_SEED.docs));
