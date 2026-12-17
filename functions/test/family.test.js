@@ -591,3 +591,13 @@ test('Book my week (brief 2F, Dec 17): a by-the-session player books next week i
   await assert.rejects(() => FAMILY.days(db, who, { player: 'ft-liam-r', action: 'week', picks: {} }, players, { today: '2026-12-06', hour: 18 }), /closed on Sunday at 6 PM/);
   await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'week', picks: {} }, players, { today }), /fixed training days/);
 });
+
+test('the $1 Tester package: a player whose plan is a Tester package books the Tester session and the package counts down', async () => {
+  wire(); const db = seedClient(); const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' }; const today = '2027-01-11';
+  await db.doc('players/ft-liam-r').set({ group: '', enroll: { kind: 'pack', program: 'tester' }, purchases: [{ at: Date.parse('2027-01-08T15:00:00Z'), kind: 'pack', sessions: 4, label: 'Tester · Tester 4 sessions', program: 'tester' }] }, { merge: true });
+  const { players } = await FAMILY.findPlayers(db, null, who.email);
+  const me = await FAMILY.me(db, null, who, { today }); const liam = me.players.find((p) => p.id === 'ft-liam-r');
+  assert.deepEqual(liam.sessions.map((x) => x.id), ['tst']); assert.equal(liam.pack.left, 4); assert.equal(liam.week.open, true);
+  const out = await FAMILY.days(db, who, { player: 'ft-liam-r', action: 'book', date: '2027-01-12', sessions: ['tst'] }, players, { today });
+  assert.equal(out.pack.left, 3);
+});

@@ -104,7 +104,8 @@ const PROGRAMS = [
        for a late start, break credits, the real late-fee dates (with a $1 fee). It is how the monthly chain is tested without a real price. */
     plans: [{ id: '3d', label: 'Every 3 days', sub: 'Renews every 3 days · staff test', days: 5, monthly: 3, every: { interval: 'day', count: 3 }, lookup: 'tester_3day' },
       { id: 'mo', label: 'Tester Monthly', sub: 'Charged on the 1st · staff test', days: 5, monthly: 1, lookup: 'tester_monthly' }],
-    weekly: null, packs: null, dropin: null }
+    /* a $1 package of 4 sessions (owners, Dec 17, 2026): how the package rules (sessions left, late removal, the notices at 2 and 0) are tested without a real price */
+    weekly: null, packs: [{ id: 't4', sessions: 4, label: 'Tester 4 sessions', price: 1, lookup: 'tester_pack4' }], dropin: null }
 ];
 
 const CAMPS = [
