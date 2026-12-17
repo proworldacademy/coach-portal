@@ -567,3 +567,27 @@ test('packages (brief 2E, Dec 17): N of 10 left with the expiry 90 days out; a s
   // an expired package gives nothing
   me = await FAMILY.me(db, null, who, { today: '2027-02-10' }); assert.equal(me.players.find((p) => p.id === 'ft-liam-r').pack.left, 0);
 });
+
+test('Book my week (brief 2F, Dec 17): a by-the-session player books next week in one go until Sunday 6 PM; closed after; the Saturday reminder goes only to a family that has not booked', async () => {
+  wire(); const db = seedClient(); const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' };
+  await db.doc('players/ft-liam-r').set({ status: 'active', enroll: { programName: 'Full Time Program | Fall 2026', pbp: { plan: '10 FLEX Sessions | Tennis Only', bySession: true } } }, { merge: true });
+  const { players } = await FAMILY.findPlayers(db, null, who.email);
+  const today = '2026-12-03';                                                          // a Thursday: next week is Dec 7 to 12
+  let me = await FAMILY.me(db, null, who, { today }); let liam = me.players.find((p) => p.id === 'ft-liam-r');
+  assert.equal(liam.week.monday, '2026-12-07'); assert.equal(liam.week.open, true); assert.equal(liam.week.booked, 0); assert.ok(liam.week.days.includes('2026-12-07'));
+  const told = []; const tell = async (email, m) => { told.push(email + ' ' + m.push.title); };
+  let r = await FAMILY.weekReminders(db, '2026-12-05', tell, { emailOf: () => who.email });      // Saturday, nothing booked
+  assert.equal(r.told.length, 1); assert.match(told[0], /Book Liam R\.'s sessions for next week/);
+  r = await FAMILY.weekReminders(db, '2026-12-05', tell, { emailOf: () => who.email }); assert.equal(r.told.length, 0);   // once
+  const out = await FAMILY.days(db, who, { player: 'ft-liam-r', action: 'week', picks: { '2026-12-07': ['ft1', 'as'], '2026-12-09': ['ft1'], '2026-12-13': ['ft1'], '2026-12-08': ['nope'] } }, players, { today });
+  assert.equal(out.sessions, 3); assert.deepEqual(out.dates, ['2026-12-07', '2026-12-09']);
+  assert.deepEqual(db._docs.get('familyDays/ft-liam-r_2026-12-07').sessions, ['ft1', 'as']);
+  me = await FAMILY.me(db, null, who, { today }); assert.equal(me.players.find((p) => p.id === 'ft-liam-r').week.booked, 3);
+  // booked again with one day dropped: that day comes off
+  await FAMILY.days(db, who, { player: 'ft-liam-r', action: 'week', picks: { '2026-12-07': ['ft1'] } }, players, { today });
+  assert.equal(db._docs.has('familyDays/ft-liam-r_2026-12-09'), false);
+  await db.doc('familyCredits/_week_ft-liam-r_2026-12-07').delete();
+  r = await FAMILY.weekReminders(db, '2026-12-05', tell, { emailOf: () => who.email }); assert.equal(r.told.length, 0);   // has booked: no reminder
+  await assert.rejects(() => FAMILY.days(db, who, { player: 'ft-liam-r', action: 'week', picks: {} }, players, { today: '2026-12-06', hour: 18 }), /closed on Sunday at 6 PM/);
+  await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'week', picks: {} }, players, { today }), /fixed training days/);
+});
