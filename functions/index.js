@@ -31,6 +31,15 @@ function privateDeps(db, stripe) {
       if (pi.status === 'succeeded') return { ok: true, intent: pi.id, card: card.brand + ' ' + card.last4 };
       try { await stripe.paymentIntents.cancel(pi.id); } catch (e) { /* it expires on its own */ } return { ok: false }; } };
 }
+/* The adults of a family (F-40, Dec 17, 2026): an adult player added by one parent shows for every sign-in of the same family.
+   The family is the e-mails on its players' own contact records (the main one and the sign-ins the family added), nothing wider. */
+async function familyPeople(db, email, players) {
+  const low = (v) => String(v || '').trim().toLowerCase(); const ems = new Set([low(email)]);
+  for (const p of players || []) { try { const c = await db.doc(`players/${p.id}/private/contact`).get(); const d = c.exists ? (c.data() || {}) : {}; if (d.email) ems.add(low(d.email)); for (const l of (Array.isArray(d.logins) ? d.logins : [])) if (l && l.email) ems.add(low(l.email)); } catch (e) { /* this player adds nobody */ } }
+  const out = [];
+  for (const e of ems) { try { for (const x of CLIENT.people(await CLIENT.get(db, e))) if (!out.some((y) => y.id === x.id)) out.push(x); } catch (e2) { /* next */ } }
+  return out;
+}
 async function siblingOpts(db) { try { const d = await db.doc('settings/billing').get(); const v = d.exists ? (d.data() || {}).siblingPercent : undefined; return v === undefined ? {} : { siblingPercent: v }; } catch (e) { return {}; } }
 const IDEAS = require('./lib/ideas');
 const PLAN = require('./lib/plan');
@@ -205,7 +214,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       const who = acting ? { email: acting.email, name: acting.name } : await FAMILY.requireFamily(req);
       if (route === 'GET /family/me') { const out = await FAMILY.me(ctx.db, stripe, who); const cl = await CLIENT.get(ctx.db, who.email);
         /* a profile without a child is known too; `member` says an academy family; `courtFree` says courts cost this family nothing (a membership setting, off by default), `people` are the adults on the account */
-        return send(res, 200, Object.assign({ mode: mode(key) }, acting ? { viewing: true } : {}, out, { member: (out.players || []).some((p) => p.status !== 'finished'), known: out.known || !!cl, people: await (async () => { const ppl = CLIENT.people(cl); if (!ppl.length) return ppl; /* an adult's own privates, so they show on Home with Cancel (F-48, Dec 15, 2026) */ const pv = await COACHCAL.familyList(ctx.db, ppl.map((x) => x.id), CAL.todayET()); return ppl.map((x) => Object.assign({}, x, { privates: pv.filter((v) => v.pid === x.id).map((v) => ({ date: v.date, time: v.time, coach: v.coach, id: v.id, ref: v.ref || '', kind: v.kind || '', court: v.court || '' })).sort((m, n) => String(m.date).localeCompare(String(n.date))) })); })(), profile: cl ? { name: cl.name || '', phone: cl.phone || '', photo: cl.photo || '', quiet: cl.quiet === true } : null, name: (cl && cl.name) || out.name || '', courtCents: SCHED.RENT.hourCents, privatePrice: COACHCAL.priceOf(60), courtFree: await SCHED.rentFree(ctx.db, (out.players || []).some((p) => p.status !== 'finished'), cl), courts: await SCHED.rentMine(ctx.db, String(who.email || '').toLowerCase(), CAL.todayET()), ask: await ASSISTANT.ready(ctx.db) })); }
+        return send(res, 200, Object.assign({ mode: mode(key) }, acting ? { viewing: true } : {}, out, { member: (out.players || []).some((p) => p.status !== 'finished'), known: out.known || !!cl, people: await (async () => { const ppl = await familyPeople(ctx.db, who.email, out.players); if (!ppl.length) return ppl; /* an adult's own privates, so they show on Home with Cancel (F-48, Dec 15, 2026) */ const pv = await COACHCAL.familyList(ctx.db, ppl.map((x) => x.id), CAL.todayET()); return ppl.map((x) => Object.assign({}, x, { privates: pv.filter((v) => v.pid === x.id).map((v) => ({ date: v.date, time: v.time, coach: v.coach, id: v.id, ref: v.ref || '', kind: v.kind || '', court: v.court || '' })).sort((m, n) => String(m.date).localeCompare(String(n.date))) })); })(), profile: cl ? { name: cl.name || '', phone: cl.phone || '', photo: cl.photo || '', quiet: cl.quiet === true } : null, name: (cl && cl.name) || out.name || '', courtCents: SCHED.RENT.hourCents, privatePrice: COACHCAL.priceOf(60), courtFree: await SCHED.rentFree(ctx.db, (out.players || []).some((p) => p.status !== 'finished'), cl), courts: await SCHED.rentMine(ctx.db, String(who.email || '').toLowerCase(), CAL.todayET()), ask: await ASSISTANT.ready(ctx.db) })); }
       /* F-100: the enrollment page, opened by a signed-in parent, fills in the family and offers its children */
       if (route === 'GET /family/enroll') { const info = await FAMILY.enrollInfo(ctx.db, stripe, who, { profileName: ((await CLIENT.get(ctx.db, who.email)) || {}).name || '', siblingPercent: CHECKOUT.siblingPercent(await siblingOpts(ctx.db)) }); let cardInfo = null; if (info.card) { try { const c = await S.cardOnFile(stripe, info.parent.email === who.email ? who.email : ''); if (c) cardInfo = { brand: c.brand, last4: c.last4 }; } catch (e) { cardInfo = null; } } return send(res, 200, Object.assign(info, { cardInfo })); }
       /* enrolling with the card on file, in one tap (Dec 17, 2026): the signed-in e-mail is the payer, whatever the form says */
@@ -238,8 +247,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /family/notices/prefs') { const out = await NOTICES.setPrefs(ctx.db, who.email, b); logger.info('family notices prefs', { by: acting ? acting.by : who.email }); return send(res, 200, out); }
       if (route === 'POST /family/portal') return send(res, 200, await FAMILY.portal(stripe, who, ctx.db));
       /* Ask ProWorld (Nov 21, 2026): a question about the one player selected; the answer may carry a card the parent confirms (lib/assistant.js) */
-      if (route === 'POST /family/ask/forget') { const found = await FAMILY.findPlayers(ctx.db, stripe, who.email); return send(res, 200, await ASSISTANT.forget(ctx.db, who, (found.players || []).concat(CLIENT.people(await CLIENT.get(ctx.db, who.email))))); }
-      if (route === 'POST /family/ask') { const found = await FAMILY.findPlayers(ctx.db, stripe, who.email); const players = (found.players || []).concat(CLIENT.people(await CLIENT.get(ctx.db, who.email)));
+      if (route === 'POST /family/ask/forget') { const found = await FAMILY.findPlayers(ctx.db, stripe, who.email); return send(res, 200, await ASSISTANT.forget(ctx.db, who, (found.players || []).concat(await familyPeople(ctx.db, who.email, found.players)))); }
+      if (route === 'POST /family/ask') { const found = await FAMILY.findPlayers(ctx.db, stripe, who.email); const players = (found.players || []).concat(await familyPeople(ctx.db, who.email, found.players));
         /* an owner looking as a client is told why the model call failed (F-56); a family never is */
         let out; try { out = await ASSISTANT.ask(ctx.db, who, b, players); } catch (e) { if (acting && e && e.detail) e.message = `${e.message} [Owners only: ${e.detail}]`; throw e; }
         logger.info('family ask', { card: out.card ? out.card.type : '' }); return send(res, 200, out); }
@@ -294,7 +303,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       }
       /* privates from the client's calendar (Nov 19, 2026): the coaches of a kind, a coach's open times on a day, book one, cancel one */
       if (route === 'POST /family/private/slots' || route === 'POST /family/private/courts' || route === 'POST /family/private/book' || route === 'POST /family/private/cancel') {
-        const found = await FAMILY.findPlayers(ctx.db, stripe, who.email); const players = (found.players || []).concat(CLIENT.people(await CLIENT.get(ctx.db, who.email)));   // the adults on the profile book privates too
+        const found = await FAMILY.findPlayers(ctx.db, stripe, who.email); const players = (found.players || []).concat(await familyPeople(ctx.db, who.email, found.players));   // the adults on the profile book privates too
         const deps = privateDeps(ctx.db, stripe);
         if (acting) b.late = false;   // viewing as the client: a cancel that charges the card is the family's own tap, never an owner's
         if (route.endsWith('/courts')) return send(res, 200, await COACHCAL.familyCourts(ctx.db, who, b, players));
