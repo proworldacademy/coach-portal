@@ -952,6 +952,13 @@ async function askSend(q){if(!ASK||ASK.busy)return;const p=(me.players||[]).conc
   catch(x){if(ASK!==mine)return;ASK.lines.push({text:x.message,err:true})}
   ASK.busy=false;askPaint();const T=document.getElementById('ask-t');if(T&&!('ontouchstart' in window))T.focus()}
 function askOpen(q){if(!ASK||ASK.player!==SEL)ASK={player:SEL,lines:[],busy:false};askPaint();if(q)askSend(q)}
+/* A date typed on the keyboard (F-54, F-66, Dec 17, 2026): the browser reports a new date after almost every key, and redrawing the sheet on each one
+   threw the rest of the keys away, so 12/18/2026 ended as another date. While keys are being typed the day is used only once the typing stops
+   (0.9 seconds, Enter, or leaving the box). A day picked in the calendar pop-up is used at once, as before. */
+function dateTyped(inp,use){let keyed=false,tm=0;const go=()=>{clearTimeout(tm);keyed=false;if(inp.value)use(inp.value)};
+  inp.onkeydown=(e)=>{if(e.key==='Enter'){go();return}if(e.key!=='Tab')keyed=true};
+  inp.onchange=()=>{if(!keyed){go();return}clearTimeout(tm);tm=setTimeout(go,900)};
+  inp.onblur=()=>{if(keyed)go()}}
 /* Book a private (Nov 19, 2026): the kind, the day, the coach, then that coach's open times, straight from the coach's calendar. */
 let BK=null;
 function bkPaint(){
@@ -974,7 +981,7 @@ function bkPaint(){
     </div>`;
   document.getElementById('bk-x').onclick=()=>{BK=null;bkPaint()};
   el.querySelectorAll('[data-bk-kind]').forEach(b=>b.onclick=()=>{BK.kind=b.dataset.bkKind;BK.coach='';BK.coaches=[];BK.slots=[];BK.start=null;BK.court='';BK.courts=[];bkLoad()});
-  document.getElementById('bk-date').onchange=(e)=>{if(!e.target.value)return;BK.date=e.target.value;BK.start=null;BK.court='';BK.courts=[];bkLoad()};
+  dateTyped(document.getElementById('bk-date'),(v)=>{if(!BK||v===BK.date)return;BK.date=v;BK.start=null;BK.court='';BK.courts=[];bkLoad()});
   el.querySelectorAll('[data-bk-coach]').forEach(b=>b.onclick=()=>{BK.coach=b.dataset.bkCoach;BK.start=null;BK.court='';BK.courts=[];bkLoad()});
   el.querySelectorAll('[data-bk-slot]').forEach(b=>b.onclick=()=>{BK.start=Number(b.dataset.bkSlot);BK.allTimes=false;BK.err='';BK.court='';BK.courts=[];if(BK.kind==='tennis')bkCourts();else bkPaint()});
   el.querySelectorAll('[data-bk-day]').forEach(b=>b.onclick=()=>{BK.date=b.dataset.bkDay;BK.start=null;BK.court='';BK.courts=[];BK.next=[];bkLoad()});
@@ -1177,7 +1184,7 @@ function courtsWire(){document.querySelectorAll('[data-court-x]').forEach(b=>b.o
 (function(){const b=document.createElement('button');b.type='button';b.className='ch-back';b.innerHTML='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>Back';document.body.appendChild(b);
   let from=0;document.addEventListener('click',(e)=>{const a=e.target.closest&&e.target.closest('a[href^="#"]');if(a)from=window.scrollY},true);
   b.onclick=()=>{const y=from;from=0;const pg=app.classList.contains('pgon');if(location.hash){history.replaceState(null,'',location.pathname);showPg()}window.scrollTo({top:y,behavior:pg?'auto':'smooth'})};
-  const lab=b.lastChild;const paint=()=>{b.classList.toggle('on',(window.scrollY>360||app.classList.contains('pgon'))&&!document.getElementById('chat'));const t=(app.classList.contains('pgon')||from>0)?'Back':'Top';if(lab.nodeValue!==t)lab.nodeValue=t};window.addEventListener('scroll',paint,{passive:true});setInterval(paint,600)})();
+  const lab=b.lastChild;const paint=()=>{b.classList.toggle('on',!!me&&(window.scrollY>360||app.classList.contains('pgon'))&&!document.getElementById('chat'));const t=(app.classList.contains('pgon')||from>0)?'Back':'Top';if(lab.nodeValue!==t)lab.nodeValue=t};window.addEventListener('scroll',paint,{passive:true});setInterval(paint,600)})();
 /* One of each (Nov 21, 2026, Antonio: "you repeat… remove the double reports, keep those little buttons"). The player card, the
    reports and billing no longer sit under the home screen a second time: each opens as its own page from its tile, with Back. */
 function showPg(){const id=(location.hash||'').slice(1);let on=false;document.querySelectorAll('.sec.pg').forEach(x=>{const m=x.id===id;x.classList.toggle('on',m);if(m)on=true});app.classList.toggle('pgon',on);app.classList.toggle('pg-billing',id==='billing');if(id==='billing'&&me)blLoad();if(on)window.scrollTo(0,0)}
@@ -1198,6 +1205,7 @@ function render(){
   reports.sort((a,b)=>String(b[1].date).localeCompare(String(a[1].date)));
   const repSel=reports.filter(([p])=>me.players.filter(x=>x.status!=='finished').length<2||!SEL||p.id===SEL);   // Nov 19: only the player on screen
   const active=me.players.filter(p=>p.status!=='finished');const finished=me.players.filter(p=>p.status==='finished');
+  const repP=active.length===1?active[0]:active.find(p=>p.id===SEL);const repWho=repP?(repP.shortName||String(repP.name||'').split(' ')[0]):'';   // F-60: the Reports page names the player it shows
   const attended=active.reduce((n,p)=>n+((p.attendance&&p.attendance.present)||0),0);
   app.innerHTML=`
     ${homeC(first,active)}
@@ -1205,13 +1213,13 @@ function render(){
     ${active.filter(p=>active.length<2||!SEL||p.id===SEL).map(playerCard).join('')||'<div class="card"><p class="hint">No active players under this e-mail.</p></div>'}
     ${finished.length?`<details class="past"><summary>Past players (${finished.length})</summary>${finished.map(playerCard).join('')}</details>`:''}
     </section>
-    <section class="sec pg" id="reports"><div class="sec-h"><h2>Reports</h2><small>from the coaches</small></div>
-    ${repSel.length?repSel.map(([p,r])=>reportCard(p,r)).join(''):'<div class="card"><p class="hint">The coaches share reports here after each assessment — the first one appears once it is marked as sent.</p></div>'}</section>
+    <section class="sec pg" id="reports"><div class="sec-h"><h2>${repWho?esc(repWho)+"'s reports":'Reports'}</h2><small>from the coaches</small></div>
+    ${repSel.length?repSel.map(([p,r])=>reportCard(p,r)).join(''):`<div class="card"><p class="hint">The coaches share ${repWho?esc(repWho)+"'s":'the'} reports here after each assessment. The first one appears once it is marked as sent.</p></div>`}</section>
     ${billingBlock()}
     ${requestsBlock()}
     ${footer()}`;
   showPg();
-  app.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>{SEL=b.dataset.sel;render()});
+  app.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>{if(SEL!==b.dataset.sel){CALMON='';CALSEL='';MKMODE=false}/* F-86: another child, so the calendar opens on this month again */SEL=b.dataset.sel;render()});
   courtsWire();
   app.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>{if(b.dataset.ask==='plan'){prOpen(SEL);return}if(b.dataset.ask==='family'){fcOpen();return}if(b.dataset.ask==='add'){/* Add to the child's plan: the enrollment page opens with this child chosen; the name travels in this tab's storage, not in the link */const k=(me.players||[]).find(x=>x.id===SEL);const pt=String((k&&k.name)||'').trim().split(/\s+/);try{sessionStorage.setItem('pw-add',JSON.stringify({at:Date.now(),first:pt[0]||'',last:pt.slice(1).join(' '),program:(k&&k.enroll&&k.enroll.program)||''}))}catch(x){/* the page asks who it is for */}location.href='/enroll?by=addon';return}if(b.dataset.ask==='private'){bkOpen('tennis',CALSEL||me.today);return}if(b.dataset.ask==='court'){rtOpen();return}const k=document.getElementById('kind'),pl=document.getElementById('player');if(k)k.value=b.dataset.ask;if(pl&&SEL)pl.value=SEL;const sec=document.getElementById('requests');if(sec)sec.scrollIntoView({behavior:'smooth',block:'start'});const tx=document.getElementById('text');if(tx)setTimeout(()=>tx.focus({preventScroll:true}),450)});
   const daysDo=async(body,ok)=>{if(busy)return;busy=true;try{const o=await api('days',Object.assign({player:SEL},body));toast(o&&o.used&&o.said?o.said:o&&o.late&&o.late.length?'Marked away. It is after '+o.cutoff+', so this session has no make-up credit.':ok);
