@@ -232,6 +232,8 @@ function makeupMonths(days, missed, today) {
   for (const m of months) { const left = makeupsLeft(days, m === now ? missed : 0, m); if (!left && m !== now) continue; const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7)); out[m] = { left, until: CAL.addDays(`${mo === 12 ? y + 1 : y}-${String(mo === 12 ? 1 : mo + 1).padStart(2, '0')}-01`, -1) }; }
   return out;
 }
+const REASONS = { sick: 'Sick', travel: 'Travel', school: 'School', other: 'Other' };
+const monthEnd = (m) => { const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7)); return CAL.addDays(`${mo === 12 ? y + 1 : y}-${String(mo === 12 ? 1 : mo + 1).padStart(2, '0')}-01`, -1); };
 const sayDay = (d) => { const p = CAL.parts(d); return `${CAL.MONTHS[p.m].slice(0, 3)} ${p.d}`; };
 /* The director of the player's group hears it at once (Nov 17, 2026 — Antonio: "the moment I hit 'she cannot make it', a notification
    goes to the director of the group"): a line from ProWorld in the director's Locker Room, with the push that goes with it. The
@@ -275,18 +277,40 @@ async function days(db, who, body, players, opts) {
     const hit = r.all.filter((d) => (set.includes(dowOf(d)) && isOpen(d)) || have.some((x) => x.date === d && x.kind === 'makeup'));
     if (!hit.length) throw S.err(400, 'none', `${ROSTER.shortName(p.name)} has no training on ${r.from === r.to ? 'that day' : 'those days'}.`);
     const late = hit.filter((d) => !inTimeToCancel(d, today, hour));
-    for (const d of hit) await ref(d).set(Object.assign({ date: d, kind: 'away' }, late.includes(d) ? { late: true } : {}, base));
-    await NOTIFY.slack(db, 'desk', `*Away* — ${p.name}`, [r.from === r.to ? sayDay(r.from) : `${sayDay(r.from)} to ${sayDay(r.to)} · ${hit.length} session${hit.length === 1 ? '' : 's'}`, `Marked by the family (${who.email}) in the client account. The attendance board already has it.`, late.length ? `${late.length === hit.length ? 'Marked' : late.length + ' of them marked'} after ${cutoffWords()}: no make-up credit.` : '', S.clean(body.note, 300)].filter(Boolean));
+    /* why, and a note (Dec 17, 2026, brief 2A): kept on the day, said to the desk and the director; never a family contact detail */
+    const why = REASONS[String(body.reason || '').toLowerCase()] || ''; const note = S.clean(body.note, 300);
+    for (const d of hit) await ref(d).set(Object.assign({ date: d, kind: 'away' }, late.includes(d) ? { late: true } : {}, why ? { reason: String(body.reason).toLowerCase() } : {}, note ? { note } : {}, base));
+    await NOTIFY.slack(db, 'desk', `*Away* — ${p.name}`, [r.from === r.to ? sayDay(r.from) : `${sayDay(r.from)} to ${sayDay(r.to)} · ${hit.length} session${hit.length === 1 ? '' : 's'}`, `Marked by the family (${who.email}) in the client account. The attendance board already has it.`, late.length ? `${late.length === hit.length ? 'Marked' : late.length + ' of them marked'} after ${cutoffWords()}: no make-up credit.` : '', why ? `Reason: ${why}.` : '', note].filter(Boolean));
     const grp = p.enroll && (p.enroll.programShort || p.enroll.programName) ? ` (${p.enroll.programShort || p.enroll.programName})` : '';
-    await tellDirector(db, p, `*${p.name}*${grp} cannot make it: ${r.from === r.to || hit.length === 1 ? dowOf(hit[0]) + ' ' + sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])}, ${hit.length} sessions`}. The family marked it in the app. The attendance shows the player greyed out.`);
-    return { ok: true, action, dates: hit, late, cutoff: cutoffWords() };
+    await tellDirector(db, p, `*${p.name}*${grp} cannot make it: ${r.from === r.to || hit.length === 1 ? dowOf(hit[0]) + ' ' + sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])}, ${hit.length} sessions`}. The family marked it in the app${why ? ' (' + why.toLowerCase() + ')' : ''}. The attendance shows the player greyed out.`);
+    /* what the family got, said back so the app can keep it on screen, and sent as a notice (push and e-mail, R-032) */
+    const none = everyDay(p) || isFlex(p); const inTime = hit.filter((d) => !late.includes(d));
+    const byMonth = {}; if (!none) inTime.forEach((d) => { byMonth[d.slice(0, 7)] = (byMonth[d.slice(0, 7)] || 0) + 1; });
+    const credits = Object.keys(byMonth).sort().map((m) => ({ month: m, n: byMonth[m], until: monthEnd(m) }));
+    const short = ROSTER.shortName(p.name); const tm = p.enroll && p.enroll.time ? ', ' + p.enroll.time : '';
+    const when = hit.length === 1 ? `${dowOf(hit[0])} ${sayDay(hit[0])}${tm}` : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])} (${hit.length} sessions)`;
+    const got = everyDay(p) ? `${short} trains every day the program runs, so there is no make-up for a missed day.` : isFlex(p) ? 'The session goes back to the package.' : credits.length ? credits.map((c) => `${c.n} make-up credit${c.n === 1 ? '' : 's'} added, use by ${sayDay(c.until)}`).join('; ') + '.' + (late.length ? ` ${late.length} session${late.length === 1 ? '' : 's'} canceled after ${cutoffWords()}: no credit.` : '') : `No make-up credit: canceled after ${cutoffWords()}. The coach knows.`;
+    const said = `${short} won't be at ${when}. ${got}`;
+    if (opts.tell) { try { await opts.tell(who.email, { push: { title: `${short}: not coming`, body: said.slice(0, 180), url: '/family', tag: 'away-' + p.id }, subject: `ProWorld: ${short} is marked not coming`, text: `${said}\n\nChanged your mind? Open the app and tap "Coming after all" before the session starts.\n\nProWorld Academy` }); } catch (e) { console.error('family away notice error', e.message); } }
+    return { ok: true, action, dates: hit, late, cutoff: cutoffWords(), credits, noMakeup: everyDay(p), flex: isFlex(p), said };
   }
   if (action === 'back') {
     const r = range(); const hit = have.filter((x) => x.kind === 'away' && x.date >= r.from && x.date <= r.to).map((x) => x.date);
+    /* the credit of this day was already used for a make-up (brief 2A, step 4): say so first; with `cancelMakeup` the make-up day goes too */
+    const drop = [];
+    if (!everyDay(p) && !isFlex(p)) for (const m of [...new Set(hit.map((d) => d.slice(0, 7)))]) {
+      const inM = (x) => String(x.date).slice(0, 7) === m; const going = hit.filter((d) => d.slice(0, 7) === m);
+      const credits = have.filter((x) => x.kind === 'away' && !x.late && inM(x) && !going.includes(x.date)).length;
+      const used = have.filter((x) => x.kind === 'makeup' && inM(x) && x.date >= today).map((x) => x.date).sort().reverse();
+      const all = have.filter((x) => x.kind === 'makeup' && inM(x)).length;
+      for (let over = all - credits; over > 0 && used.length; over--) drop.push(used.shift());
+    }
+    if (drop.length && body.cancelMakeup !== true) return { ok: false, action, needs: 'makeup', makeups: drop.sort(), dates: hit };
+    for (const d of drop) await ref(d).delete();
     for (const d of hit) await ref(d).delete();
-    if (hit.length) await NOTIFY.slack(db, 'desk', `*Coming after all* — ${p.name}`, [hit.length === 1 ? sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])} · ${hit.length} sessions`, `Changed by the family (${who.email}) in the client account.`]);
+    if (hit.length) await NOTIFY.slack(db, 'desk', `*Coming after all* — ${p.name}`, [hit.length === 1 ? sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])} · ${hit.length} sessions`, `Changed by the family (${who.email}) in the client account.`, drop.length ? `The make-up day${drop.length === 1 ? '' : 's'} that used the credit ${drop.length === 1 ? 'is' : 'are'} taken off too: ${drop.map(sayDay).join(', ')}.` : ''].filter(Boolean));
     if (hit.length) await tellDirector(db, p, `*${p.name}* is coming after all: ${hit.length === 1 ? dowOf(hit[0]) + ' ' + sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])}`}. The family changed it in the app.`);
-    return { ok: true, action, dates: hit };
+    return { ok: true, action, dates: hit, makeupsOff: drop };
   }
   if (action === 'makeup') {
     const d = S.clean(body.date, 10);
