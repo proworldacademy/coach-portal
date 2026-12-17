@@ -469,6 +469,31 @@ async function days(db, who, body, players, opts) {
     await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: make-up booked`, `${ROSTER.shortName(p.name)} has a make-up session on ${dowOf(d)} ${sayDay(d)}${timeOf(p, d) ? ', ' + timeOf(p, d) : ''}${stands ? ', for the session of ' + dowOf(stands) + ' ' + sayDay(stands) : ''}. To take it off and keep the credit, do it by ${cutoffWords()}.`, 'makeup-' + p.id);
     return { ok: true, action, dates: [d], for: stands, until: monthEnd(mth) };
   }
+  /* Swap one session (brief 2G, R-060): Not coming and the make-up in one step. "Move Thu Dec 17 to…" lists the sessions of the same
+     program with space in the same month. Everything is checked first, so the day is never given up without the new one being booked. */
+  if (action === 'swap') {
+    const from = S.clean(body.from, 10); const to = S.clean(body.date || body.to, 10); const short = ROSTER.shortName(p.name);
+    if (!isDate(from)) throw S.err(400, 'date', 'Pick the day to move.');
+    if (from < today) throw S.err(400, 'past', 'That day has passed.');
+    if (everyDay(p)) throw S.err(400, 'credit', `${short} trains every day of the program, so there is no other day to move to. For anything else, write to Admin.`);
+    if (isFlex(p)) throw S.err(400, 'flex', 'With a package, mark the day as not coming and book another one.');
+    if (!trainDays(p).includes(dowOf(from)) || !isOpen(from) || have.some((x) => x.date === from)) throw S.err(400, 'none', `${short} has no training to move on that day.`);
+    if (!inTimeToCancel(from, today, hour)) throw S.err(400, 'late', `A session is moved by ${cutoffWords()}. After that, mark it as not coming.`);
+    const mth = from.slice(0, 7); const out = await makeupOptions(db, p, have, today, hour, mth);
+    const options = out.options.filter((o) => o.date !== from);
+    if (!to) return { ok: true, action, ask: true, from, month: mth, until: out.until, options, free: options.filter((o) => !o.full).length, cutoff: cutoffWords() };
+    if (!isDate(to)) throw S.err(400, 'date', 'Pick the new day.');
+    const o = options.find((x) => x.date === to);
+    if (!o) throw S.err(400, 'closed', `Pick a session of this program in ${new Date(mth + '-15T12:00:00Z').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' })} that ${short} does not already train.`);
+    if (o.full) throw S.err(409, 'full', 'That session is full. Pick another one.');
+    await ref(from).set(Object.assign({ date: from, kind: 'away', swap: to }, base));
+    await ref(to).set(Object.assign({ date: to, kind: 'makeup', for: from, swap: true }, base));
+    const a = `${dowOf(from)} ${sayDay(from)}`; const b = `${dowOf(to)} ${sayDay(to)}${o.time ? ', ' + o.time : ''}`;
+    await NOTIFY.slack(db, 'desk', `*Session moved* — ${p.name}`, [`${a} → ${b}`, `Moved by the family (${who.email}) in the client account. The attendance board already has both days.`]);
+    await tellDirector(db, p, `*${p.name}* moved a session: not coming ${a}, coming ${b} instead. The family did it in the app. The attendance has both days.`);
+    await tellOne(opts, who.email, `${short}: session moved`, `${short}'s session of ${a} is moved to ${b}. To change it again, do it by ${cutoffWords()}.`, 'makeup-' + p.id);
+    return { ok: true, action, from, dates: [to], time: o.time || '', until: monthEnd(mth) };
+  }
   /* An extra session from a package, for a child on a plan (owner, Dec 17, 2026: "The parent picks a day she does not train, the same
      way the makeup is picked"). It sits on the schedule like a make-up day, so the attendance expects the player; it uses one session
      of the package and no make-up credit. Taken off by the cut-off it goes back to the package; later it is used. */
