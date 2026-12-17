@@ -420,7 +420,7 @@ const FOUR_PILLARS='technical training, athletic fitness, mental performance and
 const RATES={clay:20,hard:20,field:0,peakCourt:0,peakField:0,lights:0,memberOff:1};   // court reservations: $20/hr non-members, enrolled families $0 (Play by Point reservation pricing); fields are not rented to the public
 const SEMESTER={label:'Fall 2026',end:'Dec 18',endIso:'2026-12-18'};   // the term (there are no semester packages — Play by Point sells monthly, weekly, flex and drop-in only)
 /* Billing rules (source of truth: backend/billing-rules.json — keep both in step).
-   Every monthly plan bills on the 1st for that month. A mid-month start is prorated to the 1st by training days.
+   Every monthly plan bills on the 1st for that month. A mid-month start is prorated to the 1st by calendar days.
    Break weeks (Palm Beach County school calendar) are not program weeks: months touched by a break are prorated the same way. */
 const BILLING={billDay:1,graceUntil:5,lateFee:50,suspendOn:10,removeOn:15,   // see backend/billing-rules.json
  
@@ -557,7 +557,7 @@ const TODAY=new Date();TODAY.setHours(0,0,0,0);
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
 const parse=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
-const money=n=>'$'+Math.round(n).toLocaleString('en-US');
+const money=n=>{const v=Math.round(Number(n)*100)/100;return '$'+(Number.isInteger(v)?v.toLocaleString('en-US'):v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}))};
 const fmtDate=d=>DOW[d.getDay()]+', '+MONTHS[d.getMonth()]+' '+d.getDate();
 const fmtT=h=>{const hh=Math.floor(h);const half=h%1?':30':'';return (hh%12||12)+half+(hh<12?' AM':' PM')};
 const fmtRange=(a,b)=>fmtT(a)+'–'+fmtT(b);
@@ -575,10 +575,14 @@ function nextRenewal(from){const d=new Date(from);return new Date(d.getFullYear(
 function isTrainingDay(d){const w=d.getDay();if(w===0||w===6)return false;const s=iso(d);if(!BILLING.terms.some(t=>s>=t.from&&s<=t.to))return false;if(BILLING.breaks.some(b=>s>=b.from&&s<=b.to))return false;return !BILLING.closed.includes(s)}
 function weekdaysIn(y,m){let n=0;const dim=new Date(y,m+1,0).getDate();for(let i=1;i<=dim;i++){const w=new Date(y,m,i).getDay();if(w&&w<6)n++}return n}
 function trainingDaysIn(y,m,fromDay){let n=0;const dim=new Date(y,m+1,0).getDate();for(let i=fromDay||1;i<=dim;i++)if(isTrainingDay(new Date(y,m,i)))n++;return n}
-function monthCharge(price,y,m,fromDay){return Math.round(price*trainingDaysIn(y,m,fromDay)/weekdaysIn(y,m))}
+/* Owners, Dec 17, 2026: a month is charged whole (Thanksgiving, winter and spring break take nothing off); only the summer is not
+   charged. A late start in a whole month pays the calendar days left, the start day counted, to the cent. Same rule as the engine. */
+function inSummer(d){const s=iso(d);return BILLING.breaks.some(b=>b.billing==='not charged'&&s>=b.from&&s<=b.to)}
+function billDaysIn(y,m,fromDay){let n=0;const dim=new Date(y,m+1,0).getDate();for(let i=fromDay||1;i<=dim;i++){const d=new Date(y,m,i);const w=d.getDay();if(w&&w<6&&!inSummer(d))n++}return n}
+function monthCharge(price,y,m,fromDay){const from=fromDay||1;const bd=billDaysIn(y,m,1),wk=weekdaysIn(y,m);if(!bd)return 0;if(bd<wk)return Math.round(price*billDaysIn(y,m,from)/wk);const ft=firstTrainingDay(new Date(y,m,1));if(from<=1||(ft&&ft.getMonth()===m&&from<=ft.getDate()))return price;const dim=new Date(y,m+1,0).getDate();return Math.round(price*100*(dim-from+1)/dim)/100}
 function breaksIn(y,m){const a=new Date(y,m,1),z=new Date(y,m+1,0);return BILLING.breaks.filter(b=>parse(b.from)<=z&&parse(b.to)>=a)}
 function firstTrainingDay(from){let d=new Date(from);for(let i=0;i<400;i++){if(isTrainingDay(d))return d;d=addDays(d,1)}return null}
-function monthNote(y,m){const td=trainingDaysIn(y,m,1),wk=weekdaysIn(y,m);if(td===wk)return '';if(td===0)return breaksIn(y,m).map(b=>b.label).join(' + ')+' — no tuition';return td+' of '+wk+' training days · '+breaksIn(y,m).map(b=>b.label.toLowerCase()).join(' + ')+' off'}
+function monthNote(y,m){const td=billDaysIn(y,m,1),wk=weekdaysIn(y,m);const sm=breaksIn(y,m).filter(b=>b.billing==='not charged');if(td===wk)return '';if(td===0)return sm.map(b=>b.label).join(' + ')+' — no tuition';return td+' of '+wk+' weekdays · '+sm.map(b=>b.label.toLowerCase()).join(' + ')+' off'}
 function nextChargeText(price,from){const nr=nextRenewal(from);const y=nr.getFullYear(),m=nr.getMonth();const amt=monthCharge(price,y,m,1);if(amt===0){let n=new Date(y,m+1,1),found=false;for(let i=0;i<14;i++){if(monthCharge(price,n.getFullYear(),n.getMonth(),1)>0){found=true;break}n=new Date(n.getFullYear(),n.getMonth()+1,1)}return 'No charge on '+MONTHS[m]+' 1 ('+breaksIn(y,m).map(b=>b.label.toLowerCase()).join(', ')+'). '+(found?'Regular tuition resumes '+MONTHS[n.getMonth()]+' 1.':'Regular tuition resumes with the next term once its dates are published.')}return money(amt)+' on '+MONTHS[m]+' 1'+(amt<price?' ('+monthNote(y,m)+')':'')}
 /* ====================== STATE ======================
    Three layers, so everyone on the team sees the same thing:
@@ -665,9 +669,9 @@ function quoteEnroll(e){
   const pl=P.plans.find(x=>x.id===e.plan);if(!pl)return null;
   /* Rule: bill on the 1st for the month; a mid-month start pays only the remaining training days of this month (by training days, breaks excluded). */
   const start=firstTrainingDay(TODAY);if(!start){q.lines.push({l:'No training days scheduled',a:0});q.then='';return q}
-  const y=start.getFullYear(),m=start.getMonth();const td=trainingDaysIn(y,m,start.getDate()),wk=weekdaysIn(y,m);const charge=monthCharge(pl.monthly,y,m,start.getDate());
-  const label=MONTHS[m]+' tuition'+(td<wk?' (prorated: '+td+' of '+wk+' training days'+(breaksIn(y,m).length?', '+breaksIn(y,m).map(b=>b.label.toLowerCase()).join(' + ')+' off':'')+')':'');
-  const nr=new Date(y,m+1,1);q.lines.push({l:label,a:charge});q.due=charge;q.then='Then '+nextChargeText(pl.monthly,start)+', and '+money(pl.monthly)+' on the 1st of every month after — months with a school break are prorated automatically. Cancel from your account any time before the 1st.';q.nextRenewal=nr;q.startLabel='Starts '+MONTHS[m]+' '+start.getDate();return q;
+  const y=start.getFullYear(),m=start.getMonth();const charge=monthCharge(pl.monthly,y,m,start.getDate());const dim=new Date(y,m+1,0).getDate();const cut=billDaysIn(y,m,1)<weekdaysIn(y,m);
+  const label=MONTHS[m]+' tuition'+(charge<pl.monthly?(cut?' (prorated: '+billDaysIn(y,m,start.getDate())+' of '+weekdaysIn(y,m)+' weekdays, summer off)':' (prorated: '+(dim-start.getDate()+1)+' of '+dim+' days, from '+MONTHS[m]+' '+start.getDate()+')'):'');
+  const nr=new Date(y,m+1,1);q.lines.push({l:label,a:charge});q.due=charge;q.then='Then '+nextChargeText(pl.monthly,start)+', and '+money(pl.monthly)+' on the 1st of every month after. Cancel from your account any time before the 1st.';q.nextRenewal=nr;q.startLabel='Starts '+MONTHS[m]+' '+start.getDate();return q;
 }
 function planText(p){if(p.plan==='monthly'&&p.every){const nd=p.next&&p.next.date?parse(p.next.date):null;return money(p.monthly)+' every '+p.every.count+' '+p.every.interval+(p.every.count>1?'s':'')+(nd?' · next '+MONTHS[nd.getMonth()]+' '+nd.getDate():'')+' · staff test'}if(p.plan==='monthly'){const nc=p.next?(p.next.cents===0?'no charge':money(p.next.cents/100))+' '+MONTHS[parse(p.next.date).getMonth()]+' 1':MONTHS[nextRenewal(TODAY).getMonth()]+' 1';return money(p.monthly)+'/mo · next '+nc}if(p.plan==='weekly')return 'Weekly · per week booked';if(p.plan==='flex')return (p.packTotal||10)+'-session pack · '+p.packLeft+' left';if(p.plan==='dropin')return 'Drop-in · pays per session';if(p.plan==='camp')return 'Camp';if(p.plan==='lesson')return 'Lesson pack · '+p.privPack+' h left';if(p.plan==='tryout')return 'Tryout · no plan yet';return 'On the roster · billing not through Stripe yet'}
 
@@ -1786,8 +1790,8 @@ function renderBillingRules(){
   return `<section class="section" id="billing-rules"><h2>Billing rules.</h2>
   <ul class="facts" style="max-width:none;margin-top:14px">
     <li><b>Bill day</b>Every monthly plan is charged on the 1st for that month, to the card on file. One date for everyone.</li>
-    <li><b>Mid-month start</b>Pays only the remaining training days of the month, then the full amount from the next 1st. No human proration.</li>
-    <li><b>School breaks</b>Thanksgiving, winter, spring and summer weeks are not program weeks. A month touched by a break is prorated by training days and the family is told before the 1st. Camps those weeks are sold separately.</li>
+    <li><b>Mid-month start</b>Pays only the days left in the month (start day counted), then the full amount from the next 1st. No human proration.</li>
+    <li><b>School breaks</b>A month is billed whole: Thanksgiving, winter and spring break do not change the price. Only the summer is not billed (June and July; May and August by their program weekdays). Camps are sold separately.</li>
     <li><b>Late</b>Not paid by the ${ordinal(BILLING.graceUntil)}: ${money(BILLING.lateFee)} late fee. By the ${ordinal(BILLING.suspendOn)}: training pauses. By the ${ordinal(BILLING.removeOn)}: the spot is released. Card retries and reminders run automatically in between.</li>
     <li><b>Cancel or change</b>Any time before the 1st from the family account. The month already billed is not refunded; plan changes are prorated the same way.</li>
     <li><b>One-time items</b>Drop-ins, packs, privates, camps and weekly plans are charged when booked, never on the 1st.</li>
@@ -1805,7 +1809,7 @@ function bindBillingRules(app){
   const calc=()=>{const P=PROG(prog.value);const pl=P.plans.find(x=>x.id===plan.value)||P.plans[0];const from=date.value?parse(date.value):TODAY;const start=firstTrainingDay(from);if(!start){out.innerHTML='<b>No training days on or after that date.</b>';return}
     const y=start.getFullYear(),m=start.getMonth();const td=trainingDaysIn(y,m,start.getDate()),wk=weekdaysIn(y,m);const amt=monthCharge(pl.monthly,y,m,start.getDate());
     const skipped=iso(start)!==iso(from)?`<div class="m muted">${MONTHS[from.getMonth()]} ${from.getDate()} is not a training day — the first session is ${fmtDate(start)}.</div>`:'';
-    out.innerHTML=`<b>Charge today: ${money(amt)}</b> — ${MONTHS_LONG[m]} tuition, ${td} of ${wk} training days${breaksIn(y,m).length?' ('+esc(breaksIn(y,m).map(b=>b.label.toLowerCase()).join(' + '))+' off)':''}.${skipped}<div class="m" style="margin-top:6px">Then ${esc(nextChargeText(pl.monthly,start))}, and ${money(pl.monthly)} on the 1st of every full month.</div>`};
+    const dim=new Date(y,m+1,0).getDate();const cut=billDaysIn(y,m,1)<wk;out.innerHTML=`<b>Charge today: ${money(amt)}</b> — ${MONTHS_LONG[m]} tuition, ${amt>=pl.monthly?'the whole month':cut?billDaysIn(y,m,start.getDate())+' of '+wk+' weekdays (summer off)':(dim-start.getDate()+1)+' of '+dim+' days'}.${skipped}<div class="m" style="margin-top:6px">Then ${esc(nextChargeText(pl.monthly,start))}, and ${money(pl.monthly)} on the 1st of every full month.</div>`};
   prog.onchange=()=>{fillPlans();calc()};plan.onchange=calc;date.onchange=calc;fillPlans();calc();
 }
 </script>
