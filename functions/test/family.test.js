@@ -542,3 +542,28 @@ test('credits the academy gives (brief 2C, 2D, Dec 17): a rain call credits ever
   assert.equal(rem.told.length, 1); assert.match(sent[0].m.push.body, /make-up credits? to use by /);
   const again = await FAMILY.creditReminders(db, today, async (email, m) => sent.push({ email, m }), { only: ['as-mia-r'], emailOf: () => who.email }); assert.equal(again.told.length, 0);
 });
+
+test('packages (brief 2E, Dec 17): N of 10 left with the expiry 90 days out; a session booked is held, taken off in time it goes back, taken off late it is used; the family is told at 2 left and at 0; with none left a booking is refused', async () => {
+  wire(); const db = seedClient(); const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' }; const today = '2026-11-18';
+  const at = Date.parse('2026-11-02T15:00:00Z');
+  await db.doc('players/ft-liam-r').set({ enroll: { kind: 'pack', program: 'fulltime' }, purchases: [{ at, kind: 'pack', sessions: 4, label: 'Full Time · 10 FLEX Sessions', program: 'fulltime' }] }, { merge: true });
+  let { players } = await FAMILY.findPlayers(db, null, who.email);
+  let me = await FAMILY.me(db, null, who, { today }); let liam = me.players.find((p) => p.id === 'ft-liam-r');
+  assert.deepEqual([liam.pack.left, liam.pack.of, liam.pack.expires], [4, 4, '2027-01-31']);
+  const told = []; const tell = async (email, m) => { told.push(m.push.title); };
+  let out = await FAMILY.days(db, who, { player: 'ft-liam-r', action: 'book', date: '2026-11-19', sessions: ['ft1'] }, players, { today, tell });
+  assert.equal(out.pack.left, 3); assert.equal(told.length, 0);
+  out = await FAMILY.days(db, who, { player: 'ft-liam-r', action: 'book', date: '2026-12-01', sessions: ['ft1'] }, players, { today, tell });
+  assert.equal(out.pack.left, 2); assert.match(told[0], /2 sessions left/);
+  // taken off in time (Dec 1 is days away): the session goes back
+  out = await FAMILY.days(db, who, { player: 'ft-liam-r', action: 'book', date: '2026-12-01', sessions: [] }, players, { today, tell });
+  assert.equal(out.pack.left, 3);
+  // taken off late (tomorrow, after 6 PM today): used
+  out = await FAMILY.days(db, who, { player: 'ft-liam-r', action: 'book', date: '2026-11-19', sessions: [] }, players, { today, hour: 19, tell });
+  assert.equal(out.used, true); assert.equal(out.pack.left, 3); assert.equal(db._docs.get('familyDays/ft-liam-r_2026-11-19').kind, 'bookx');
+  out = await FAMILY.days(db, who, { player: 'ft-liam-r', action: 'book', date: '2026-12-02', sessions: ['ft1', 'ft2', 'as'] }, players, { today, tell });
+  assert.equal(out.pack.left, 0); assert.match(told[told.length - 1], /used the last session/);
+  await assert.rejects(() => FAMILY.days(db, who, { player: 'ft-liam-r', action: 'book', date: '2026-12-03', sessions: ['ft1'] }, players, { today, tell }), /no sessions left in the package/);
+  // an expired package gives nothing
+  me = await FAMILY.me(db, null, who, { today: '2027-02-10' }); assert.equal(me.players.find((p) => p.id === 'ft-liam-r').pack.left, 0);
+});

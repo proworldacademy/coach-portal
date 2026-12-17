@@ -191,6 +191,25 @@ const SESSION_MENU = {
 };
 const isFlex = (p) => { const en = p.enroll || {}; return !!(en.pbp && en.pbp.bySession) || en.kind === 'pack'; };
 const menuOf = (p) => (isFlex(p) ? (SESSION_MENU[p.group] || []) : []);
+/* Brief 2E (Dec 17, 2026): a package of sessions. "7 of 10 left, expires DATE": a package is good for 90 days from the day it was
+   bought (Q32). A session booked is held from the package; taken off by 6 PM the day before it goes back; taken off later, or not
+   attended, it is used. Older packages are used first. */
+const PACK_DAYS = 90;
+async function packOf(db, p, today) {
+  const en = p.enroll || {}; if (en.kind !== 'pack') return null;
+  const packs = (Array.isArray(p.purchases) ? p.purchases : []).filter((x) => x && x.kind === 'pack' && Number(x.sessions) > 0).sort((a, b) => (a.at || 0) - (b.at || 0));
+  if (!packs.length) return null;
+  let docs = []; try { docs = (await db.collection('familyDays').where('player', '==', p.id).get()).docs.map((d) => d.data() || {}); } catch (e) { docs = []; }
+  let used = docs.filter((d) => d.kind === 'book' || d.kind === 'bookx').reduce((n, d) => n + (Array.isArray(d.sessions) ? d.sessions.length : 0), 0);
+  const usedAll = used; let left = 0, of = 0, expires = '';
+  for (const k of packs) {
+    const exp = CAL.addDays(CAL.dateOfUnixET(Math.floor((k.at || 0) / 1000)), PACK_DAYS); const n = Number(k.sessions);
+    const take = Math.min(n, used); used -= take;
+    if (exp < today) continue;                                                       // an expired package: what was not used is gone
+    of += n; left += n - take; if (!expires && n - take > 0) expires = exp;
+  }
+  return { left, of, used: usedAll, expires, program: en.program || '' };
+}
 async function daysOf(db, pid, today) {
   let docs = [];
   try { docs = (await db.collection('familyDays').where('player', '==', pid).get()).docs.map((d) => d.data() || {}); } catch (e) { docs = []; }
@@ -443,11 +462,27 @@ async function days(db, who, body, players, opts) {
     if (!openDays(p).includes(dowOf(d)) || !isOpen(d)) throw S.err(400, 'closed', 'There is no session that day.');
     const pick = (Array.isArray(body.sessions) ? body.sessions : []).map((x) => String(x)).filter((x) => menu.some((m) => m.id === x));
     const was = have.find((x) => x.date === d && x.kind === 'book');
-    if (!pick.length) { if (was) { await ref(d).delete(); await NOTIFY.slack(db, 'desk', `*Session taken off* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Changed by the family (${who.email}) in the client account.`]); } return { ok: true, action, dates: [d], sessions: [] }; }
+    const pk = await packOf(db, p, today); const wasN = was ? (was.sessions || []).length : 0;
+    if (pk && pick.length > wasN && pk.left < pick.length - wasN) throw S.err(400, 'pack', pk.left ? `${ROSTER.shortName(p.name)} has ${pk.left} session${pk.left === 1 ? '' : 's'} left in the package. Pick fewer, or buy a new package.` : `${ROSTER.shortName(p.name)} has no sessions left in the package. Buy a new package or a single session.`);
+    if (pk && was && !pick.length && !inTimeToCancel(d, today, hour)) {              // taken off after 6 PM the day before: the session is used
+      await ref(d).set(Object.assign({ date: d, kind: 'bookx', sessions: was.sessions || [] }, base));
+      await NOTIFY.slack(db, 'desk', `*Session taken off late* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `After ${cutoffWords()}: the session is used from the package. Changed by the family (${who.email}).`]);
+      return { ok: true, action, dates: [d], sessions: [], used: true, pack: await packOf(db, p, today), said: `Taken off. It is after ${cutoffWords()}, so this session is used from the package.` };
+    }
+    if (!pick.length) { if (was) { await ref(d).delete(); await NOTIFY.slack(db, 'desk', `*Session taken off* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Changed by the family (${who.email}) in the client account.`]); } return { ok: true, action, dates: [d], sessions: [], pack: pk ? await packOf(db, p, today) : null }; }
     await ref(d).set(Object.assign({ date: d, kind: 'book', sessions: pick }, base));
     const said = pick.map((x) => { const m = menu.find((y) => y.id === x); return `${m.time} ${m.label}`; }).join(', ');
     await NOTIFY.slack(db, 'desk', `*Session booked* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)} · ${said}`, `Picked by the family (${who.email}) in the client account. The attendance expects the player in ${pick.length === 1 ? 'that session' : 'those sessions'}.`]);
-    return { ok: true, action, dates: [d], sessions: pick };
+    let now = null;
+    if (pk) {                                                                        // at 2 left and at 0: the family and Admin are told, once, as the number is reached
+      now = await packOf(db, p, today); const short = ROSTER.shortName(p.name); const prog = CAT.program(pk.program); const name = CAT.display(prog ? prog.short : '') || 'session';
+      for (const mark of [2, 0]) if (now.left <= mark && pk.left > mark && (mark === 0 || now.left > 0)) {
+        const title = mark ? `${short} has 2 sessions left` : `${short} has used the last session`;
+        await tellOne(opts, who.email, title, mark ? `${short} has 2 sessions left in the ${name} package. Buy another package in the app: open Enroll.` : `${short} has no sessions left in the ${name} package. Buy a new package or a single session in the app: open Enroll.`, 'pack-' + p.id);
+        await NOTIFY.slack(db, 'desk', `*Package at ${mark}* — ${p.name}`, [`${name} package: ${now.left} of ${now.of} left${now.expires ? ', expires ' + sayDay(now.expires) : ''}.`, 'The family was told in the app and by e-mail.']);
+      }
+    }
+    return { ok: true, action, dates: [d], sessions: pick, pack: now };
   }
   throw S.err(400, 'action', 'Unknown change.');
 }
@@ -724,7 +759,7 @@ async function me(db, stripe, who, opts) {
         program: en.program || '', time: (en.pbp && en.pbp.time) || en.time || (prog && prog.time) || '', times: require('./coachcal').timesByDay(en), programName: CAT.display(en.programName || (prog ? prog.name : '')), programShort: CAT.display(en.programShort || (prog ? prog.short : '')), plan: en.plan || '', planLabel: en.planLabel || '', days: Array.isArray(en.days) ? en.days : [], start: en.start || '', monthly: en.monthly || null, status: en.status || '', hold: !!en.hold, holdReason: en.holdReason || '', endsOn: en.endsOn || null, next: en.next || null, subscription: en.subscription || '' } : null,
       purchases: (Array.isArray(p.purchases) ? p.purchases : []).slice(-10).reverse().map((x) => ({ at: x.at, label: x.label, cents: x.cents, kind: x.kind, sessions: x.sessions || 0, hours: x.hours || 0 })),
       attendance: att[p.id],
-      flex: isFlex(p), sessions: menuOf(p), people: await perH[p.id].people(),
+      flex: isFlex(p), pack: await packOf(db, p, today), sessions: menuOf(p), people: await perH[p.id].people(),
       days: dz, noMakeup: everyDay(p), makeupsLeft: makeupsLeft(dzc, everyDay(p) ? 0 : att[p.id] && att[p.id].missed, today.slice(0, 7)), makeupsUntil: monthEnd, makeupsByMonth: makeupMonths(dzc, everyDay(p) ? 0 : att[p.id] && att[p.id].missed, today), creditsGiven: crs.filter((c) => c.date.slice(0, 7) >= today.slice(0, 7)).map((c) => ({ date: c.date, src: c.src })), expired: (() => { const pm = CAL.addDays(today.slice(0, 7) + '-01', -1).slice(0, 7); const n = makeupsLeft(dzc, 0, pm); return n > 0 ? { month: pm, n } : null; })(), privates: privates.filter((x) => x.pid === p.id).map((x) => ({ date: x.date, time: x.time, coach: x.coach, id: x.own ? x.id : '', ref: x.ref || '', kind: x.kind || '', court: x.court || '' })).sort((a, b) => String(a.date).localeCompare(String(b.date))), openDays: openDays(p), closed,
       reports: await perH[p.id].reports()
     });
