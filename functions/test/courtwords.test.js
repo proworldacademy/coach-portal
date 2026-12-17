@@ -20,3 +20,10 @@ test('F-47: the answer after canceling a court stays 8 seconds', () => {
   assert.ok(page.includes('${courtSaid()}'), 'and it stays written under Your courts for a minute');
   assert.ok(page.includes('function toast(msg,err,ms){'));
 });
+
+test('F-69: a court has a booking reference like a private, CT- and six characters, the same every time for one court', () => {
+  const CC = require('../lib/coachcal'); const a = CC.refOf('rent_20261217_2_0800', 'CT');
+  assert.match(a, /^CT-[2-9A-Z]{6}$/); assert.equal(a, CC.refOf('rent_20261217_2_0800', 'CT')); assert.notEqual(a, CC.refOf('rent_20261218_2_0800', 'CT'));
+  assert.match(CC.refOf('x'), /^PV-/);
+  assert.ok(page.includes("' · Booking ref '+esc(v.ref)"));
+});
