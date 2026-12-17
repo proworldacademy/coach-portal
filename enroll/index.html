@@ -153,6 +153,8 @@ const e={program:params.get('p')||null,kind:null,plan:params.get('plan')||null,o
   player:{first:params.get('first')||'',last:params.get('last')||'',dob:params.get('dob')||''},parent:{name:params.get('parent')||'',email:params.get('email')||'',phone:params.get('phone')||''},agree:false,authorize:false,sameMonth:false,at:null,daysOk:false,smsOptIn:false,summaryOpen:false,by:params.get('by')||'enroll'};
 /* A renewal from the client account (Nov 18, 2026): the names come in this tab's own storage, not in the link; good for ten minutes. */
 try{const rn=JSON.parse(sessionStorage.getItem('pw-renew')||'null');if(moving&&rn&&Date.now()-rn.at<6e5){if(!e.player.first)e.player.first=rn.first||'';if(!e.player.last)e.player.last=rn.last||'';if(!e.parent.name)e.parent.name=rn.parent||'';if(!e.parent.email)e.parent.email=rn.email||''}}catch(x){/* an empty form */}
+/* "Add to Mia's plan" from the client account (Dec 17, 2026): the child's name comes in this tab's own storage, not in the link. */
+try{const ad=JSON.parse(sessionStorage.getItem('pw-add')||'null');if(params.get('by')==='addon'&&ad&&Date.now()-ad.at<6e5){if(!e.player.first)e.player.first=ad.first||'';if(!e.player.last)e.player.last=ad.last||''}}catch(x){/* an empty form */}
 if(e.program&&e.plan)e.kind='monthly';
 if(e.kind==='monthly'&&e.days.length)e.daysOk=true;   // a renewal arrives with its days: it lands on the details
 
@@ -306,7 +308,8 @@ function validate(){const app=$('#app');let ok=true;const fields={'player.first'
   return true}
 /* The card on file, in one tap (Dec 17, 2026, brief c-1): a signed-in parent with a card on the account pays a monthly plan here,
    with no Stripe page. "Use another card" still opens the secure page. The signed-in e-mail is the payer. */
-function onFile(){return !!(FAM&&FAM.cardInfo&&FAM.cardInfo.last4&&e.kind==='monthly'&&String(e.parent.email||'').trim().toLowerCase()===String((FAM.parent||{}).email||'').toLowerCase())}
+/* one tap on the card on file: a monthly plan, and every one-time line but the semester and the free session (add-ons, Dec 17, 2026) */
+function onFile(){return !!(FAM&&FAM.cardInfo&&FAM.cardInfo.last4&&e.kind&&e.kind!=='semester'&&e.kind!=='trial'&&String(e.parent.email||'').trim().toLowerCase()===String((FAM.parent||{}).email||'').toLowerCase())}
 function payWord(){const c=FAM.cardInfo;return 'Pay with '+c.brand+' •••• '+c.last4}
 async function post(url,body,auth){const h={'Content-Type':'application/json'};if(auth){const u=firebase.auth().currentUser;if(!u)throw new Error('Sign in again to use the card on file.');h.Authorization='Bearer '+await u.getIdToken()}
   let r;try{r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body)})}catch(x){if(auth)throw new Error('No connection just now. Nothing was charged. Tap again.');await new Promise(z=>setTimeout(z,900));r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body)})}   // the payment page: one more try on a dropped connection (it charges nothing by itself)

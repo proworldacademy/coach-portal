@@ -194,12 +194,12 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* enrolling with the card on file, in one tap (Dec 17, 2026): the signed-in e-mail is the payer, whatever the form says */
       if (route === 'POST /family/enroll/pay') {
         const body = Object.assign({}, b, { parent: Object.assign({}, b.parent || {}, { email: who.email }) });
-        if (body.kind !== 'monthly') throw S.err(400, 'kind', 'Only a monthly plan is paid this way.');
+        if (body.kind !== 'monthly' && body.kind !== 'items') throw S.err(400, 'kind', 'This is paid on the secure payment page.');
         if (acting) throw S.err(403, 'viewing', 'Viewing as the client: a card is not charged from here.');
         const card = await S.cardOnFile(stripe, who.email);
-        const out = await CHECKOUT.payMonthlyOnFile(stripe, body, await siblingOpts(ctx.db), card);
+        const out = body.kind === 'items' ? await CHECKOUT.payOneTimeOnFile(stripe, body, card) : await CHECKOUT.payMonthlyOnFile(stripe, body, await siblingOpts(ctx.db), card);
         logger.info('enroll paid with the card on file', { id: out.id, program: S.clean(b.program, 40), by: who.email, cents: out.paid });
-        const ans = { ok: true, status: 'complete', paid: out.paid, player: out.player, enrollment: out.enrollment, card: out.card, quote: out.quote };
+        const ans = { ok: true, status: 'complete', paid: out.paid, player: out.player, enrollment: out.enrollment || null, what: out.what || '', lines: body.kind === 'items' ? out.quote.lines : undefined, card: out.card, quote: out.quote };
         try { const rec = await ROSTER.record(ctx.db, stripe, out.session, out.sub, { log, mode: ctx.mode }); if (rec) ans.roster = { player: rec.player || null, created: !!rec.created }; await SMS.consentFromSession(ctx.db, out.session, rec); }
         catch (e) { ans.rosterError = e.message; logger.error('enroll on file: roster not filed', { id: out.id, message: e.message }); }
         return send(res, 200, ans);
