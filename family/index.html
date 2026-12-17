@@ -467,8 +467,10 @@ const ymd=(d)=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+St
 /* the hours of that day (Nov 21, 2026): a program can train at one time in the week and another on Saturday */
 function timeOn(p,iso){const en=p.enroll||{};const t=en.times||{};const d=DOW[new Date(String(iso)+'T12:00:00').getDay()];if(t[d])return t[d];if((d==='sat'||d==='sun')&&/10 *& *under|10u|u10/i.test(String(en.programShort||'')+' '+String(en.programName||''))&&/PM/i.test(String(en.time||'')))return '9:00–10:30 AM';return en.time||''}
 const pvWord=(v)=>v.kind==='fitness'?'Fitness private':v.kind==='mental'?'Mental private':'Private';
+/* today's session has ended (Eastern time), going by the end of the hours on file; no hours on file: over from 9 PM */
+function sessionOver(p,iso){try{const q=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).formatToParts(new Date());const g=(k)=>Number((q.find(x=>x.type===k)||{}).value||0);const now=(g('hour')%24)*60+g('minute');const m=fcMin(timeOn(p,iso));const end=m?(m[1]!=null?m[1]:m[0]+90):21*60;return now>=end}catch(e){return false}}
 function nextSession(p){const days=((p.enroll&&p.enroll.days)||[]).map(d=>String(d).slice(0,3).toLowerCase()).filter(d=>DOW.includes(d));if(!days.length)return null;
-  const t=new Date(String(me.today||ymd(new Date()))+'T12:00:00');for(let i=0;i<45;i++){const d=new Date(t.getTime()+i*864e5);if(days.includes(DOW[d.getDay()])&&!(p.closed||[]).includes(ymd(d))&&!brkOf(ymd(d)))return{date:ymd(d),word:i===0?'Today':i===1?'Tomorrow':i<7?d.toLocaleDateString('en-US',{weekday:'long'}):d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}),long:d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}}return null}
+  const t=new Date(String(me.today||ymd(new Date()))+'T12:00:00');for(let i=0;i<45;i++){const d=new Date(t.getTime()+i*864e5);if(i===0&&sessionOver(p,ymd(d)))continue;/* F-29: late at night today's session is over, the next one is shown */if(days.includes(DOW[d.getDay()])&&!(p.closed||[]).includes(ymd(d))&&!brkOf(ymd(d)))return{date:ymd(d),word:i===0?'Today':i===1?'Tomorrow':i<7?d.toLocaleDateString('en-US',{weekday:'long'}):d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}),long:d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}}return null}
 const dayKind=(p,date)=>{const d=(p.days||[]).find(x=>x.date===date);return d?d.kind:''};
 const isOut=(p,date)=>dayKind(p,date)==='away'||(me.requests||[]).some(r=>r.kind==='absence'&&r.playerId===p.id&&r.when===date);
 /* The schedule (Nov 17, 2026): five weeks from this Monday. A training day is lime; a tap picks a day, and the line under the
@@ -1043,7 +1045,7 @@ function ntPaint(){let el=document.getElementById('nt');if(!NTOPEN){if(el)el.rem
     <button type="button" class="nt-set" id="nt-set">Choose what you hear about</button></div>`;
   document.getElementById('nt-x').onclick=()=>{NTOPEN=false;if(NT)NT.items.forEach(x=>{x.unread=false});ntPaint()};
   document.getElementById('nt-set').onclick=()=>{NTOPEN=false;ntPaint();MP={busy:false,err:''};mpPaint()}}
-async function ntPref(k){if(!NT)return;const v=!NT.prefs[k];NT.prefs[k]=v;mpPaint();try{const r=await api('notices/prefs',{[k]:v});NT.prefs=r.prefs}catch(x){NT.prefs[k]=!v;toast(x.message,true)}mpPaint()}
+async function ntPref(k){if(!NT)return;const v=!NT.prefs[k];NT.prefs[k]=v;mpPaint();try{const r=await api('notices/prefs',{[k]:v});NT.prefs=r.prefs;toast('Saved.')}catch(x){NT.prefs[k]=!v;toast(x.message,true)}mpPaint()}
 document.addEventListener('click',(e)=>{const b=e.target.closest&&e.target.closest('#nt-bell');if(b&&me)ntOpen()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me)ntLoad()});
 window.addEventListener('hashchange',()=>{if(location.hash==='#notices'&&me)ntLoad()});
