@@ -23,7 +23,9 @@ const REQUEST_KINDS = { court: 'Court reservation', private: 'Private lesson', c
   // the client home (Nov 17, 2026): a parent says a player cannot make a session, asks for a make-up day, or writes to the coach
   absence: 'Cannot make a session', makeup: 'Make-up day', coach: 'Message for the coach',
   admin: 'Registration and billing', invoice: 'Invoice',
-  custom: 'Customized program' };   // owner, Dec 16, 2026: a button to ask to meet a coach about a program built around the player
+  custom: 'Customized program',
+  // the plan (Dec 17, 2026, brief 2G): one Request button, one Admin inbox, a status the parent can follow
+  pause: 'Pause the plan', cancel: 'Cancel the plan', days: 'Change training days' };   // owner, Dec 16, 2026: a button to ask to meet a coach about a program built around the player
 
 /* ── who is asking ── */
 async function requireFamily(req, opts) {
@@ -708,6 +710,7 @@ async function me(db, stripe, who, opts) {
       coach: firstName(p.coach), coach2: firstName(p.coach2), coaches: coachesOf(p).map((c) => ({ key: c.key, name: c.name })), status: p.status || 'active', source: p.source || '',
       renew: renewOf(p, today),
       enroll: en.program || en.subscription || en.programName || (Array.isArray(en.days) && en.days.length) ? {   // a player brought over from Play by Point has days and a program name, no plan here yet
+        planDays: prog ? (prog.plans || []).filter((x) => !x.legacy && !x.every && Number(x.days) > 0 && Number(x.days) < (prog.days || []).length + 1 && /day/i.test(String(x.label || '') + String(x.sub || ''))).map((x) => ({ days: Number(x.days), monthly: x.monthly, label: x.label })) : [], planMonthly: (() => { const pl = prog && en.plan ? CAT.plan(en.program, en.plan) : null; return pl ? pl.monthly : null; })(), progDays: prog ? (prog.days || []) : [],
         program: en.program || '', time: (en.pbp && en.pbp.time) || en.time || (prog && prog.time) || '', times: require('./coachcal').timesByDay(en), programName: CAT.display(en.programName || (prog ? prog.name : '')), programShort: CAT.display(en.programShort || (prog ? prog.short : '')), plan: en.plan || '', planLabel: en.planLabel || '', days: Array.isArray(en.days) ? en.days : [], start: en.start || '', monthly: en.monthly || null, status: en.status || '', hold: !!en.hold, holdReason: en.holdReason || '', endsOn: en.endsOn || null, next: en.next || null, subscription: en.subscription || '' } : null,
       purchases: (Array.isArray(p.purchases) ? p.purchases : []).slice(-10).reverse().map((x) => ({ at: x.at, label: x.label, cents: x.cents, kind: x.kind, sessions: x.sessions || 0, hours: x.hours || 0 })),
       attendance: att[p.id],
@@ -718,7 +721,7 @@ async function me(db, stripe, who, opts) {
   }
   const bill = await billH();
   let requests = [];
-  try { requests = (await reqH()).docs.map((d) => Object.assign({ id: d.id }, d.data() || {})).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 10).map((r) => ({ id: r.id, kind: r.kind, kindLabel: REQUEST_KINDS[r.kind] || r.kind, player: r.playerName || '', playerId: r.player || '', text: r.text, when: r.when || '', at: r.at, state: r.state || 'open', reply: r.reply || '' })); } catch (e) { requests = []; }
+  try { requests = (await reqH()).docs.map((d) => Object.assign({ id: d.id }, d.data() || {})).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 10).map((r) => ({ id: r.id, kind: r.kind, kindLabel: REQUEST_KINDS[r.kind] || r.kind, player: r.playerName || '', playerId: r.player || '', text: r.text, when: r.when || '', at: r.at, state: r.state || 'open', status: (r.state || 'open') !== 'open' ? 'done' : r.status === 'approved' ? 'approved' : 'received', reply: r.reply || '' })); } catch (e) { requests = []; }
   let news = []; try { news = await newsH(); } catch (e) { news = []; }
   let breaks = []; try { breaks = breaksAhead(today); } catch (e) { breaks = []; }
   return { news, breaks, camps: CAT.campsComing ? CAT.campsComing(today) : [], account: await accH(), ways: await waysH(), today, makeupBy: cutoffWords(), creditFrom: creditFrom(today, opts.hour != null ? Number(opts.hour) : (opts.today ? 0 : hourET())), email: who.email, name: who.name || (bill.customers[0] && bill.customers[0].name) || '', players: out, billing: bill, requests, frontDesk: NOTIFY.FRONT_DESK, enrollUrl: ROSTER.SITE + '/enroll', known: out.length > 0 || bill.customers.length > 0 };
@@ -772,7 +775,12 @@ async function request(db, who, body, players) {
   const when = S.clean(body.when, 80);
   const pid = S.clean(body.player, 60);
   const p = (players || []).find((x) => x.id === pid) || null;
-  const doc = { email: who.email, name: S.clean(body.name, 80) || who.name || '', phone: S.clean(body.phone, 30), kind, player: p ? p.id : '', playerName: p ? p.name : '', text, when, at: Date.now(), state: 'open', source: 'family' };
+  if (['pause', 'cancel', 'days'].includes(kind)) {
+    if (!p) throw S.err(400, 'player', 'Which player is this for?');
+    let open = []; try { open = (await db.collection('familyRequests').where('email', '==', who.email).get()).docs.map((d) => d.data() || {}).filter((r) => (r.state || 'open') === 'open' && r.kind === kind && r.player === p.id); } catch (e) { open = []; }
+    if (open.length) throw S.err(409, 'open', `A request to ${kind === 'days' ? 'change the days' : kind + ' the plan'} for ${ROSTER.shortName(p.name)} is already with Admin. Its status is under Requests.`);
+  }
+  const doc = { email: who.email, name: S.clean(body.name, 80) || who.name || '', phone: S.clean(body.phone, 30), kind, player: p ? p.id : '', playerName: p ? p.name : '', text, when, at: Date.now(), state: 'open', status: 'received', source: 'family' };
   const ref = await db.collection('familyRequests').add(doc);
   const lines = [`*Family request — ${REQUEST_KINDS[kind]}*${p ? ' — ' + p.name : ''}`, `From ${doc.name || who.email}${doc.phone ? ' · ' + doc.phone : ''} · ${who.email}`, when ? `When: ${when}` : '', text, `Reply from the backend (Front desk → Family requests) or by text.`].filter(Boolean);
   await NOTIFY.slack(db, 'desk', lines[0], lines.slice(1));
