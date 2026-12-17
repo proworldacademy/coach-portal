@@ -86,3 +86,39 @@ test('no staff schedule on file: nothing is offered and nothing can be held', as
   assert.deepEqual(await COURTS.free(db, '2026-12-01', 10, 60, 'tennis'), []);
   await assert.rejects(db.runTransaction((t) => COURTS.holdIn(t, db, { date: '2026-12-01', court: '5', start: 10, durMin: 60, ref: 'x' })), (e) => e.status === 503);
 });
+
+test('a private and the money (brief c-5, Dec 17): free to cancel 24 hours ahead; later the parent is told the price first and is charged; lesson done charges once; a family not billed in the app is owed, not charged', async () => {
+  const db = fakeDb(seed()); C._clock(() => Date.parse('2027-02-20T15:00:00Z')); const told = []; const charges = [];
+  const deps = { tellCoach: async (n, t) => told.push(['coach', n, t]), tellDesk: async (t) => told.push(['desk', t]), tellFamily: async (e, m) => told.push(['family', e, m.subject, m.text]),
+    charge: async (email, cents, label, id) => { charges.push({ email, cents, label, id }); return { ok: true, intent: 'pi_1', card: 'Amex 7007' }; } };
+  try {
+    const out = await C.familyBook(db, who, { player: 'p1', kind: 'tennis', coach: 'nico', date: DAY, start: 10, dur: 60, court: '6' }, players, deps);
+    assert.equal(db._docs.get('familyPrivates/' + out.id).cents, 12000, 'Nico is $120 an hour');
+    // far ahead: free, said first
+    const pre = await C.familyCancel(db, who, { id: out.id, preview: true }, players, deps); assert.equal(pre.late, false); assert.match(pre.said, /Free to cancel/);
+    assert.equal(db._docs.get('familyPrivates/' + out.id).status, 'confirmed', 'a preview cancels nothing');
+    // inside 24 hours: the price first, then the second tap cancels and charges
+    C._clock(() => Date.parse('2027-02-28T20:00:00Z'));   // Sunday 3 PM Eastern, the lesson is Monday 10 AM
+    const late = await C.familyCancel(db, who, { id: out.id, preview: true }, players, deps); assert.equal(late.late, true); assert.match(late.said, /You'll be charged \$120/);
+    await assert.rejects(() => C.familyCancel(db, who, { id: out.id }, players, deps), /You'll be charged \$120/); assert.equal(charges.length, 0);
+    const x = await C.familyCancel(db, who, { id: out.id, late: true }, players, deps); assert.equal(x.late, true); assert.equal(x.charged, true); assert.equal(x.price, '$120');
+    assert.equal(charges.length, 1); assert.equal(charges[0].cents, 12000); assert.match(charges[0].label, /canceled inside 24 hours/);
+    assert.equal(db._docs.get('familyPrivates/' + out.id).bill.state, 'paid'); assert.ok(!db._docs.has('courtHolds/' + DAY + '_6_1000'));
+    assert.ok(told.some((t) => t[0] === 'family' && /charged: \$120/.test(t[2])));
+    // lesson done: only the day of the lesson, by its coach; charged once however often it is marked
+    C._clock(() => Date.parse('2027-02-20T15:00:00Z'));
+    const two = await C.familyBook(db, who, { player: 'p1', kind: 'tennis', coach: 'nico', date: DAY, start: 12, dur: 30, court: '6' }, players, deps);
+    const nico = { email: 'nico@example.test', keys: ['Nico'], director: false };
+    await assert.rejects(() => C.done(db, nico, { id: two.id }, deps), /the day it is given/);
+    C._clock(() => Date.parse('2027-03-01T18:00:00Z'));
+    await assert.rejects(() => C.done(db, { email: 'eric@example.test', keys: ['Eric'], director: false }, { id: two.id }, deps), /another coach/);
+    const d1 = await C.done(db, nico, { id: two.id }, deps); assert.equal(d1.bill.state, 'paid'); assert.equal(d1.bill.cents, 6000);
+    await C.done(db, nico, { id: two.id }, deps); assert.equal(charges.length, 2, 'never twice');
+    // a family that is not billed in the app yet: nothing is charged, Admin is told to bill it
+    C._clock(() => Date.parse('2027-02-20T15:00:00Z'));
+    const three = await C.familyBook(db, who, { player: 'p1', kind: 'tennis', coach: 'nico', date: DAY, start: 14, dur: 60, court: '6' }, players, deps);
+    C._clock(() => Date.parse('2027-03-01T20:00:00Z'));
+    const d3 = await C.done(db, { email: 'desk@example.test', admin: true }, { id: three.id }, Object.assign({}, deps, { charge: async () => ({ skip: true }) }));
+    assert.equal(d3.bill.state, 'owed'); assert.ok(told.some((t) => t[0] === 'desk' && /bill by hand/.test(t[1]) && /\$120/.test(t[1])));
+  } finally { C._clock(null); }
+});

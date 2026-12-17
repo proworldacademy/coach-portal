@@ -118,7 +118,7 @@ async function privatesOf(db, key, from, to) {
   try { const snap = await db.collection('familyPrivates').where('key', '==', key).get();
     snap.docs.forEach((d) => { const x = d.data() || {}; if (x.status === 'canceled' || !isDate(x.date) || x.date < from || x.date > to) return; const start = Number(x.start), dur = (Number(x.dur) || 60) / 60;
       if (out.some((o) => o.date === x.date && o.start === start)) return;   // already put on a court by the front desk
-      out.push({ id: d.id, date: x.date, start, dur, pid: x.player || '', playerName: x.playerName || '', kind: x.kind || 'tennis', src: 'family', status: x.status || 'booked', court: x.court || '', courtName: x.court ? COURTS.nameOf(x.court) : '', ack: !!x.ackAt, origin: x.origin || '' }); }); } catch (e) { /* none yet */ }
+      out.push({ id: d.id, date: x.date, start, dur, pid: x.player || '', playerName: x.playerName || '', kind: x.kind || 'tennis', src: 'family', status: x.status || 'booked', court: x.court || '', courtName: x.court ? COURTS.nameOf(x.court) : '', ack: !!x.ackAt, done: x.status === 'done', origin: x.origin || '' }); }); } catch (e) { /* none yet */ }
   return out.sort((a, b) => (a.date + String(a.start).padStart(5, '0')).localeCompare(b.date + String(b.start).padStart(5, '0')));
 }
 function nowET(now) { const d = now ? new Date(now) : new Date(CLOCK()); const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }); const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value])); return { date: CAL.todayET(d), h: Number(p.hour) + Number(p.minute) / 60 }; }
@@ -128,7 +128,7 @@ function dayOf({ date, academy, privates, cal, durMin, now }) {
   const w = DOW3[CAL.dow(date)]; const hours = cal && cal.hours ? cal.hours : {}; const from = Number.isFinite(Number(hours.from)) ? Number(hours.from) : OPEN, to = Number.isFinite(Number(hours.to)) ? Number(hours.to) : CLOSE;
   const busy = [];
   (academy[w] || []).forEach((r) => busy.push({ a: r[0], b: r[1], what: 'academy' }));
-  (privates || []).filter((x) => x.date === date).forEach((x) => busy.push({ a: x.start, b: x.start + x.dur, what: 'private', id: x.id, src: x.src, pid: x.pid, playerName: x.playerName || '', kind: x.kind || '', courtName: x.courtName || '', ack: x.src === 'family' ? !!x.ack : true, origin: x.origin || '' }));
+  (privates || []).filter((x) => x.date === date).forEach((x) => busy.push({ a: x.start, b: x.start + x.dur, what: 'private', id: x.id, src: x.src, pid: x.pid, playerName: x.playerName || '', kind: x.kind || '', courtName: x.courtName || '', ack: x.src === 'family' ? !!x.ack : true, done: x.done === true, origin: x.origin || '' }));
   ((cal && cal.off) || []).filter((o) => o && o.date === date).forEach((o) => busy.push({ a: Number(o.start), b: Number(o.end), what: 'off' }));
   const dur = (Number(durMin) || 60) / 60; const slots = [];
   for (let h = from; h + dur <= to + 1e-9; h += 0.5) {
@@ -167,6 +167,7 @@ const BY_COACH = (((CAL.RULES || {}).privates || {}).by_coach || []).map((x) => 
 function hourOf(coach) { const c = nameParts(coach); if (!c.first) return HOUR_USD;
   const hit = BY_COACH.find((x) => x.names.some((n) => n.first === c.first && (!c.last || (c.last.length === 1 ? n.last[0] === c.last : n.last === c.last))));
   return hit && hit.usd ? hit.usd : HOUR_USD; }
+function centsOf(dur, coach) { const H = hourOf(coach); return H ? Math.round(H * 100 * (Number(dur) || 60) / 60) : 0; }
 function priceOf(dur, coach) { const H = hourOf(coach); if (!H) return ''; const v = H * (Number(dur) || 60) / 60; return '$' + (Number.isInteger(v) ? v : v.toFixed(2)); }
 
 /* ── the family's side ── */
@@ -203,7 +204,7 @@ async function familyBook(db, who, body, players, deps) {
   if (!day.slots.some((s) => Math.abs(s.start - start) < 1e-9)) throw S.err(409, 'taken', 'That time was just taken. Pick another one.');
   const needsCourt = kind === 'tennis'; const court = needsCourt ? S.clean(body.court, 4) : '';
   if (needsCourt && !COURTS.byId(court)) throw S.err(400, 'court', 'Pick a court.');
-  const rec = { player: p.id, playerName: p.name || '', coach: c.name, key, kind, date, start, dur, email: who.email, by: who.name || who.email, status: 'confirmed', court, at: CLOCK(), ackAt: 0, nudges: 0, ref: refOf(id) };
+  const rec = { player: p.id, playerName: p.name || '', coach: c.name, key, kind, date, start, dur, email: who.email, by: who.name || who.email, status: 'confirmed', court, at: CLOCK(), ackAt: 0, nudges: 0, ref: refOf(id), cents: centsOf(dur, c.label || c.name) };
   // one transaction: the lesson's id is the coach's slot, the holds' ids are the court's half hours. Either all of it is written or none.
   let held = null;
   await db.runTransaction(async (t) => {
@@ -215,20 +216,62 @@ async function familyBook(db, who, body, players, deps) {
   const line = `${KINDS[kind]} booked by the family: ${p.name} with ${c.name}, ${when} (${dur} min)${where ? ', ' + where : ''}. Reference ${refOf(id)}.`;
   try { if (deps && deps.tellCoach) await deps.tellCoach(c.name, `New private: ${p.name}, ${when} (${dur} min)${where ? ', ' + where : ''}. Booked by the family in the app and confirmed. Open your Calendar and tap Received so we know you have seen it.`); } catch (e) { /* a notice is a nicety */ }
   try { if (deps && deps.tellDesk) await deps.tellDesk(line); } catch (e) { /* same */ }
-  try { if (deps && deps.tellFamily) await deps.tellFamily(who.email, { subject: `Private lesson confirmed: ${p.name}, ${when}`, text: [`Hello${who.name ? ' ' + first(who.name) : ''},`, '', `${p.name}'s ${KINDS[kind].toLowerCase()} is confirmed.`, '', `Coach: ${c.name}`, `When: ${when} (${dur} minutes)`].concat(where ? [`Where: ${where}`] : []).concat(priceOf(dur, c.label || c.name) ? [`Price: ${priceOf(dur, c.label || c.name)}`] : []).concat([`Reference: ${refOf(id)}`, '', BILLED, '', 'To change it, open the app up to 24 hours before. Inside 24 hours, write to Admin in Messages.', '', 'ProWorld Academy']).join('\n'), push: { title: 'Private confirmed', body: `${p.name} with ${first(c.name)}, ${when}${where ? ', ' + where : ''}.`, url: '/family', tag: 'private-' + id } }); } catch (e) { /* same */ }
+  try { if (deps && deps.tellFamily) await deps.tellFamily(who.email, { subject: `Private lesson confirmed: ${p.name}, ${when}`, text: [`Hello${who.name ? ' ' + first(who.name) : ''},`, '', `${p.name}'s ${KINDS[kind].toLowerCase()} is confirmed.`, '', `Coach: ${c.name}`, `When: ${when} (${dur} minutes)`].concat(where ? [`Where: ${where}`] : []).concat(priceOf(dur, c.label || c.name) ? [`Price: ${priceOf(dur, c.label || c.name)}`] : []).concat([`Reference: ${refOf(id)}`, '', BILLED, '', 'Free to cancel in the app until 24 hours before. After that, or for a no-show, the lesson is charged.', '', 'ProWorld Academy']).join('\n'), push: { title: 'Private confirmed', body: `${p.name} with ${first(c.name)}, ${when}${where ? ', ' + where : ''}.`, url: '/family', tag: 'private-' + id } }); } catch (e) { /* same */ }
   return { ok: true, id, ref: refOf(id), price: priceOf(dur, c.label || c.name), coach: c.name, date, start, dur, time: fmtT(start), kindLabel: KINDS[kind], court, courtName: where };
+}
+/* What a private costs and when (brief c-5, Dec 17, 2026; R-011, Questions #22): nothing at booking; "charged in the app the same day,
+   when the coach marks lesson done"; "cancel 24 hours or more ahead is free; later, or a no-show, is charged".
+   settle() is the one place a private is billed. deps.charge(email, cents, label, id) charges the family's card on file and answers
+   { ok, intent, card }, or { skip: true } for a family that is not billed in the app yet (the Admin switch, off by default): then
+   nothing is charged, the lesson is filed as owed and Admin is told to bill it where the family is billed today. Never twice. */
+const usd = (c) => '$' + (c % 100 ? (c / 100).toFixed(2) : String(c / 100));
+async function settle(db, id, why, deps) {
+  const ref = db.doc('familyPrivates/' + id); const snap = await ref.get(); const x = snap.exists ? (snap.data() || {}) : null; if (!x) return null;
+  if (x.bill && (x.bill.state === 'paid' || x.bill.state === 'owed')) return x.bill;
+  const cents = Number(x.cents) || centsOf(x.dur, x.coach); const when = whenText(x.date, Number(x.start));
+  const word = why === 'late-cancel' ? 'canceled inside 24 hours' : why === 'no-show' ? 'no-show' : 'lesson done';
+  const label = `${KINDS[x.kind] || 'Private'} · ${x.playerName} with ${x.coach} · ${when}${why === 'done' ? '' : ' · ' + word}`;
+  let bill = { state: 'owed', cents, why, at: CLOCK() };
+  if (cents > 0 && deps && deps.charge && x.email) {
+    let r = null; try { r = await deps.charge(x.email, cents, label, id); } catch (e) { r = { ok: false }; }
+    if (r && r.ok) bill = { state: 'paid', cents, why, at: CLOCK(), intent: r.intent || '', card: r.card || '' };
+    else if (r && r.skip) bill.note = 'not billed in the app';
+    else bill.note = 'card not charged';
+  }
+  await ref.set({ bill }, { merge: true });
+  if (bill.state === 'paid') { try { if (deps && deps.tellFamily) await deps.tellFamily(x.email, { subject: `Private lesson charged: ${usd(cents)}`, text: ['Hello,', '', `${x.playerName}'s private with ${x.coach}, ${when}: ${word}.`, `${usd(cents)} was charged to ${bill.card || 'the card on file'}. The receipt is in Billing, in your account.`, `Reference: ${x.ref || refOf(id)}`, '', 'ProWorld Academy'].join('\n'), push: { title: 'Private charged', body: `${usd(cents)} · ${x.playerName} with ${first(x.coach)}, ${when}.`, url: '/family#billing', tag: 'private-bill-' + id } }); } catch (e) { /* the receipt still goes */ } }
+  else { try { if (deps && deps.tellDesk) await deps.tellDesk(`Private to bill by hand (${bill.note || 'no card'}): ${x.playerName} with ${x.coach}, ${when}, ${usd(cents)}, ${word}. Reference ${x.ref || refOf(id)}.`); } catch (e) { /* nicety */ } }
+  return bill;
 }
 async function familyCancel(db, who, body, players, deps) {
   const id = S.clean(body.id, 80); const ref = db.doc('familyPrivates/' + id); const snap = await ref.get(); const x = snap.exists ? (snap.data() || {}) : null;
-  if (!x || !(players || []).some((p) => p.id === x.player)) throw S.err(404, 'private', 'That private is not on this account.');
+  if (!x || x.status === 'canceled' || !(players || []).some((p) => p.id === x.player)) throw S.err(404, 'private', 'That private is not on this account.');
   const now = nowET(); const hoursAway = (new Date(x.date + 'T00:00:00Z').getTime() - new Date(now.date + 'T00:00:00Z').getTime()) / 36e5 + x.start - now.h;
-  if (hoursAway < 24) throw S.err(400, 'late', 'Inside 24 hours a private is changed with the admin team. Write to Admin in Messages.');
-  await ref.set({ status: 'canceled', canceledAt: CLOCK(), canceledBy: who.email }, { merge: true });
+  const late = hoursAway < 24; const cents = Number(x.cents) || centsOf(x.dur, x.coach); const price = cents ? usd(cents) : '';
+  if (hoursAway < 0) throw S.err(400, 'past', 'That private has already started. Write to Admin in Messages.');
+  /* the outcome first (brief c-5 step 8): the screen asks, the parent reads free or charged, then confirms */
+  if (body.preview === true) return { ok: true, preview: true, late, price, said: late ? `This private is in less than 24 hours. You'll be charged ${price || 'the lesson'}.` : 'Free to cancel. Nothing is charged.' };
+  if (late && body.late !== true) throw S.err(409, 'late_confirm', `This private is in less than 24 hours. You'll be charged ${price || 'the lesson'}. Tap again to cancel it.`);
+  await ref.set(Object.assign({ status: 'canceled', canceledAt: CLOCK(), canceledBy: who.email }, late ? { late: true } : {}), { merge: true });
   try { await COURTS.release(db, id); } catch (e) { /* the court comes back with the next sweep of this lesson */ }
   const when = `${x.date} at ${fmtT(x.start)}`;
-  try { if (deps && deps.tellCoach) await deps.tellCoach(x.coach, `Private canceled by the family: ${x.playerName}, ${when}.`); } catch (e) { /* nicety */ }
-  try { if (deps && deps.tellDesk) await deps.tellDesk(`Private canceled by the family: ${x.playerName} with ${x.coach}, ${when}. Reference ${x.ref || refOf(id)}.`); } catch (e) { /* nicety */ }
-  return { ok: true };
+  let bill = null; if (late) { try { bill = await settle(db, id, 'late-cancel', deps); } catch (e) { bill = null; } }
+  try { if (deps && deps.tellCoach) await deps.tellCoach(x.coach, `Private canceled by the family: ${x.playerName}, ${when}.${late ? ' Inside 24 hours: the lesson is charged.' : ''}`); } catch (e) { /* nicety */ }
+  try { if (deps && deps.tellDesk) await deps.tellDesk(`Private canceled by the family: ${x.playerName} with ${x.coach}, ${when}.${late ? ' Inside 24 hours: charged.' : ''} Reference ${x.ref || refOf(id)}.`); } catch (e) { /* nicety */ }
+  if (!late) { try { if (deps && deps.tellFamily) await deps.tellFamily(who.email, { subject: `Private lesson canceled: ${x.playerName}, ${whenText(x.date, Number(x.start))}`, text: ['Hello,', '', `${x.playerName}'s private with ${x.coach}, ${whenText(x.date, Number(x.start))}, is canceled. Nothing is charged.`, `Reference: ${x.ref || refOf(id)}`, '', 'ProWorld Academy'].join('\n'), push: { title: 'Private canceled', body: `${x.playerName} with ${first(x.coach)}, ${whenText(x.date, Number(x.start))}. Nothing is charged.`, url: '/family', tag: 'private-x-' + id } }); } catch (e) { /* nicety */ } }
+  return { ok: true, late, charged: !!(bill && bill.state === 'paid'), price: late ? price : '' };
+}
+/* "Lesson done" (R-011): the coach of the lesson, a director or Admin marks it the day of the lesson or after; the card on file is
+   charged then. A no-show is charged the same way. Marked twice, it is charged once. */
+async function done(db, who, body, deps) {
+  const id = S.clean(body.id, 80); const ref = db.doc('familyPrivates/' + id); const s = await ref.get(); const x = s.exists ? (s.data() || {}) : null;
+  if (!x || x.status === 'canceled') throw S.err(404, 'private', 'That private is not on the calendar any more.');
+  if (!who.admin) { const own = (who.keys || []).map(fold).some((k) => k === x.key || sameCoach(x.key, k)); if (!own && !who.director) throw S.err(403, 'private', 'That private is on another coach.'); }
+  if (x.date > nowET().date) throw S.err(400, 'early', 'A lesson is marked done the day it is given.');
+  const why = body.noShow === true ? 'no-show' : 'done';
+  await ref.set({ status: 'done', doneAt: x.doneAt || CLOCK(), doneBy: x.doneBy || who.email, noShow: why === 'no-show' }, { merge: true });
+  const bill = await settle(db, id, why, deps);
+  return { ok: true, id, status: 'done', bill: bill ? { state: bill.state, cents: bill.cents } : null };
 }
 /* What a family sees of its own bookings: from today on. */
 async function familyList(db, playerIds, today) {
@@ -252,7 +295,7 @@ async function week(db, who, body) {
   const days = []; let hAcademy = 0, hPrivate = 0;
   for (let i = 0; i < 7; i++) { const date = CAL.addDays(from, i); const d = dayOf({ date, academy, privates: pv, cal, durMin: 60, now: nowET() });
     d.busy.forEach((b) => { if (b.what === 'academy') hAcademy += b.b - b.a; if (b.what === 'private') hPrivate += b.b - b.a; });
-    days.push({ date, hours: [d.from, d.to], items: d.busy.map((b) => ({ what: b.what, a: b.a, b: b.b, time: fmtT(b.a) + ' – ' + fmtT(b.b), who: b.what === 'private' ? (b.playerName || names.get(b.pid) || '') : '', src: b.src || '', kind: b.kind || '', id: b.what === 'private' && b.src === 'family' ? b.id : '', court: b.courtName || '', ack: b.what === 'private' ? b.ack !== false : true, origin: b.origin || '' })), open: d.slots.length, openTimes: d.slots.map((s) => s.label) }); }
+    days.push({ date, hours: [d.from, d.to], items: d.busy.map((b) => ({ what: b.what, a: b.a, b: b.b, time: fmtT(b.a) + ' – ' + fmtT(b.b), who: b.what === 'private' ? (b.playerName || names.get(b.pid) || '') : '', src: b.src || '', kind: b.kind || '', id: b.what === 'private' && b.src === 'family' ? b.id : '', court: b.courtName || '', ack: b.what === 'private' ? b.ack !== false : true, done: b.done === true, origin: b.origin || '' })), open: d.slots.length, openTimes: d.slots.map((s) => s.label) }); }
   const name = (all.find((c) => c.key === key) || {}).name || key;
   return { coach: key, coachName: name, coaches: who.director ? all : [], from, to, today, days, totals: { academy: Math.round(hAcademy * 100) / 100, privates: Math.round(hPrivate * 100) / 100 }, canEdit: who.director || key === ownKey };
 }
@@ -318,5 +361,5 @@ async function deskList(db) {
 }
 async function deskMark(db, who, body) { const id = S.clean(body.id, 80); const ref = db.doc('familyPrivates/' + id); const s = await ref.get(); if (!s.exists) throw S.err(404, 'private', 'Not found.'); const st = body.status === 'canceled' ? 'canceled' : 'confirmed'; if (st === 'canceled') { try { await COURTS.release(db, id); } catch (e) { /* next time */ } } await ref.set({ status: st, markedBy: who.email, markedAt: CLOCK() }, { merge: true }); return { ok: true, status: st }; }
 
-module.exports = { roster, calDoc, privatesOf, nowET, config, whenText, first, fold, isDate, DOW3, KINDS, ranges, rangesOn, timesByDay, nextOpen, FAMILY_NOTICE, merge, academyHours, dayOf, sameCoach, fmtT, coaches, slotsFor, familySlots, familyCourts, familyBook, familyCancel, familyList, refOf, priceOf, week, setOff, deskList, deskMark, ack, chase, chaseStep, directorsOf,
+module.exports = { settle, done, centsOf, roster, calDoc, privatesOf, nowET, config, whenText, first, fold, isDate, DOW3, KINDS, ranges, rangesOn, timesByDay, nextOpen, FAMILY_NOTICE, merge, academyHours, dayOf, sameCoach, fmtT, coaches, slotsFor, familySlots, familyCourts, familyBook, familyCancel, familyList, refOf, priceOf, week, setOff, deskList, deskMark, ack, chase, chaseStep, directorsOf,
   _clock: (f) => { CLOCK = f || (() => Date.now()); ROSTER = null; LABELS = null; }, _reset: () => { ROSTER = null; LABELS = null; } };
