@@ -190,7 +190,20 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         /* a profile without a child is known too; `member` says an academy family; `courtFree` says courts cost this family nothing (a membership setting, off by default), `people` are the adults on the account */
         return send(res, 200, Object.assign({ mode: mode(key) }, acting ? { viewing: true } : {}, out, { member: (out.players || []).some((p) => p.status !== 'finished'), known: out.known || !!cl, people: await (async () => { const ppl = CLIENT.people(cl); if (!ppl.length) return ppl; /* an adult's own privates, so they show on Home with Cancel (F-48, Dec 15, 2026) */ const pv = await COACHCAL.familyList(ctx.db, ppl.map((x) => x.id), CAL.todayET()); return ppl.map((x) => Object.assign({}, x, { privates: pv.filter((v) => v.pid === x.id).map((v) => ({ date: v.date, time: v.time, coach: v.coach, id: v.id, ref: v.ref || '', kind: v.kind || '', court: v.court || '' })).sort((m, n) => String(m.date).localeCompare(String(n.date))) })); })(), profile: cl ? { name: cl.name || '', phone: cl.phone || '', photo: cl.photo || '', quiet: cl.quiet === true } : null, name: (cl && cl.name) || out.name || '', courtCents: SCHED.RENT.hourCents, privatePrice: COACHCAL.priceOf(60), courtFree: await SCHED.rentFree(ctx.db, (out.players || []).some((p) => p.status !== 'finished'), cl), courts: await SCHED.rentMine(ctx.db, String(who.email || '').toLowerCase(), CAL.todayET()), ask: await ASSISTANT.ready(ctx.db) })); }
       /* F-100: the enrollment page, opened by a signed-in parent, fills in the family and offers its children */
-      if (route === 'GET /family/enroll') return send(res, 200, await FAMILY.enrollInfo(ctx.db, stripe, who, { profileName: ((await CLIENT.get(ctx.db, who.email)) || {}).name || '', siblingPercent: CHECKOUT.siblingPercent(await siblingOpts(ctx.db)) }));
+      if (route === 'GET /family/enroll') { const info = await FAMILY.enrollInfo(ctx.db, stripe, who, { profileName: ((await CLIENT.get(ctx.db, who.email)) || {}).name || '', siblingPercent: CHECKOUT.siblingPercent(await siblingOpts(ctx.db)) }); let cardInfo = null; if (info.card) { try { const c = await S.cardOnFile(stripe, info.parent.email === who.email ? who.email : ''); if (c) cardInfo = { brand: c.brand, last4: c.last4 }; } catch (e) { cardInfo = null; } } return send(res, 200, Object.assign(info, { cardInfo })); }
+      /* enrolling with the card on file, in one tap (Dec 17, 2026): the signed-in e-mail is the payer, whatever the form says */
+      if (route === 'POST /family/enroll/pay') {
+        const body = Object.assign({}, b, { parent: Object.assign({}, b.parent || {}, { email: who.email }) });
+        if (body.kind !== 'monthly') throw S.err(400, 'kind', 'Only a monthly plan is paid this way.');
+        if (acting) throw S.err(403, 'viewing', 'Viewing as the client: a card is not charged from here.');
+        const card = await S.cardOnFile(stripe, who.email);
+        const out = await CHECKOUT.payMonthlyOnFile(stripe, body, await siblingOpts(ctx.db), card);
+        logger.info('enroll paid with the card on file', { id: out.id, program: S.clean(b.program, 40), by: who.email, cents: out.paid });
+        const ans = { ok: true, status: 'complete', paid: out.paid, player: out.player, enrollment: out.enrollment, card: out.card, quote: out.quote };
+        try { const rec = await ROSTER.record(ctx.db, stripe, out.session, out.sub, { log, mode: ctx.mode }); if (rec) ans.roster = { player: rec.player || null, created: !!rec.created }; await SMS.consentFromSession(ctx.db, out.session, rec); }
+        catch (e) { ans.rosterError = e.message; logger.error('enroll on file: roster not filed', { id: out.id, message: e.message }); }
+        return send(res, 200, ans);
+      }
       /* notifications for the parents (Nov 22, 2026): the list behind the bell and the switches. An owner looking at the account sees the list; it is not marked read for the family. */
       /* billing a family reads by itself (Nov 22, 2026): every payment line by line, an invoice as a PDF, and a backup card */
       if (route === 'GET /family/billing' || route === 'POST /family/billing/invoice' || route.startsWith('POST /family/card/backup')) {

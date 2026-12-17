@@ -606,3 +606,28 @@ test('Tester Monthly early in the month: the start month is charged on the test 
   const real = CHECKOUT.monthlyQuote('afterschool', '3', '2026-12-16', '2026-12-16', Date.UTC(2026, 11, 16, 14, 0, 0) / 1000);
   assert.equal(real.mode, 'charge', 'a real plan still charges its prorated start month');
 });
+
+test('enrolling with the card on file (brief c-1, Dec 17): one charge and the plan, no payment page; a declined card creates nothing; another account\'s card is refused', async () => {
+  const body = Object.assign({ kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'onfile' }, family);
+  const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
+  const cus = await S.findOrCreateCustomer(stripe, family.parent); const card = { customer: cus.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' };
+  const out = await CHECKOUT.payMonthlyOnFile(stripe, body, {}, card);
+  assert.equal(stripe._calls.some((c) => c.name === 'checkout.sessions.create'), false);                       // no Stripe page
+  const pi = stripe._calls.find((c) => c.name === 'paymentIntents.create').args.params;
+  assert.equal(pi.amount, 62400); assert.equal(pi.payment_method, 'pm_amex'); assert.equal(pi.confirm, true); assert.equal(pi.metadata.paid_with, 'card-on-file');
+  const sub = stripe._calls.find((c) => c.name === 'subscriptions.create').args.params;
+  assert.equal(sub.default_payment_method, 'pm_amex'); assert.equal(sub.proration_behavior, 'none'); assert.ok(sub.billing_cycle_anchor > NOW_OCT13);
+  assert.equal(out.paid, 62400); assert.deepEqual(out.card, { brand: 'Amex', last4: '7007' }); assert.equal(out.session.status, 'complete'); assert.equal(out.session.metadata.player, 'Ava Torres');
+  assert.match(out.id, /^app_pi_/); assert.equal(sub.metadata.session, out.id); assert.ok(out.enrollment && out.enrollment.subscription);
+  // declined: plain words, and no plan
+  const no = fakeStripe({ prices: PRICES, products: PRODUCTS, declineCard: true }); const c2 = await S.findOrCreateCustomer(no, family.parent);
+  await assert.rejects(() => CHECKOUT.payMonthlyOnFile(no, body, {}, { customer: c2.id, pm: 'pm_x', brand: 'Visa', last4: '0002' }), /Your card was declined\. Try another card\./);
+  assert.equal(no._calls.some((c) => c.name === 'subscriptions.create'), false);
+  // the bank wants a check: the charge is let go, no plan, the parent is sent to the payment page
+  const chk = fakeStripe({ prices: PRICES, products: PRODUCTS, cardNeedsCheck: true }); const c3 = await S.findOrCreateCustomer(chk, family.parent);
+  await assert.rejects(() => CHECKOUT.payMonthlyOnFile(chk, body, {}, { customer: c3.id, pm: 'pm_x', brand: 'Visa', last4: '0002' }), /secure payment page/);
+  assert.equal(chk._calls.some((c) => c.name === 'paymentIntents.cancel'), true); assert.equal(chk._calls.some((c) => c.name === 'subscriptions.create'), false);
+  // a card of another customer, or none
+  await assert.rejects(() => CHECKOUT.payMonthlyOnFile(stripe, body, {}, { customer: 'cus_other', pm: 'pm_x' }), /another account/);
+  await assert.rejects(() => CHECKOUT.payMonthlyOnFile(stripe, body, {}, null), /no card on file/i);
+});

@@ -49,19 +49,26 @@ const q=new URLSearchParams(location.search);const app=document.getElementById('
 function footer(){return `<footer class="foot">ProWorld Academy · 651 Egret Cir, Delray Beach, FL 33444 · (561) 403-0008 · info@proworldacademy.com</footer>`}
 if(q.get('trial')){app.innerHTML=`<h1>See you <em>soon.</em></h1><p class="lead">${esc(q.get('p')||'Your player')} is booked for a free trial session. The front desk will text you to confirm the day and time (soccer trains Tue/Thu 5:00 PM and Sat 9:00 AM) — nothing was charged.</p><div class="actions"><a class="btn ghost" href="/enroll">Enroll another player</a><a class="btn" href="https://proworldacademy.com">proworldacademy.com</a></div>${footer()}`;return}
 const s=q.get('s');
+/* paid in the app with the card on file (Dec 17, 2026): the answer came with the charge and is kept for this tab */
+if(q.get('a')){let st=null;try{st=JSON.parse(sessionStorage.getItem('pw-enroll-done')||'null')}catch(x){st=null}
+  if(st&&st.status==='complete'){paint(st);return}
+  app.innerHTML=`<h1>Enroll.</h1><p class="lead">Nothing to confirm here. If you just paid, your plan is in your account.</p><div class="actions"><a class="btn lime" href="/family">Open your account</a></div>${footer()}`;return}
 if(!s){app.innerHTML=`<h1>Enroll.</h1><p class="lead">Nothing to confirm here — start from the enrollment page.</p><div class="actions"><a class="btn lime" href="/enroll">Go to enrollment</a></div>${footer()}`;return}
+function paint(st){
+    const en=st.enrollment;const first=(st.player||'Your player').split(' ')[0];
+    let facts=`<li><b>Paid today</b>${st.paid?cents(st.paid):'Nothing due today'}${st.card?' · '+esc(st.card.brand)+' •••• '+esc(st.card.last4):''}</li>`;
+    if(en){facts+=`<li><b>Program</b>${esc(en.program)}${en.plan?' · '+esc(en.plan):''}${en.days&&en.days.length?' · '+en.days.join(', '):''}</li>`;if(en.start)facts+=`<li><b>First day</b>${esc(nice(en.start))}</li>`;if(en.next)facts+=`<li><b>Next charge</b>${en.next.cents===0?'No charge on '+esc(nice(en.next.date))+' (school break)':cents(en.next.cents)+' on '+esc(nice(en.next.date))}</li>`;if(en.pending)facts+=`<li><b>Monthly plan</b>Being set up on your saved card — it bills on the 1st. The front desk confirms if anything needs attention.</li>`}
+    else for(const l of (st.lines||[]))if(l.cents)facts+=`<li><b>Item</b>${esc(l.label)} · ${cents(l.cents)}</li>`;
+    facts+=`<li class="ok"><b>Receipt</b>${st.card&&!st.paid?'Nothing was charged today. The receipt comes with the first charge.':'Sent by Stripe to '+esc(st.email||'your email')}</li><li class="ok"><b>Roster</b>${esc(first)} is on the roster from day one — the coaches and the front desk have been told${st.roster&&st.roster.player?'':' (if anything looks off, the front desk fixes it in the morning)'}</li>`;
+    app.innerHTML=`<h1>${en?'Enrolled.':'Done.'}</h1><p class="lead">${esc(first)} is in${en?' <b>'+esc(en.program)+'</b>':''}. Welcome to ProWorld. Individually built. Fully connected.</p><ul class="facts">${facts}</ul><div class="actions"><a class="btn lime" href="/family">Manage your account</a><a class="btn ghost" href="/enroll">Enroll another player</a></div><p class="note">Your account is where you update the card on file, see every invoice${en?', and cancel any time before the 1st (it takes effect at the end of the month already billed)':''}. Sign in with the e-mail you just used.</p>${footer()}`;
+}
 let tries=0;
 function show(){
   fetch('/api/checkout/status?s='+encodeURIComponent(s),{cache:'no-store'}).then(r=>r.json()).then(st=>{
     if(st.error)throw new Error(st.message);
     if(st.status!=='complete'&&tries++<6){setTimeout(show,2000);return}
     if(st.status!=='complete'){app.innerHTML=`<h1>Not <em>finished.</em></h1><p class="lead">The payment page was closed before the payment went through. Nothing was charged — you can start again, or call the front desk at (561) 403-0008.</p><div class="actions"><a class="btn lime" href="/enroll">Back to enrollment</a></div>${footer()}`;return}
-    const en=st.enrollment;const first=(st.player||'Your player').split(' ')[0];
-    let facts=`<li><b>Paid today</b>${cents(st.paid||0)}</li>`;
-    if(en){facts+=`<li><b>Program</b>${esc(en.program)}${en.plan?' · '+esc(en.plan):''}${en.days&&en.days.length?' · '+en.days.join(', '):''}</li>`;if(en.start)facts+=`<li><b>First day</b>${esc(nice(en.start))}</li>`;if(en.next)facts+=`<li><b>Next charge</b>${en.next.cents===0?'No charge on '+esc(nice(en.next.date))+' (school break)':cents(en.next.cents)+' on '+esc(nice(en.next.date))}</li>`;if(en.pending)facts+=`<li><b>Monthly plan</b>Being set up on your saved card — it bills on the 1st. The front desk confirms if anything needs attention.</li>`}
-    else for(const l of (st.lines||[]))if(l.cents)facts+=`<li><b>Item</b>${esc(l.label)} · ${cents(l.cents)}</li>`;
-    facts+=`<li class="ok"><b>Receipt</b>Sent by Stripe to ${esc(st.email||'your email')}</li><li class="ok"><b>Roster</b>${esc(first)} is on the roster from day one — the coaches and the front desk have been told${st.roster&&st.roster.player?'':' (if anything looks off, the front desk fixes it in the morning)'}</li>`;
-    app.innerHTML=`<h1>${en?'Enrolled.':'Done.'}</h1><p class="lead">${esc(first)} is in${en?' <b>'+esc(en.program)+'</b>':''}. Welcome to ProWorld. Individually built. Fully connected.</p><ul class="facts">${facts}</ul><div class="actions"><a class="btn lime" href="/family">Manage your account</a><a class="btn ghost" href="/enroll">Enroll another player</a></div><p class="note">Your account is where you update the card on file, see every invoice${en?', and cancel any time before the 1st (it takes effect at the end of the month already billed)':''}. Sign in with the e-mail you just used.</p>${footer()}`;
+    paint(st);
   }).catch(err=>{app.innerHTML=`<h1>One <em>moment.</em></h1><p class="lead">We couldn't confirm the payment just now (${esc(err.message||'no connection')}). If your card was charged, you're enrolled — the receipt from Stripe is the confirmation. Questions: (561) 403-0008.</p><div class="actions"><a class="btn ghost" href="/enroll">Back to enrollment</a></div>${footer()}`});
 }
 show();
