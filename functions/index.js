@@ -227,6 +227,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         const body = Object.assign({}, b, { parent: Object.assign({}, b.parent || {}, { email: who.email }) });
         if (body.kind !== 'monthly' && body.kind !== 'items') throw S.err(400, 'kind', 'This is paid on the secure payment page.');
         if (acting) throw S.err(403, 'viewing', 'Viewing as the client: a card is not charged from here.');
+        if (body.kind === 'items') { let stop = ''; try { stop = FAMILY.packBlock((await FAMILY.findPlayers(ctx.db, stripe, who.email)).players, body); } catch (e) { stop = ''; } if (stop) throw S.err(400, 'every_day', stop); }
         const card = await S.cardOnFile(stripe, who.email);
         const out = body.kind === 'items' ? await CHECKOUT.payOneTimeOnFile(stripe, body, card) : await CHECKOUT.payMonthlyOnFile(stripe, body, await siblingOpts(ctx.db), card);
         logger.info('enroll paid with the card on file', { id: out.id, program: S.clean(b.program, 40), by: who.email, cents: out.paid });

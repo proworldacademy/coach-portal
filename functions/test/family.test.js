@@ -670,3 +670,16 @@ test('swap one session (brief 2G): the day is given up and the new one booked in
   assert.equal(m.makeupsLeft, before, 'one credit earned, one used');
   assert.ok(m.days.some((x) => x.date === '2026-11-06' && x.kind === 'makeup'));
 });
+
+test('a package is not sold to a child who trains every program day (owners, Dec 17): refused with a plain note; a child with free days, another program and a camp go through', () => {
+  const CATX = require('../lib/catalog'); const af = CATX.PROGRAMS.find((p) => p.id === 'afterschool'); const pack = (af.packs || [])[0]; assert.ok(pack, 'afterschool sells a package');
+  const all = { id: 'a', name: 'Mia Rivera', enroll: { kind: 'monthly', program: 'afterschool', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } };
+  const some = { id: 'b', name: 'Liam Rivera', enroll: { kind: 'monthly', program: 'afterschool', days: ['Tue', 'Thu'] } };
+  const body = (first) => ({ player: { first, last: 'Rivera' }, items: [{ lookup: pack.lookup }] });
+  assert.equal(FAMILY.everyDay(all), true);
+  assert.match(FAMILY.packBlock([all, some], body('Mia')), /already trains every day/);
+  assert.equal(FAMILY.packBlock([all, some], body('Liam')), '');
+  assert.equal(FAMILY.packBlock([all, some], body('Nobody')), '');
+  const other = CATX.PROGRAMS.find((p) => p.id !== 'afterschool' && !p.alias && (p.packs || []).length);
+  if (other) assert.equal(FAMILY.packBlock([all], { player: { first: 'Mia', last: 'Rivera' }, items: [{ lookup: other.packs[0].lookup }] }), '');
+});
