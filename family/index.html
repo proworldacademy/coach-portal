@@ -492,7 +492,7 @@ function scheduleC(p,nm){
   const maxMon=ymd(new Date(t.getFullYear(),t.getMonth()+12,1,12)).slice(0,7);const minMon=String(me.today).slice(0,7);
   const cells=[];for(let i=0;i<lead;i++)cells.push('<span></span>');
   for(let d=1;d<=nDays;d++){const dt=new Date(my,mm-1,d,12);const iso=ymd(dt);const x=dayInfo(p,iso);const can=mkCan(p,iso,x);const brk=!x.kind&&brkOf(iso);const sun=dt.getDay()===0&&!x.kind&&!pvOn.has(iso);const pick=MKMODE?can:iso>=me.today&&!sun;   // any day from today can be tapped: a training day, a day off, or a day to book a private. Placing a make-up: only the days that can take it
-    cells.push(`<button type="button" data-day="${iso}" class="${[x.kind,x.past?'past':'',iso===me.today?'today':'',MKMODE?(can?'can':'no'):sun?'no':'',brk?'brk':''].filter(Boolean).join(' ')}" aria-pressed="${CALSEL===iso}" ${pick?'':'disabled'} aria-label="${esc(nice(iso))}${MKMODE&&can?', open for a make-up':''}${brk?', '+esc(brk.label):''}${x.kind==='train'?', training day':x.kind==='away'?', away':x.kind==='makeup'?', make-up day':x.kind==='book'?', booked':''}">${d}${pvOn.has(iso)?'<u class="pv" aria-label="private lesson"></u>':''}</button>`)}
+    cells.push(`<button type="button" data-day="${iso}" class="${[x.kind,x.past?'past':'',iso===me.today?'today':'',MKMODE?(can?'can':'no'):sun?'no':'',brk?'brk':''].filter(Boolean).join(' ')}" aria-pressed="${CALSEL===iso}" ${pick?'':'disabled'} aria-label="${esc(nice(iso))}${MKMODE&&can?', open for a make-up':''}${brk?', '+esc(brk.label):''}${x.kind==='train'?', training day':x.kind==='away'?', away':x.kind==='makeup'?((p.days||[]).some(q=>q.date===iso&&q.pack)?', extra session':', make-up day'):x.kind==='book'?', booked':''}">${d}${pvOn.has(iso)?'<u class="pv" aria-label="private lesson"></u>':''}</button>`)}
   const monNav=`<div class="ch-mon"><button type="button" data-mon="-1" ${CALMON>minMon?'':'disabled'} aria-label="Previous month">‹</button><b>${esc(first.toLocaleDateString('en-US',{month:'long',year:'numeric'}))}</b><button type="button" data-mon="1" ${CALMON<maxMon?'':'disabled'} aria-label="Next month">›</button></div>`;
   let pick='';
   if(CALSEL){const x=dayInfo(p,CALSEL);const left=mkOf(p,CALSEL).left;const other=mkOther(p,CALSEL);const day=esc(nice(CALSEL));const ptime=timeOn(p,CALSEL)?' · '+esc(timeOn(p,CALSEL)):'';
@@ -696,7 +696,8 @@ function mkCancelOpen(pid,date){MK={pid,month:date.slice(0,7),mode:'xask',load:t
 /* Swap one session (Dec 17, 2026, brief 2G): Not coming and the make-up on one screen. "Move Thu Dec 17 to…" */
 function swOpen(pid,date){MK={pid,month:date.slice(0,7),mode:'swap',from:date,load:true,data:null,pick:'',busy:false,err:'',out:null};mkPaint();
   api('days',{player:pid,action:'swap',from:date}).then(o=>{if(!MK)return;MK.load=false;MK.data=o;mkPaint()}).catch(x=>{if(!MK)return;MK.load=false;MK.err=x.message;mkPaint()})}
-function mkClose(){MK=null;mkPaint();render()}
+let MKBACK=null;   /* the family calendar the make-up picker was opened from: closing the picker goes back to it (App Testing, Dec 17) */
+function mkClose(){MK=null;mkPaint();render();if(MKBACK){FC=MKBACK;MKBACK=null;try{fcPaint()}catch(e){FC=null}}}
 function mkPaint(){let el=document.getElementById('mk');if(!MK){if(el)el.remove();return}if(!el){el=document.createElement('div');el.id='mk';el.className='nc';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Make-up session');document.body.appendChild(el)}
   const p=(me.players||[]).find(q=>q.id===MK.pid);if(!p){MK=null;el.remove();return}const nm=esc(p.shortName||String(p.name||'').split(' ')[0]);const d=MK.data||{};
   const sd=(iso)=>new Date(iso+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});const err=MK.err?`<div class="nc-e" role="alert">${esc(MK.err)}</div>`:'';let h='';
@@ -829,7 +830,7 @@ function fcPaint(){let el=document.getElementById('fc');if(!FC){if(el)el.remove(
   el.querySelectorAll('[data-fc-who]').forEach(b=>b.onclick=()=>{FC.who=b.dataset.fcWho;fcPaint()});
   el.querySelectorAll('[data-fc-view]').forEach(b=>b.onclick=()=>{FC.view=b.dataset.fcView;fcPaint()});
   el.querySelectorAll('[data-fc-wk]').forEach(b=>b.onclick=()=>{FC.wk=Math.max(0,Math.min(3,(FC.wk||0)+Number(b.dataset.fcWk)));fcPaint()});
-  el.querySelectorAll('[data-fc-mk]').forEach(b=>b.onclick=()=>{const pid=b.dataset.fcMk;FC=null;fcPaint();SEL=pid;render();mkOpen(pid,String(me.today).slice(0,7))});
+  el.querySelectorAll('[data-fc-mk]').forEach(b=>b.onclick=()=>{const pid=b.dataset.fcMk;MKBACK=Object.assign({},FC);FC=null;fcPaint();SEL=pid;render();mkOpen(pid,String(me.today).slice(0,7))});
   el.querySelectorAll('[data-fc-go]').forEach(b=>b.onclick=()=>{const [pid,iso]=b.dataset.fcGo.split('|');FC=null;fcPaint();SEL=pid;CALOPEN[pid]=true;CALMON=iso.slice(0,7);CALSEL=iso;MKMODE=false;render();const sc=document.getElementById('schedule');if(sc)sc.scrollIntoView({behavior:'smooth',block:'start'})});
   const ic=el.querySelector('[data-fc-ics]');if(ic)ic.onclick=()=>{try{const u=URL.createObjectURL(new Blob([fcIcs(items)],{type:'text/calendar'}));const a=document.createElement('a');a.href=u;a.download='proworld-family-calendar.ics';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);toast('Calendar file saved. Open it to add the sessions to your calendar.')}catch(x){toast('The file could not be made on this device.',true)}};
 }
