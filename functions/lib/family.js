@@ -804,15 +804,6 @@ async function account(db, who, body, players) {
    Both are OFF by default: until an owner turns one on, that family keeps being billed where it is today and the app charges nothing.
    settings/billing.inApp = { programs: { <program id>: true }, families: { <e-mail>: true } }; `invite` has the same shape. */
 async function inAppSettings(db) { try { const x = await db.doc('settings/billing').get(); const d = x.exists ? (x.data() || {}) : {}; const sh = (o) => ({ programs: Object.assign({}, (o || {}).programs), families: Object.assign({}, (o || {}).families) }); return { inApp: sh(d.inApp), invite: sh(d.invite) }; } catch (e) { return { inApp: { programs: {}, families: {} }, invite: { programs: {}, families: {} } }; } }
-/* A package is not sold to a child who already trains every day the program runs (owners, Dec 17, 2026): there is no day left to
-   use it on. Says why, or '' when the sale is fine. The child is matched by name among the family's own players. */
-function packBlock(players, body) {
-  const nm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(); const pl = (body && body.player) || {}; const want = nm(`${pl.first || ''} ${pl.last || ''}`);
-  const p = (players || []).find((x) => want && nm(x.name) === want && x.status !== 'finished'); if (!p || !everyDay(p)) return '';
-  const lines = CAT.oneTimeLines(); const prog = programIdOf(p);
-  const hit = (Array.isArray(body.items) ? body.items : []).map((i) => lines[S.clean(i && i.lookup, 80)]).find((l) => l && l.kind === 'pack' && l.program === prog);
-  return hit ? `${ROSTER.shortName(p.name)} already trains every day this program runs, so there is no day left to use a package on. Nothing was charged. For anything else, write to Admin.` : '';
-}
 function programIdOf(p) { const en = p.enroll || {}; if (en.program) return en.program; const nm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(); const pr = CAT.PROGRAMS.find((x) => nm(x.name) === nm(en.programName)); return pr ? pr.id : ''; }
 function billedInApp(set, p, email) { const s = (set && set.inApp) || { programs: {}, families: {} }; return s.families[String(email || '').toLowerCase()] === true || s.programs[programIdOf(p)] === true; }
 function renewOf(p, today) {
@@ -960,4 +951,4 @@ async function customRequest(db, body) {
   return { ok: true, id: ref.id };
 }
 
-module.exports = { packBlock, packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
