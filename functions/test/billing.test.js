@@ -631,3 +631,22 @@ test('enrolling with the card on file (brief c-1, Dec 17): one charge and the pl
   await assert.rejects(() => CHECKOUT.payMonthlyOnFile(stripe, body, {}, { customer: 'cus_other', pm: 'pm_x' }), /another account/);
   await assert.rejects(() => CHECKOUT.payMonthlyOnFile(stripe, body, {}, null), /no card on file/i);
 });
+
+test('card on file: a child who already has a running plan in the program is not charged or enrolled a second time; another child and a canceled plan still go through', async () => {
+  const body = Object.assign({ kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13 }, family);
+  const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
+  const cus = await S.findOrCreateCustomer(stripe, family.parent); const card = { customer: cus.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' };
+  await CHECKOUT.payMonthlyOnFile(stripe, Object.assign({}, body, { idempotency: 'one' }), {}, card);
+  const count = (n) => stripe._calls.filter((c) => c.name === n).length;
+  assert.equal(count('paymentIntents.create'), 1); assert.equal(count('subscriptions.create'), 1);
+  // the same child again (a second tap, the page opened again): refused in plain words before any charge
+  await assert.rejects(() => CHECKOUT.payMonthlyOnFile(stripe, Object.assign({}, body, { idempotency: 'two' }), {}, card), (e) => e.status === 409 && /Ava already has a running .* plan\. .* Nothing was charged\./.test(e.message));
+  assert.equal(count('paymentIntents.create'), 1); assert.equal(count('subscriptions.create'), 1);
+  // a brother is a new plan
+  await CHECKOUT.payMonthlyOnFile(stripe, Object.assign({}, body, { idempotency: 'three', player: { first: 'Ben', last: 'Torres', dob: '2016-03-01' } }), {}, card);
+  assert.equal(count('subscriptions.create'), 2);
+  // a plan that was canceled does not block coming back
+  stripe._db.subscriptions.filter((x) => x.metadata.player === 'Ava Torres').forEach((x) => { x.status = 'canceled'; });
+  await CHECKOUT.payMonthlyOnFile(stripe, Object.assign({}, body, { idempotency: 'four' }), {}, card);
+  assert.equal(count('subscriptions.create'), 3);
+});

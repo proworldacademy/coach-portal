@@ -202,6 +202,12 @@ async function payMonthlyOnFile(stripe, body, opts, card) {
   if (body.authorize !== true) throw S.err(400, 'authorize', 'The monthly charge must be authorized.');
   const { parent, playerName, prog, plan, price, q, customer, sib, coupon, sibLabel, off, meta, description } = await monthlyPrep(stripe, body, opts);
   if (customer.id !== card.customer) throw S.err(409, 'no_card', 'The card on file belongs to another account. Use the secure payment page.');
+  /* One tap makes a plan, so a second tap, or the page opened again, must never make a second one (Dec 17, 2026): a child who already
+     has a running plan in this program is refused before anything is charged. A canceled plan does not count: the child can come back. */
+  let have = []; try { have = (await stripe.subscriptions.list({ customer: customer.id, status: 'all', limit: 100 })).data || []; } catch (e) { have = []; }
+  if (have.some((x) => RUNNING.includes(x.status) && x.metadata && x.metadata.kind === 'program' && x.metadata.program === prog.id && sameName(x.metadata.player, playerName))) {
+    throw S.err(409, 'already', `${String(playerName).split(' ')[0]} already has a running ${prog.short} plan. It is in Billing, in your account. Nothing was charged.`);
+  }
   const idem = body.idempotency ? S.clean(body.idempotency, 60) : '';
   const declined = (e) => { const t = String((e && e.type) || ''); const c = String((e && e.code) || '');
     if (/card_error|StripeCardError/i.test(t) || /card_declined|expired_card|incorrect_cvc|insufficient_funds|authentication_required|payment_intent_authentication_failure|subscription_payment_intent_requires_action/.test(c)) {
