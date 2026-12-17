@@ -202,7 +202,8 @@ async function packOf(db, p, today) {
   const packs = (Array.isArray(p.purchases) ? p.purchases : []).filter((x) => x && x.kind === 'pack' && Number(x.sessions) > 0).sort((a, b) => (a.at || 0) - (b.at || 0));
   if (!packs.length) return null;
   let docs = []; try { docs = (await db.collection('familyDays').where('player', '==', p.id).get()).docs.map((d) => d.data() || {}); } catch (e) { docs = []; }
-  let used = docs.filter((d) => d.kind === 'book' || d.kind === 'bookx').reduce((n, d) => n + (Array.isArray(d.sessions) ? d.sessions.length : 0), 0);
+  let used = docs.filter((d) => d.kind === 'book' || d.kind === 'bookx').reduce((n, d) => n + (Array.isArray(d.sessions) ? d.sessions.length : 0), 0)
+    + docs.filter((d) => (d.kind === 'makeup' || d.kind === 'makeupx') && d.pack === true).length;   // an extra session a child on a plan took from the package
   const usedAll = used; let left = 0, of = 0, expires = '';
   for (const k of packs) {
     const exp = CAL.addDays(CAL.dateOfUnixET(Math.floor((k.at || 0) / 1000)), PACK_DAYS); const n = Number(k.sessions);
@@ -243,7 +244,7 @@ async function daysOf(db, pid, today) {
   let docs = [];
   try { docs = (await db.collection('familyDays').where('player', '==', pid).get()).docs.map((d) => d.data() || {}); } catch (e) { docs = []; }
   const from = CAL.addDays(today, -BACK);
-  return docs.filter((d) => isDate(d.date) && d.date >= from && (d.kind === 'away' || d.kind === 'makeup' || d.kind === 'makeupx' || d.kind === 'book')).map((d) => Object.assign({ date: d.date, kind: d.kind }, d.kind === 'away' && d.late ? { late: true } : {}, (d.kind === 'makeup' || d.kind === 'makeupx') && isDate(d.for) ? { for: d.for } : {}, d.kind === 'book' ? { sessions: Array.isArray(d.sessions) ? d.sessions : [] } : {})).sort((a, b) => CAL.cmp(a.date, b.date));
+  return docs.filter((d) => isDate(d.date) && d.date >= from && (d.kind === 'away' || d.kind === 'makeup' || d.kind === 'makeupx' || d.kind === 'book')).map((d) => Object.assign({ date: d.date, kind: d.kind }, d.kind === 'away' && d.late ? { late: true } : {}, (d.kind === 'makeup' || d.kind === 'makeupx') && isDate(d.for) ? { for: d.for } : {}, (d.kind === 'makeup' || d.kind === 'makeupx') && d.pack === true ? { pack: true } : {}, d.kind === 'book' ? { sessions: Array.isArray(d.sessions) ? d.sessions : [] } : {})).sort((a, b) => CAL.cmp(a.date, b.date));
 }
 /* The make-up rule (Nov 19, 2026, management): a session missed is made up in the same month. A day away in November is used on
    another day in November, or it waits on the account until the month ends; it does not roll into December. An exception (a
@@ -264,7 +265,7 @@ const cutoffWords = () => { const h = MAKEUP.cancel_by_hour; return `${h % 12 ==
 function everyDay(p) { const t = trainDays(p); return !isFlex(p) && t.length > 0 && openDays(p).every((d) => t.includes(d)); }
 function makeupsLeft(days, missed, month) {
   const inM = (d) => !month || String(d.date).slice(0, 7) === month;
-  return Math.max(0, days.filter((d) => ((d.kind === 'away' && !d.late) || d.kind === 'credit') && inM(d)).length + (MAKEUP.no_show_credit ? (missed || 0) : 0) - days.filter((d) => (d.kind === 'makeup' || d.kind === 'makeupx') && inM(d)).length);
+  return Math.max(0, days.filter((d) => ((d.kind === 'away' && !d.late) || d.kind === 'credit') && inM(d)).length + (MAKEUP.no_show_credit ? (missed || 0) : 0) - days.filter((d) => (d.kind === 'makeup' || d.kind === 'makeupx') && !d.pack && inM(d)).length);   // an extra session from a package is not a make-up: it uses no credit
 }
 /* Month by month (Nov 22, 2026: "I marked her absent on December 3 and there is no way to add the make-up"): a day away next month
    gives a make-up for next month, and the family can place it as soon as the day is marked away. This month plus the months ahead
@@ -426,8 +427,8 @@ async function days(db, who, body, players, opts) {
     if (!everyDay(p) && !isFlex(p)) for (const m of [...new Set(hit.map((d) => d.slice(0, 7)))]) {
       const inM = (x) => String(x.date).slice(0, 7) === m; const going = hit.filter((d) => d.slice(0, 7) === m);
       const credits = have.filter((x) => x.kind === 'away' && !x.late && inM(x) && !going.includes(x.date)).length + all.filter((x) => x.kind === 'credit' && inM(x)).length;
-      const used = have.filter((x) => x.kind === 'makeup' && inM(x) && x.date >= today).map((x) => x.date).sort().reverse();
-      const placed = have.filter((x) => x.kind === 'makeup' && inM(x)).length;
+      const used = have.filter((x) => x.kind === 'makeup' && !x.pack && inM(x) && x.date >= today).map((x) => x.date).sort().reverse();
+      const placed = have.filter((x) => x.kind === 'makeup' && !x.pack && inM(x)).length;
       for (let over = placed - credits; over > 0 && used.length; over--) drop.push(used.shift());
     }
     if (drop.length && body.cancelMakeup !== true) return { ok: false, action, needs: 'makeup', makeups: drop.sort(), dates: hit };
@@ -468,12 +469,43 @@ async function days(db, who, body, players, opts) {
     await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: make-up booked`, `${ROSTER.shortName(p.name)} has a make-up session on ${dowOf(d)} ${sayDay(d)}${timeOf(p, d) ? ', ' + timeOf(p, d) : ''}${stands ? ', for the session of ' + dowOf(stands) + ' ' + sayDay(stands) : ''}. To take it off and keep the credit, do it by ${cutoffWords()}.`, 'makeup-' + p.id);
     return { ok: true, action, dates: [d], for: stands, until: monthEnd(mth) };
   }
+  /* An extra session from a package, for a child on a plan (owner, Dec 17, 2026: "The parent picks a day she does not train, the same
+     way the makeup is picked"). It sits on the schedule like a make-up day, so the attendance expects the player; it uses one session
+     of the package and no make-up credit. Taken off by the cut-off it goes back to the package; later it is used. */
+  if (action === 'extra') {
+    const d = S.clean(body.date, 10); const short = ROSTER.shortName(p.name);
+    if (!isDate(d)) throw S.err(400, 'date', 'Pick the day.');
+    if (d < today) throw S.err(400, 'past', 'That day has passed.');
+    if (d > CAL.addDays(today, AHEAD)) throw S.err(400, 'far', 'Pick a day in the next three months.');
+    if (isFlex(p)) throw S.err(400, 'flex', 'Book the session on the schedule.');
+    const pk = await packOf(db, p, today);
+    if (!pk || pk.left < 1) throw S.err(400, 'pack', `${short} has no extra sessions left. Buy a package or a single session in the app.`);
+    if (trainDays(p).includes(dowOf(d)) && !have.some((x) => x.date === d && x.kind === 'away')) throw S.err(400, 'training', `${short} already trains that day.`);
+    if (!openDays(p).includes(dowOf(d)) || !isOpen(d)) throw S.err(400, 'closed', 'There is no session of this program that day.');
+    if (have.some((x) => x.date === d && x.kind === 'makeup')) throw S.err(409, 'there', `${short} already comes that day.`);
+    if (pk.expires && d > pk.expires) throw S.err(400, 'expired', `The package is good until ${sayDay(pk.expires)}. Pick a day before that.`);
+    if (d === today) { const st = startHour(timeOf(p, d)); if (st != null && hour > st - BOOK_HOURS) throw S.err(400, 'late', `A session is booked up to ${BOOK_HOURS} hours before it starts. Pick another day.`); }
+    const cap = await capacityOf(db, p.group || (p.enroll || {}).program || ''); if (cap) { const exp = await expectedOn(db, p, [d]); if ((exp[d] || 0) >= cap) throw S.err(409, 'full', 'That session is full. Pick another one.'); }
+    await ref(d).set(Object.assign({ date: d, kind: 'makeup', pack: true }, base));
+    const now = await packOf(db, p, today);
+    await NOTIFY.slack(db, 'desk', `*Extra session* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `From the package (${now.left} of ${now.of} left). Picked by the family (${who.email}) in the client account. The attendance board expects the player that day.`]);
+    await tellDirector(db, p, `*${p.name}* comes for an extra session: ${dowOf(d)} ${sayDay(d)}. The family picked it in the app, from a package. The attendance expects the player that day.`);
+    await tellOne(opts, who.email, `${short}: extra session booked`, `${short} has an extra session on ${dowOf(d)} ${sayDay(d)}${timeOf(p, d) ? ', ' + timeOf(p, d) : ''}. ${now.left} of ${now.of} left in the package. To take it off and keep the session, do it by ${cutoffWords()}.`, 'extra-' + p.id);
+    return { ok: true, action, dates: [d], pack: now };
+  }
   if (action === 'nomakeup') {
     const d = S.clean(body.date, 10);
     if (!isDate(d) || d < today) throw S.err(400, 'date', 'Pick the day.');
     /* canceled by the cut-off, the credit comes back (same month); later, the credit is used up. `ask` only says which, changing nothing. */
     const inTime = inTimeToCancel(d, today, hour);
-    if (body.ask === true) return { ok: true, action, dates: [d], ask: true, back: inTime, cutoff: cutoffWords(), until: monthEnd(d.slice(0, 7)) };
+    if (body.ask === true) return Object.assign({ ok: true, action, dates: [d], ask: true, back: inTime, cutoff: cutoffWords(), until: monthEnd(d.slice(0, 7)) }, have.some((x) => x.date === d && x.kind === 'makeup' && x.pack) ? { pack: true } : {});
+    if (have.some((x) => x.date === d && x.kind === 'makeup' && x.pack)) {           // an extra session from a package: in time it goes back to the package, later it is used
+      if (inTime) await ref(d).delete(); else await ref(d).set({ kind: 'makeupx', cancelledAt: Date.now() }, { merge: true });
+      await NOTIFY.slack(db, 'desk', `*Extra session removed* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Removed by the family (${who.email}).`, inTime ? 'In time: the session is back in the package.' : `After ${cutoffWords()}: the session is used.`]);
+      await tellDirector(db, p, `*${p.name}* is not coming for the extra session: ${dowOf(d)} ${sayDay(d)}. The family took it off in the app.`);
+      await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: extra session taken off`, `The extra session of ${dowOf(d)} ${sayDay(d)} is taken off. ${inTime ? 'It is back in the package.' : 'It was after ' + cutoffWords() + ', so the session is used.'}`, 'extra-' + p.id);
+      return { ok: true, action, dates: [d], back: inTime, pack: true, cutoff: cutoffWords(), until: '' };
+    }
     if (have.some((x) => x.date === d && x.kind === 'makeup')) {
       if (inTime) await ref(d).delete(); else await ref(d).set({ kind: 'makeupx', cancelledAt: Date.now() }, { merge: true });
       await NOTIFY.slack(db, 'desk', `*Make-up day removed* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Removed by the family (${who.email}).`, inTime ? 'In time: the credit is back on the account.' : `After ${cutoffWords()}: the credit is used.`]);

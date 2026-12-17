@@ -625,3 +625,26 @@ test('a package bought for a child who has a plan shows as extra sessions left (
   assert.equal(pk.left, 4); assert.equal(pk.of, 4); assert.equal(pk.addOn, true); assert.equal(pk.program, 'tester');
   const own = await FAMILY.packOf(db, { id: 'p2', enroll: { kind: 'pack', program: 'tester' }, purchases: [{ kind: 'pack', sessions: 4, at }] }, '2026-12-17'); assert.equal(own.addOn, false);
 });
+
+test('extra sessions for a child on a plan (owner, Dec 17): picked on a day she does not train, one session of the package each, no make-up credit touched; off in time goes back, off late is used', async () => {
+  wire(); const db = seedClient(); const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' }; const today = '2026-11-18';
+  const at = Date.parse('2026-11-02T15:00:00Z');
+  await db.doc('players/as-mia-r').set({ enroll: { kind: 'monthly', program: 'afterschool', days: ['Tue', 'Thu'] }, purchases: [{ at, kind: 'pack', sessions: 2, label: 'Afterschool · 10 FLEX', program: 'afterschool' }] }, { merge: true });
+  const { players } = await FAMILY.findPlayers(db, null, who.email); const mia = players.find((p) => p.id === 'as-mia-r');
+  let me = await FAMILY.me(db, null, who, { today }); let m = me.players.find((p) => p.id === 'as-mia-r');
+  assert.equal(m.pack.addOn, true); assert.equal(m.pack.left, 2); const creditsBefore = m.makeupsLeft;
+  const trains = (m.enroll.days || []).map((d) => d.slice(0, 3).toLowerCase());
+  const dates = []; for (let i = 12; i < 40 && dates.length < 4; i++) { const d = require('../lib/calendar').addDays(today, i); const w = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(d + 'T12:00:00Z').getUTCDay()]; if (['mon', 'tue', 'wed', 'thu', 'fri'].includes(w)) dates.push({ d, on: trains.includes(w) }); }
+  const free = dates.filter((x) => !x.on).map((x) => x.d); const busy = dates.find((x) => x.on);
+  const told = []; const tell = async (email, x) => { told.push(x.push.title); };
+  if (busy) await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'extra', date: busy.d }, players, { today, tell }), /already trains that day/);
+  const out = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'extra', date: free[0] }, players, { today, tell });
+  assert.equal(out.pack.left, 1); assert.match(told[0], /extra session booked/);
+  assert.equal(db._docs.get('familyDays/as-mia-r_' + free[0]).pack, true);
+  me = await FAMILY.me(db, null, who, { today }); m = me.players.find((p) => p.id === 'as-mia-r');
+  assert.equal(m.pack.left, 1); assert.equal(m.makeupsLeft, creditsBefore, 'no make-up credit is used');
+  assert.ok(m.days.some((x) => x.date === free[0] && x.kind === 'makeup' && x.pack === true));
+  const ask = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'nomakeup', date: free[0], ask: true }, players, { today }); assert.equal(ask.pack, true); assert.equal(ask.back, true);
+  const off = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'nomakeup', date: free[0] }, players, { today, tell }); assert.equal(off.back, true); assert.equal(off.pack, true);
+  assert.equal((await FAMILY.packOf(db, Object.assign({}, mia, { purchases: [{ at, kind: 'pack', sessions: 2, program: 'afterschool' }] }), today)).left, 2, 'back in the package');
+});
