@@ -392,7 +392,7 @@ test('the tester plan: charged today through a subscription Checkout with no anc
   const pub = CAT.publicCatalog();
   const t = pub.programs.find((p) => p.id === 'tester');
   assert.equal(t.hidden, true); assert.deepEqual(t.plans[0].every, { interval: 'day', count: 3 });
-  assert.deepEqual(pub.programs.filter((p) => p.hidden).map((p) => p.id).sort(), ['itf', 'tester'], 'the tester, and ITF Pro until its 2027 price is confirmed (Q37)');
+  assert.deepEqual(pub.programs.filter((p) => p.hidden).map((p) => p.id).sort(), ['tester'], 'only the staff tester is hidden; ITF Pro is public at the Full Time prices (Antonio, Dec 17)');
   assert.equal(CAT.cycleWord(CAT.plan('tester', '3d')), 'every 3 days'); assert.equal(CAT.cycleWord(CAT.plan('afterschool', '3')), 'a month');
   const q = CHECKOUT.monthlyQuote('tester', '3d', '2026-10-22', '2026-10-22', Date.UTC(2026, 9, 22, 14, 0, 0) / 1000);
   assert.equal(q.mode, 'cycle'); assert.equal(q.dueCents, 300); assert.equal(q.start, '2026-10-22');
@@ -491,7 +491,7 @@ test('Full Time and ITF Pro sell the same 2027 plans from the same Stripe produc
   const pub = CAT.publicCatalog('2026-12-16'); const by = Object.fromEntries(pub.programs.map((p) => [p.id, p]));
   assert.deepEqual(by.fulltime.plans.map((x) => [x.id, x.monthly]), [['halfday', 2450], ['fullday', 3650], ['fulldayprivates', 4600], ['three', 1650]]);   // F-106: U14, 3 sessions a week
   assert.deepEqual(by.fulltime.weekly.map((x) => x.price), [725, 1095, 1345]); assert.equal(by.fulltime.dropin.price, 150); assert.equal(by.fulltime.packs[0].price, 1350); assert.deepEqual(by.afterschool.packs.map((x) => x.price), [1095]);
-  assert.equal(by.itf.name, 'ITF Pro'); assert.equal(by.itf.hidden, true);   // hidden until the 2027 price is confirmed (owners, Dec 17)
+  assert.equal(by.itf.name, 'ITF Pro'); assert.equal(by.itf.hidden, false);   // public at the Full Time prices (Antonio, Dec 17)
   assert.deepEqual(by.itf.plans.map((x) => [x.id, x.monthly]), [['halfday', 2450], ['fullday', 3650], ['fulldayprivates', 4600]]);
   assert.deepEqual(by.itf.weekly.map((x) => x.price), [725, 1095, 1345]); assert.deepEqual(by.itf.packs.map((x) => x.price), [1350]); assert.equal(by.itf.dropin.price, 150);
   assert.equal(CAT.plan('itf', 'intensive').legacy, true, 'an ITF Pro plan already on $3,950 is still recognised');
