@@ -27,9 +27,9 @@ const STOP_WORDS = /^\s*(stop|stopall|stop all|unsubscribe|cancel|end|quit)\b/i;
 const START_WORDS = /^\s*(start|unstop|yes|subscribe)\b/i;
 const PLACEHOLDERS = ['first_name', 'program', 'time', 'court'];
 const DEFAULT_TEMPLATES = [
-  { id: 'rain', name: 'Rain update', text: "Hi {first_name}, it's raining at Proworld. {program} at {time} is cancelled/moved - we'll update you by 30 min before. Reply if you have questions." },
+  { id: 'rain', name: 'Rain update', text: "Hi {first_name}, it's raining at ProWorld. {program} at {time} is cancelled/moved - we'll update you by 30 min before. Reply if you have questions." },
   { id: 'court', name: 'Court change', text: 'Hi {first_name}, {program} today is on court {court}.' },
-  { id: 'reminder', name: 'Reminder', text: 'Reminder: {program} tomorrow at {time}. See you at Proworld!' }
+  { id: 'reminder', name: 'Reminder', text: 'Reminder: {program} tomorrow at {time}. See you at ProWorld!' }
 ];
 const GROUP_PROGRAM = { ft: 'Full Time', as: 'Afterschool', u10: '10 & Under', tour: 'Full Time', camp: 'Camp' };
 
