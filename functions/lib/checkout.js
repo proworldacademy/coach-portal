@@ -62,6 +62,12 @@ function monthlyQuote(programId, planId, start, today, now) {
     mode = 'anchor'; anchor = q.anchor; anchorUnix = q.anchorUnix; dueCents = 0; next = q.next;
     lines = [{ label: `${CAL.MONTHS[sp.m]} ${sp.d}–${CAL.daysInMonth(sp.y, sp.m)}: on us — nothing due today`, cents: 0 }];
   }
+  /* The staff test's monthly plan charges its full price today (Dec 17, 2026, Lorenzo: "see billing work today, not on Jan 1"): $1 now when the
+     start is this month, then $1 on every 1st. Real programs keep their start-month maths. */
+  if (prog.id === 'tester' && q.start.slice(0, 7) === today.slice(0, 7) && !(q.monthFirstUnix > now + 3600)) {
+    mode = 'charge'; anchor = q.anchor; anchorUnix = q.anchorUnix; next = q.next; dueCents = plan.monthly * 100;
+    lines = [{ label: `First charge today (staff test): ${money(dueCents)}`, cents: dueCents }];
+  }
   const an = CAL.parts(anchor);
   const first = dueCents > 0 ? 'Then' : 'First charge:';
   const then = (next.cents === 0

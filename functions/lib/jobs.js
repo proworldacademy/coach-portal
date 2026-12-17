@@ -129,11 +129,12 @@ async function applyLatePolicy(stripe, today, log, ctx) {
     try {
       const subId = S.invoiceSubscription(inv);
       if (!subId) continue;                                                                   // one-off invoices (late fees, drop-ins) have their own retries
+      if (ctx.onlySub && subId !== ctx.onlySub) continue;                                     // a test tool runs one test plan only (Dec 17, 2026)
       if (inv.metadata && inv.metadata.kind === 'late_fee') continue;
       if (!['subscription_cycle', 'subscription_create', 'subscription_update'].includes(inv.billing_reason)) continue;
       if ((inv.amount_due || 0) <= 0) continue;
       const created = CAL.dateOfUnixET(inv.created);
-      const age = daysBetween(created, today);                                                // 0 on the 1st, 5 on the 6th, 9 on the 10th, 14 on the 15th
+      let age = daysBetween(created, today);                                                // 0 on the 1st, 5 on the 6th, 9 on the 10th, 14 on the 15th
       const monthName = CAL.MONTHS_LONG[CAL.parts(created).m];
       const customer = S.customerId(inv.customer);
       const meta = inv.metadata || {};
@@ -144,6 +145,9 @@ async function applyLatePolicy(stripe, today, log, ctx) {
       /* Tester Monthly (plan 'mo', Dec 16, 2026) is tested as a real monthly plan: the real dates, and only the fee stays at $1. */
       const realDates = { feeAge: LATE.late_fee_day - 1, holdAge: LATE.suspend_day - 1, removeAge: LATE.remove_day - 1 };
       const P = staffTest && subMeta.plan === 'mo' ? Object.assign({ fee: 1 }, realDates) : staffTest ? { fee: 1, feeAge: 2, holdAge: 3, removeAge: 5 } : Object.assign({ fee: LATE.late_fee_usd }, realDates);
+      /* Test tool (Dec 17, 2026): "the day-5 check now" / "the day-10 check now" on a Tester plan. The age is set to the step asked for, on
+         staff test plans only; a real family's invoice is never touched by it. */
+      if (ctx.simStep) { if (!staffTest || !ctx.onlySub) continue; age = ctx.simStep === 'hold' ? P.holdAge : P.feeAge; }
       const family = ctx.db ? await phoneOf(stripe, customer) : null;
       const player = ctx.db ? await ROSTER.findBySubscription(ctx.db, subId) : null;
       const words = { phone: family ? family.phone : '', month: monthName, cents: inv.amount_due, url: inv.hosted_invoice_url || '', player: meta.player || '' };

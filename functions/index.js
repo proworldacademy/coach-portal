@@ -568,6 +568,17 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         logger.info('test days set', { by: who.email, subscription: id, days: days.join(','), players: n });
         return send(res, 200, { ok: true, days, players: n });
       }
+      /* Test tools (Dec 17, 2026, Lorenzo: "see billing work today"): the late-fee check (after the 5th) and the pause check (the 10th), run now
+         on ONE Tester plan whose renewal is unpaid. The same job as every morning, with the day set to that step. Tester plans only. */
+      if (route === 'POST /admin/test/step') {
+        if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
+        const id = subIdOf(b); const sub0 = await stripe.subscriptions.retrieve(id);
+        if (String((sub0.metadata || {}).program) !== 'tester') throw S.err(403, 'tester_only', 'This works on a Tester Program plan only.');
+        const step = b.step === 'hold' ? 'hold' : 'fee';
+        const rep = await JOBS.applyLatePolicy(stripe, CAL.todayET(), log, { db: ctx.db, mode: ctx.mode, onlySub: id, simStep: step });
+        logger.info('test late step', { id, step, by: who.email, fees: rep.lateFees.length, holds: rep.holds.length, errors: rep.errors.length });
+        return send(res, 200, { ok: true, step, unpaid: rep.failed.length + rep.lateFees.length + rep.holds.length > 0 || rep.checked > 0, notices: rep.failed.length, lateFees: rep.lateFees.length, holds: rep.holds.length, errors: rep.errors.map((e) => e.error).slice(0, 3) });
+      }
       if (route === 'POST /admin/test/renew' || route === 'POST /admin/test/fail') {
         const id = subIdOf(b); const sub0 = await stripe.subscriptions.retrieve(id);
         if (String((sub0.metadata || {}).program) !== 'tester') throw S.err(403, 'tester_only', 'This works on a Tester Program plan only.');
