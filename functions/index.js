@@ -554,6 +554,20 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* Test tools (plan row R-037, Dec 16, 2026). Only a plan of the Tester Program; a real family's plan is refused.
          renew: charge the next period now (the cycle restarts today), so a renewal is seen in a minute instead of a month.
          fail:  take every saved card off that test family, so the next charge really fails and the late chain runs; the family adds a card again to recover. */
+      /* Test tool (Dec 17, 2026): the training days of a Tester Program plan, so the fixed-days flows (make-up credit, make-up day) can be
+         tested without a new payment. Tester plans only; the plan's own record and the player's days change together; the price does not. */
+      if (route === 'POST /admin/test/days') {
+        if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
+        const id = subIdOf(b); const sub0 = await stripe.subscriptions.retrieve(id);
+        if (String((sub0.metadata || {}).program) !== 'tester') throw S.err(403, 'tester_only', 'This works on a Tester Program plan only.');
+        const ok = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']; const days = (Array.isArray(b.days) ? b.days : []).map((d) => String(d).slice(0, 3)).map((d) => d.charAt(0).toUpperCase() + d.slice(1).toLowerCase()).filter((d, i, a) => ok.includes(d) && a.indexOf(d) === i).sort((x, y) => ok.indexOf(x) - ok.indexOf(y));
+        if (!days.length) throw S.err(400, 'days', 'Pick at least one day, Monday to Friday.');
+        await stripe.subscriptions.update(id, { metadata: { days: days.join(',') } });
+        const snap = await ctx.db.collection('players').where('enroll.subscription', '==', id).get(); let n = 0;
+        for (const d of snap.docs) { await d.ref.set({ enroll: { days } }, { merge: true }); n++; }
+        logger.info('test days set', { by: who.email, subscription: id, days: days.join(','), players: n });
+        return send(res, 200, { ok: true, days, players: n });
+      }
       if (route === 'POST /admin/test/renew' || route === 'POST /admin/test/fail') {
         const id = subIdOf(b); const sub0 = await stripe.subscriptions.retrieve(id);
         if (String((sub0.metadata || {}).program) !== 'tester') throw S.err(403, 'tester_only', 'This works on a Tester Program plan only.');
