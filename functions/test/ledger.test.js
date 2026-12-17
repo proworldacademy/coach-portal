@@ -57,3 +57,13 @@ test('ledger: another month\'s credit does not carry in', () => {
   const l = LEDGER.monthLedger(player, M, { days: [{ player: 'p1', date: '2027-01-13', kind: 'away' }] }, '2027-01-20');
   assert.equal(l.totals.creditsLeft, 0);
 });
+
+test('a credit Admin adds by hand counts in the month; an extra session from a package is listed and uses no credit', () => {
+  const p = { id: 'p9', name: 'Leo Example', enroll: { days: ['Mon', 'Wed', 'Fri'], start: '2027-01-04' } };
+  const base = LEDGER.monthLedger(p, '2027-01', {}, '2027-01-10');
+  const withCredit = LEDGER.monthLedger(p, '2027-01', { credits: [{ player: 'p9', date: '2027-01-12', source: 'admin' }, { player: 'p9', date: '2027-01-13', source: 'rain' }, { player: 'p9', date: '2027-02-02', source: 'admin' }] }, '2027-01-10');
+  assert.equal(withCredit.totals.creditsLeft, base.totals.creditsLeft + 1); assert.equal(withCredit.totals.granted, 1);
+  const withExtra = LEDGER.monthLedger(p, '2027-01', { credits: [{ player: 'p9', date: '2027-01-12', source: 'admin' }], days: [{ date: '2027-01-14', kind: 'makeup', pack: true }] }, '2027-01-10');
+  assert.equal(withExtra.totals.creditsLeft, base.totals.creditsLeft + 1, 'the extra session does not use the credit');
+  assert.equal(withExtra.totals.extra, 1); assert.ok(withExtra.lines.some((l) => l.date === '2027-01-14' && l.type === 'extra'));
+});

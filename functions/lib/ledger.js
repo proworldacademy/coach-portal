@@ -46,8 +46,10 @@ function monthLedger(player, month, src, today) {
   const days = ((src && src.days) || []).filter((d) => d && inM(d.date));
   const marks = marksOf(((src && src.sheets) || []).filter((s) => s && inM(s.date)), pid);
   const rain = new Set(((src && src.rain) || []).filter((r) => r && inM(r.date) && r.credit !== false).map((r) => r.date));
-  const away = {}; const makeup = new Set(); const booked = new Set();
-  for (const d of days) { if (d.kind === 'away') away[d.date] = d.late ? 'late' : 'credit'; else if (d.kind === 'makeup') makeup.add(d.date); else if (d.kind === 'book') booked.add(d.date); }
+  const away = {}; const makeup = new Set(); const booked = new Set(); const extra = new Set();   // extra: a session from a package for a child on a plan (uses no credit)
+  for (const d of days) { if (d.kind === 'away') away[d.date] = d.late ? 'late' : 'credit'; else if (d.kind === 'makeup' && d.pack === true) extra.add(d.date); else if (d.kind === 'makeup') makeup.add(d.date); else if (d.kind === 'book') booked.add(d.date); }
+  /* credits the academy gave by hand (Admin, Add a credit): they count in their month like a credit from a canceled session. A rain credit is already counted from the rain day. */
+  const granted = ((src && src.credits) || []).filter((c) => c && inM(c.date) && (c.source || 'admin') !== 'rain').length;
   const pk = packageOf(p); const lines = [];
   const stateOf = (date) => (marks[date] === 'present' ? 'attended' : marks[date] === 'noshow' ? 'noshow' : date >= today ? 'upcoming' : 'unmarked');
   if (!pk.bySession) {
@@ -66,6 +68,7 @@ function monthLedger(player, month, src, today) {
     for (const date of booked) lines.push({ date, type: 'booked', state: stateOf(date), credit: false, source: 'family' });
   }
   for (const date of makeup) lines.push({ date, type: 'makeup', state: stateOf(date), credit: false, source: 'family' });
+  for (const date of extra) lines.push({ date, type: 'extra', state: stateOf(date), credit: false, source: 'family' });
   lines.sort((a, b) => CAL.cmp(a.date, b.date) || (a.type < b.type ? -1 : 1));
   const n = (f) => lines.filter(f).length;
   const sess = (l) => l.type === 'session' || l.type === 'booked';
@@ -80,9 +83,9 @@ function monthLedger(player, month, src, today) {
     makeup: n((l) => l.type === 'makeup'),
     unmarked: n((l) => l.state === 'unmarked')
   };
-  const earned = n((l) => l.credit);
+  const earned = n((l) => l.credit) + granted; totals.granted = granted; totals.extra = n((l) => l.type === 'extra');
   totals.creditsLeft = Math.max(0, earned - totals.makeup);            // same month only: what is not used by the last day is gone
-  totals.left = n((l) => sess(l) && l.state === 'upcoming') + n((l) => l.type === 'makeup' && l.state === 'upcoming') + totals.creditsLeft;
+  totals.left = n((l) => sess(l) && l.state === 'upcoming') + n((l) => (l.type === 'makeup' || l.type === 'extra') && l.state === 'upcoming') + totals.creditsLeft;
   return { player: pid || '', name: p.name || '', month, label: CAL.monthLabel(y, m), package: pk, lines, totals };
 }
 
@@ -92,12 +95,13 @@ async function forPlayer(db, pid, month, today) {
   if (!snap.exists) { const e = new Error('No such player.'); e.status = 404; e.code = 'no_player'; throw e; }
   const from = `${month}-01`, to = `${month}-31`;
   const get = async (q) => { try { return (await q.get()).docs.map((d) => d.data() || {}); } catch (e) { return []; } };
-  const [days, sheets, rain] = await Promise.all([
+  const [days, sheets, rain, credits] = await Promise.all([
     get(db.collection('familyDays').where('player', '==', pid)),
     get(db.collection('sheets').where('date', '>=', from).where('date', '<=', to)),
-    get(db.collection('rainDays').where('date', '>=', from).where('date', '<=', to))
+    get(db.collection('rainDays').where('date', '>=', from).where('date', '<=', to)),
+    get(db.collection('familyCredits').where('player', '==', pid))
   ]);
-  return monthLedger(Object.assign({ id: pid }, snap.data()), month, { days, sheets, rain }, today);
+  return monthLedger(Object.assign({ id: pid }, snap.data()), month, { days, sheets, rain, credits }, today);
 }
 
 module.exports = { monthLedger, forPlayer, marksOf, packageOf };
