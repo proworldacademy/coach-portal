@@ -193,7 +193,7 @@ async function daysOf(db, pid, today) {
   let docs = [];
   try { docs = (await db.collection('familyDays').where('player', '==', pid).get()).docs.map((d) => d.data() || {}); } catch (e) { docs = []; }
   const from = CAL.addDays(today, -BACK);
-  return docs.filter((d) => isDate(d.date) && d.date >= from && (d.kind === 'away' || d.kind === 'makeup' || d.kind === 'book')).map((d) => Object.assign({ date: d.date, kind: d.kind }, d.kind === 'away' && d.late ? { late: true } : {}, d.kind === 'book' ? { sessions: Array.isArray(d.sessions) ? d.sessions : [] } : {})).sort((a, b) => CAL.cmp(a.date, b.date));
+  return docs.filter((d) => isDate(d.date) && d.date >= from && (d.kind === 'away' || d.kind === 'makeup' || d.kind === 'makeupx' || d.kind === 'book')).map((d) => Object.assign({ date: d.date, kind: d.kind }, d.kind === 'away' && d.late ? { late: true } : {}, (d.kind === 'makeup' || d.kind === 'makeupx') && isDate(d.for) ? { for: d.for } : {}, d.kind === 'book' ? { sessions: Array.isArray(d.sessions) ? d.sessions : [] } : {})).sort((a, b) => CAL.cmp(a.date, b.date));
 }
 /* The make-up rule (Nov 19, 2026, management): a session missed is made up in the same month. A day away in November is used on
    another day in November, or it waits on the account until the month ends; it does not roll into December. An exception (a
@@ -214,7 +214,7 @@ const cutoffWords = () => { const h = MAKEUP.cancel_by_hour; return `${h % 12 ==
 function everyDay(p) { const t = trainDays(p); return !isFlex(p) && t.length > 0 && openDays(p).every((d) => t.includes(d)); }
 function makeupsLeft(days, missed, month) {
   const inM = (d) => !month || String(d.date).slice(0, 7) === month;
-  return Math.max(0, days.filter((d) => d.kind === 'away' && !d.late && inM(d)).length + (MAKEUP.no_show_credit ? (missed || 0) : 0) - days.filter((d) => d.kind === 'makeup' && inM(d)).length);
+  return Math.max(0, days.filter((d) => d.kind === 'away' && !d.late && inM(d)).length + (MAKEUP.no_show_credit ? (missed || 0) : 0) - days.filter((d) => (d.kind === 'makeup' || d.kind === 'makeupx') && inM(d)).length);
 }
 /* Month by month (Nov 22, 2026: "I marked her absent on December 3 and there is no way to add the make-up"): a day away next month
    gives a make-up for next month, and the family can place it as soon as the day is marked away. This month plus the months ahead
@@ -255,6 +255,44 @@ async function tellDirector(db, p, text) {
     for (const e of to) await TEAM.direct(db, e, text);
     return [...to];
   } catch (e) { console.error('family tellDirector error', e.message); return []; }
+}
+/* The make-up picker (Dec 17, 2026, brief 2B): every session of the player's own program with a free spot, from now to the end of the
+   month, not only the usual days. A session's room is settings/capacity (set in Admin): { groups: { <group>: n }, default: n }; with no
+   number on file a session is open. Who is expected: the group's active players who train that weekday, less the ones marked away,
+   plus the make-ups already placed there. Today's session can be taken up to MAKEUP.book_hours_before hours before it starts. */
+const BOOK_HOURS = Number(MAKEUP.book_hours_before != null ? MAKEUP.book_hours_before : 2);
+function startHour(t) { const m = /(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?/i.exec(String(t || '')); if (!m) return null; let h = Number(m[1]); const ap = (m[3] || (/PM/i.test(String(t)) ? 'PM' : /AM/i.test(String(t)) ? 'AM' : '')).toUpperCase(); if (ap === 'PM' && h < 12) h += 12; if (ap === 'AM' && h === 12) h = 0; return h + Number(m[2] || 0) / 60; }
+function timeOf(p, d) { const en = p.enroll || {}; let byDay = {}; try { byDay = require('./coachcal').timesByDay(en) || {}; } catch (e) { byDay = {}; } const prog = en.program ? CAT.program(en.program) : null; return byDay[dowOf(d).toLowerCase()] || (en.pbp && en.pbp.time) || en.time || (prog && prog.time) || ''; }
+async function capacityOf(db, group) { try { const x = await db.doc('settings/capacity').get(); const c = x.exists ? (x.data() || {}) : {}; const n = Number((c.groups || {})[group] != null ? (c.groups || {})[group] : c.default); return Number.isFinite(n) && n > 0 ? Math.round(n) : null; } catch (e) { return null; } }
+async function expectedOn(db, p, dates) {
+  const out = {}; let mates = [];
+  try { mates = (await db.collection('players').where('group', '==', p.group || '-').get()).docs.map((d) => Object.assign({ id: d.id }, d.data() || {})).filter((x) => !['finished', 'away'].includes(String(x.status || 'active'))); } catch (e) { mates = []; }
+  const ids = new Set(mates.map((x) => x.id));
+  for (const d of dates) {
+    let marks = []; try { marks = (await db.collection('familyDays').where('date', '==', d).get()).docs.map((x) => x.data() || {}); } catch (e) { marks = []; }
+    const away = new Set(marks.filter((m) => m.kind === 'away').map((m) => m.player));
+    out[d] = mates.filter((x) => trainDays(x).includes(dowOf(d)) && !away.has(x.id)).length + marks.filter((m) => m.kind === 'makeup' && ids.has(m.player)).length;
+  }
+  return out;
+}
+/* the day a make-up stands for: the earliest day canceled in time that month that no make-up stands for yet */
+function forDay(have, mth) { const taken = new Set(have.filter((x) => (x.kind === 'makeup' || x.kind === 'makeupx') && x.for).map((x) => x.for)); const a = have.filter((x) => x.kind === 'away' && !x.late && String(x.date).slice(0, 7) === mth && !taken.has(x.date)).map((x) => x.date).sort(); return a[0] || ''; }
+async function makeupOptions(db, p, have, today, hour, month) {
+  const mth = /^\d{4}-\d{2}$/.test(month || '') ? month : today.slice(0, 7); const end = monthEnd(mth); const from = today > mth + '-01' ? today : mth + '-01';
+  const list = []; const open = openDays(p); const mine = trainDays(p);
+  for (let d = from; d <= end; d = CAL.addDays(d, 1)) {
+    if (!open.includes(dowOf(d)) || !isOpen(d)) continue;
+    const on = have.find((x) => x.date === d); if (on && on.kind !== 'away') continue;
+    if (mine.includes(dowOf(d)) && !on) continue;                                   // already trains that day
+    if (on && on.kind === 'away') continue;                                         // a day given up is not offered back here: Coming after all does that
+    const time = timeOf(p, d);
+    if (d === today) { const st = startHour(time); if (st == null || hour > st - BOOK_HOURS) continue; }
+    list.push({ date: d, dow: dowOf(d), time });
+  }
+  const cap = await capacityOf(db, p.group); const exp = cap ? await expectedOn(db, p, list.map((x) => x.date)) : {};
+  const coach = [p.coach, p.coach2].filter(Boolean).map((c) => String(c).split(' ')[0]).join(' and ');
+  const options = list.map((x) => { const left = cap ? Math.max(0, cap - (exp[x.date] || 0)) : null; return Object.assign(x, { coach, spots: left, full: left === 0 }); });
+  return { month: mth, until: end, capacity: cap, options, free: options.filter((o) => !o.full).length, for: forDay(have, mth) };
 }
 async function days(db, who, body, players, opts) {
   opts = opts || {}; body = body || {}; const today = opts.today || CAL.todayET(); const hour = opts.hour != null ? Number(opts.hour) : (opts.today ? 0 : hourET());
@@ -312,6 +350,12 @@ async function days(db, who, body, players, opts) {
     if (hit.length) await tellDirector(db, p, `*${p.name}* is coming after all: ${hit.length === 1 ? dowOf(hit[0]) + ' ' + sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])}`}. The family changed it in the app.`);
     return { ok: true, action, dates: hit, makeupsOff: drop };
   }
+  if (action === 'options') {
+    if (everyDay(p)) return { ok: true, action, noMakeup: true, options: [], free: 0, left: 0 };
+    const att = await attendance(db, [p], today); const mth = /^\d{4}-\d{2}$/.test(String(body.month || '')) ? String(body.month) : today.slice(0, 7);
+    const out = await makeupOptions(db, p, have, today, hour, mth);
+    return Object.assign({ ok: true, action, left: makeupsLeft(have, mth === today.slice(0, 7) ? att[p.id].missed : 0, mth), cutoff: cutoffWords(), bookHours: BOOK_HOURS }, out);
+  }
   if (action === 'makeup') {
     const d = S.clean(body.date, 10);
     if (!isDate(d)) throw S.err(400, 'date', 'Pick the day.');
@@ -324,15 +368,27 @@ async function days(db, who, body, players, opts) {
     const att = await attendance(db, [p], today);
     const mth = d.slice(0, 7); const thisMonth = mth === today.slice(0, 7);
     if (makeupsLeft(have, thisMonth ? att[p.id].missed : 0, mth) < 1) throw S.err(400, 'credit', have.some((x) => x.kind === 'away') ? 'A make-up day is used in the same month as the day missed. Pick a day in that month, or write to Admin.' : `A make-up day goes with a session canceled by ${cutoffWords()}. Mark the day away in time first, or write to Admin.`);
-    await ref(d).set(Object.assign({ date: d, kind: 'makeup' }, base));
+    /* room and the hour (brief 2B): a full session is refused; today's session only up to two hours before it starts */
+    if (d === today) { const st = startHour(timeOf(p, d)); if (st != null && hour > st - BOOK_HOURS) throw S.err(400, 'late', `A make-up is booked up to ${BOOK_HOURS} hours before the session starts. Pick another day.`); }
+    const cap = await capacityOf(db, p.group); if (cap) { const exp = await expectedOn(db, p, [d]); if ((exp[d] || 0) >= cap) throw S.err(409, 'full', 'That session is full. Pick another one.'); }
+    const stands = forDay(have, mth);
+    await ref(d).set(Object.assign({ date: d, kind: 'makeup' }, stands ? { for: stands } : {}, base));
     await NOTIFY.slack(db, 'desk', `*Make-up day* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Picked by the family (${who.email}) in the client account. The attendance board expects the player that day. Not possible? Tell the family.`]);
     await tellDirector(db, p, `*${p.name}* comes for a make-up day: ${dowOf(d)} ${sayDay(d)}. The family picked it in the app. The attendance expects the player that day.`);
-    return { ok: true, action, dates: [d] };
+    return { ok: true, action, dates: [d], for: stands, until: monthEnd(mth) };
   }
   if (action === 'nomakeup') {
     const d = S.clean(body.date, 10);
     if (!isDate(d) || d < today) throw S.err(400, 'date', 'Pick the day.');
-    if (have.some((x) => x.date === d && x.kind === 'makeup')) { await ref(d).delete(); await NOTIFY.slack(db, 'desk', `*Make-up day removed* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Removed by the family (${who.email}).`]); }
+    /* canceled by the cut-off, the credit comes back (same month); later, the credit is used up. `ask` only says which, changing nothing. */
+    const inTime = inTimeToCancel(d, today, hour);
+    if (body.ask === true) return { ok: true, action, dates: [d], ask: true, back: inTime, cutoff: cutoffWords(), until: monthEnd(d.slice(0, 7)) };
+    if (have.some((x) => x.date === d && x.kind === 'makeup')) {
+      if (inTime) await ref(d).delete(); else await ref(d).set({ kind: 'makeupx', cancelledAt: Date.now() }, { merge: true });
+      await NOTIFY.slack(db, 'desk', `*Make-up day removed* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Removed by the family (${who.email}).`, inTime ? 'In time: the credit is back on the account.' : `After ${cutoffWords()}: the credit is used.`]);
+      await tellDirector(db, p, `*${p.name}* is not coming for the make-up day: ${dowOf(d)} ${sayDay(d)}. The family took it off in the app.`);
+      return { ok: true, action, dates: [d], back: inTime, cutoff: cutoffWords(), until: monthEnd(d.slice(0, 7)) };
+    }
     return { ok: true, action, dates: [d] };
   }
   if (action === 'book') {   // a by-the-session player picks the sessions of one day; an empty pick takes the day off again

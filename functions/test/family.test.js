@@ -460,3 +460,41 @@ test('Not coming says what the family got, keeps the reason, tells the family; u
   const ev = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-12-10' }, pl2, opts);
   assert.deepEqual(ev.credits, []); assert.equal(ev.noMakeup, true); assert.match(ev.said, /trains every day the program runs, so there is no make-up/);
 });
+
+test('make-up picker (brief 2B, Dec 17): every open session to month end with the spots left; a full session and a too-late one are refused; a make-up canceled late uses its credit', async () => {
+  wire(); const db = seedClient();
+  await db.doc('players/as-mia-r').set({ enroll: { program: 'afterschool', days: ['Tue', 'Thu'], time: '4:00–5:30 PM', subscription: 'sub_1' } }, { merge: true });
+  // two more Afterschool players who train Mondays, and room for two
+  await db.doc('players/as-a').set({ name: 'Player A', group: 'as', status: 'active', enroll: { program: 'afterschool', days: ['Mon', 'Wed'] } });
+  await db.doc('players/as-b').set({ name: 'Player B', group: 'as', status: 'active', enroll: { program: 'afterschool', days: ['Mon'] } });
+  await db.doc('settings/capacity').set({ default: 2, groups: {} });
+  const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' }; const today = '2026-12-01'; const opts = { today, hour: 9 };
+  const { players } = await FAMILY.findPlayers(db, null, who.email);
+  await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-12-03' }, players, opts);
+  const o = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'options', month: '2026-12' }, players, opts);
+  assert.equal(o.left, 1); assert.equal(o.until, '2026-12-31'); assert.equal(o.for, '2026-12-03'); assert.equal(o.capacity, 2);
+  const by = Object.fromEntries(o.options.map((x) => [x.date, x]));
+  assert.ok(!by['2026-12-08'] && !by['2026-12-03']);                              // her own Tuesday, and the day she gave up, are not offered
+  assert.equal(by['2026-12-07'].full, true); assert.equal(by['2026-12-07'].spots, 0);          // Monday: A and B fill it
+  assert.equal(by['2026-12-02'].spots, 1); assert.equal(by['2026-12-04'].spots, 2);            // Wednesday: A; Friday: nobody
+  assert.equal(by['2026-12-04'].time, '4:00–5:30 PM'); assert.match(by['2026-12-04'].coach, /Kamryn/);
+  assert.ok(!Object.keys(by).some((d) => d > '2026-12-18' && d < '2027-01-01' && !require('../lib/calendar').isTrainingDay(d)));
+  await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-12-07' }, players, opts), /That session is full/);
+  const m = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-12-04' }, players, opts);
+  assert.equal(m.for, '2026-12-03'); assert.equal((await db.doc('familyDays/as-mia-r_2026-12-04').get()).data().for, '2026-12-03');
+  // canceling it: asked on Dec 1, it is in time and the credit comes back; asked on Dec 3 after 6 PM, the credit is used
+  const ask = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'nomakeup', date: '2026-12-04', ask: true }, players, opts);
+  assert.equal(ask.back, true); assert.equal((await db.doc('familyDays/as-mia-r_2026-12-04').get()).exists, true);
+  const lateOpts = { today: '2026-12-03', hour: 19 };
+  const gone = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'nomakeup', date: '2026-12-04' }, players, lateOpts);
+  assert.equal(gone.back, false); assert.equal((await db.doc('familyDays/as-mia-r_2026-12-04').get()).data().kind, 'makeupx');
+  const after = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'options', month: '2026-12' }, players, lateOpts);
+  assert.equal(after.left, 0);
+  // today's session: open at 9 AM, closed inside two hours of the start
+  await db.doc('familyDays/as-mia-r_2026-12-10').set({ player: 'as-mia-r', date: '2026-12-10', kind: 'away' });
+  const p2 = (await FAMILY.findPlayers(db, null, who.email)).players;
+  const am = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'options' }, p2, { today: '2026-12-09', hour: 9 });
+  const pm = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'options' }, p2, { today: '2026-12-09', hour: 14.5 });
+  assert.ok(am.options.some((x) => x.date === '2026-12-09')); assert.ok(!pm.options.some((x) => x.date === '2026-12-09'));
+  await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-12-09' }, p2, { today: '2026-12-09', hour: 14.5 }), /up to 2 hours before/);
+});
