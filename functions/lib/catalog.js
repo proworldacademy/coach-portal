@@ -28,8 +28,8 @@ const PROGRAMS = [
      The Fall 2026 Full Time lines under their own program: the same Stripe product and the same prices, so nothing new exists in Stripe.
      `alias` tells the catalog sync that the product and its start-month product belong to Full Time. A line both programs sell (the $725 week, the
      10-pack) is one price in Stripe: it is filed under Full Time, the first of the two, and a purchase reads "Full Time" on the receipt. */
-  /* hidden: true (owners, Dec 17, 2026, R-088, Q37): not on the public list until the 2027 ITF Pro price is confirmed; the link ?p=itf and the customized plan still work */
-  { id: 'itf', hidden: true, alias: 'fulltime', name: 'ITF Pro', short: 'ITF Pro', product: 'prod_VSwdkFe4BriwDa', firstMonth: 'pw_firstmonth_fulltime', qbo: 'Full Time', sport: 'Tennis + Fitness + Mental training', ages: 'Ages 13 and over', time: '7:45 AM–7:00 PM',
+  /* Public again (Antonio, Dec 17, 2026, 1:35 PM: "the same prices as the full time. Those anybody can access, that's public."): ITF Pro is on the public list at the Full Time prices. It was hidden that morning until the price was confirmed (R-088, Q37). */
+  { id: 'itf', alias: 'fulltime', name: 'ITF Pro', short: 'ITF Pro', product: 'prod_VSwdkFe4BriwDa', firstMonth: 'pw_firstmonth_fulltime', qbo: 'Full Time', sport: 'Tennis + Fitness + Mental training', ages: 'Ages 13 and over', time: '7:45 AM–7:00 PM',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'For players on the ITF and pro pathway: the full four-pillar day, built around the tournament calendar.',
     /* Owners, Dec 16, 2026 (evening): ITF Pro sells exactly what the website and Play by Point show, the same three
        plans and the same Stripe prices as Full Time. The $2,950 and $3,950 plans, the $1,100 week, the $995 pack and
