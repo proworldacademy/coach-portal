@@ -581,18 +581,23 @@ test('if Stripe refuses the saved-card option the payment page still opens, with
   await assert.rejects(() => CHECKOUT.openCheckout(broken, { mode: 'payment' }, {}), /No such customer/);
 });
 
-test('Tester Monthly late in the month (F-100, F-21, F-30): a start month under 50 cents is on the house, the payment page opens and the plan starts on the 1st', async () => {
+test('Tester Monthly, any day of the month (Dec 17, Lorenzo: see billing work today): the full $1 is charged at enrollment, the plan follows on the next 1st; the second child pays 90 cents', async () => {
   const now = Date.UTC(2026, 11, 16, 14, 0, 0) / 1000;
   const q = CHECKOUT.monthlyQuote('tester', 'mo', '2026-12-16', '2026-12-16', now);
-  assert.equal(q.mode, 'anchor'); assert.equal(q.dueCents, 0); assert.equal(q.anchor, '2027-01-01');
-  assert.match(q.lines[0].label, /on us — nothing due today/);
-  assert.match(q.then, /^First charge: /);
+  assert.equal(q.mode, 'charge'); assert.equal(q.dueCents, 100); assert.equal(q.anchor, '2027-01-01');
+  assert.match(q.lines[0].label, /First charge today \(staff test\): \$1/);
+  assert.match(q.then, /^Then /);
   const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
   const out = await CHECKOUT.createMonthlySession(stripe, Object.assign({ kind: 'monthly', program: 'tester', plan: 'mo', days: [], start: '2026-12-16', _today: '2026-12-16', _now: now, idempotency: 'tm1' }, family));
   assert.ok(out.url);
   const p = stripe._calls.find((c) => c.name === 'checkout.sessions.create').args.params;
-  assert.equal(p.mode, 'subscription'); assert.equal(p.line_items[0].price, 'price_tester_monthly');
-  assert.equal(p.subscription_data.billing_cycle_anchor, CAL.unixET('2027-01-01', 6, 0)); assert.equal(p.subscription_data.proration_behavior, 'none');
+  assert.equal(p.mode, 'payment'); assert.equal(p.line_items[0].price_data.unit_amount, 100); assert.equal(p.line_items[0].price_data.product, 'pw_tester_program');
+  // with the card on file: $1 now, the plan anchored to Jan 1
+  const st2 = fakeStripe({ prices: PRICES, products: PRODUCTS }); const cus = await S.findOrCreateCustomer(st2, family.parent);
+  const paid = await CHECKOUT.payMonthlyOnFile(st2, Object.assign({ kind: 'monthly', program: 'tester', plan: 'mo', days: [], start: '2026-12-16', _today: '2026-12-16', _now: now, idempotency: 'tm2' }, family), {}, { customer: cus.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' });
+  assert.equal(paid.paid, 100); assert.equal(st2._calls.find((c) => c.name === 'subscriptions.create').args.params.billing_cycle_anchor, CAL.unixET('2027-01-01', 6, 0));
+  // a real program on the same day keeps its own start-month maths
+  const real = CHECKOUT.monthlyQuote('afterschool', '3', '2026-12-16', '2026-12-16', now); assert.notEqual(real.dueCents, 62400 * 0 + 100);
 });
 
 test('Tester Monthly early in the month: the start month is charged on the test product itself, no start-month product needed; a real plan keeps its own', async () => {
