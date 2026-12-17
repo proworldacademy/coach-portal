@@ -31,8 +31,11 @@ const PROGRAMS = [
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'For players on the ITF and pro pathway: the full four-pillar day, built around the tournament calendar.',
     plans: [
       { id: 'core', label: 'Half Day (5 days a week)', sub: 'Monthly · half day, 5 days a week', days: 5, monthly: 2950, lookup: 'fulltime_fall26_core_monthly' },
-      { id: 'intensive', label: 'Full Day (5 days a week)', sub: 'Monthly · full day, 5 days a week', days: 5, monthly: 3950, lookup: 'fulltime_fall26_intensive_monthly' }],
-    weekly: [{ id: 'core_w', label: 'Half Day | Weekly', price: 725, lookup: 'fulltime_fall26_core_weekly' }, { id: 'intensive_w', label: 'Full Day | Weekly', price: 1100, lookup: 'fulltime_fall26_intensive_weekly' }],
+      { id: 'intensive', label: 'Full Day (5 days a week)', sub: 'Monthly · full day, 5 days a week', days: 5, monthly: 3950, lookup: 'fulltime_fall26_intensive_monthly' },
+      // owners, Dec 16: Full Day + Privates in ITF Pro too, at the same price as in Full Time (U14) — the same Stripe prices
+      { id: 'fulldayprivates', label: 'Full Day + Privates', sub: 'Monthly · Full Day plus 8 private lessons a month', days: 5, monthly: 4600, lookup: 'fulltime_2027_fulldayprivates_monthly' }],
+    weekly: [{ id: 'core_w', label: 'Half Day | Weekly', price: 725, lookup: 'fulltime_fall26_core_weekly' }, { id: 'intensive_w', label: 'Full Day | Weekly', price: 1100, lookup: 'fulltime_fall26_intensive_weekly' },
+      { id: 'fulldayprivates_w', label: 'Full Day + Privates | Weekly', price: 1345, lookup: 'fulltime_2027_fulldayprivates_weekly' }],
     packs: [{ id: 'flex10', sessions: 10, label: '10 FLEX Sessions | Tennis Only', price: 995, lookup: 'fulltime_fall26_flex10' }],
     dropin: { label: 'Drop in (Tennis Only)', price: 115, lookup: 'fulltime_fall26_dropin' } },
   { id: 'afterschool', name: 'Afterschool | Fall 2026', short: 'Afterschool', product: 'prod_VSweKxrlHVGGqf', firstMonth: 'pw_firstmonth_afterschool', qbo: 'Afterschool', sport: 'Tennis + Fitness', ages: 'Ages 10–18', time: '4:00–7:00 PM',

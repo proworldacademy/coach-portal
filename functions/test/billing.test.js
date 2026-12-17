@@ -495,8 +495,8 @@ test('Full Time sells the 2027 plans; ITF Pro sells the Fall 2026 Full Time pric
   assert.deepEqual(by.fulltime.plans.map((x) => [x.id, x.monthly]), [['halfday', 2450], ['fullday', 3650], ['fulldayprivates', 4600]]);
   assert.deepEqual(by.fulltime.weekly.map((x) => x.price), [725, 1095, 1345]); assert.equal(by.fulltime.dropin.price, 150); assert.equal(by.fulltime.packs[0].price, 1350); assert.deepEqual(by.afterschool.packs.map((x) => x.price), [1095]);
   assert.equal(by.itf.name, 'ITF Pro'); assert.equal(by.itf.hidden, false);
-  assert.deepEqual(by.itf.plans.map((x) => [x.id, x.monthly]), [['core', 2950], ['intensive', 3950]]);
-  assert.deepEqual(by.itf.weekly.map((x) => x.price), [725, 1100]); assert.equal(by.itf.packs[0].price, 995); assert.equal(by.itf.dropin.price, 115);
+  assert.deepEqual(by.itf.plans.map((x) => [x.id, x.monthly]), [['core', 2950], ['intensive', 3950], ['fulldayprivates', 4600]]);
+  assert.deepEqual(by.itf.weekly.map((x) => x.price), [725, 1100, 1345]); assert.equal(by.itf.packs[0].price, 995); assert.equal(by.itf.dropin.price, 115);
   const lines = CAT.oneTimeLines(); assert.equal(lines.fulltime_fall26_core_weekly.program, 'fulltime'); assert.equal(lines.fulltime_fall26_flex10.program, 'itf'); assert.equal(lines.fulltime_2027_flex10.price, 1350); assert.equal(lines.afterschool_2027_flex10.price, 1095); assert.equal(lines.afterschool_fall26_flex10.price, 995); assert.equal(lines.fulltime_fall26_dropin.program, 'itf');
   assert.equal(CAT.plan('fulltime', 'core').legacy, true, 'a plan already on CORE is still recognised');
   const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
