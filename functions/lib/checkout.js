@@ -17,6 +17,7 @@ const SMS = require('./sms');
 function sameSite(u) { try { const x = new URL(String(u || '')); return x.origin === new URL(SITE).origin ? x.href : ''; } catch (e) { return ''; } }   // a "Back" link only to our own site (Oct 24 audit)
 const SITE = 'https://proworld-coach-portal.web.app';
 const DOWS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MIN_CHARGE_CENTS = 50;                       // Stripe refuses a card payment under 50 cents: a start month that small is on the house
 const MIN_CHARGE_LEAD = 49 * 3600;                   // closer than ~2 days to the 1st, the start month is on the house (no separate payment)
 const money = (c) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
 
@@ -52,11 +53,12 @@ function monthlyQuote(programId, planId, start, today, now) {
     mode = 'anchor'; anchor = q.monthFirst; anchorUnix = q.monthFirstUnix; dueCents = 0;
     next = { date: q.monthFirst, cents: q.cents, note: q.note, label: CAL.MONTHS[sp.m] + ' 1' };
     lines = [{ label: `Nothing due today — ${q.label} is charged on ${next.label}`, cents: 0 }];
-  } else if (q.anchorUnix - now >= MIN_CHARGE_LEAD) {
+  } else if (q.anchorUnix - now >= MIN_CHARGE_LEAD && q.cents >= MIN_CHARGE_CENTS) {
     mode = 'charge'; anchor = q.anchor; anchorUnix = q.anchorUnix; dueCents = q.cents; next = q.next;
     lines = [{ label: q.label, cents: q.cents }];
   } else {
     // The 1st is less than two days away: the day or two of training before it is on the house; the plan simply starts on the 1st.
+    // The same when the start month comes to less than 50 cents (only the $1 staff test plan can): Stripe cannot charge it.
     mode = 'anchor'; anchor = q.anchor; anchorUnix = q.anchorUnix; dueCents = 0; next = q.next;
     lines = [{ label: `${CAL.MONTHS[sp.m]} ${sp.d}–${CAL.daysInMonth(sp.y, sp.m)}: on us — nothing due today`, cents: 0 }];
   }
@@ -130,6 +132,8 @@ async function createMonthlySession(stripe, body, opts) {
   if (sibMissed) sib = 0;
   const sibLabel = sib ? `${SIBLING.name} ${sib}%` : '';
   const off = (cents) => (sib ? Math.round(cents * (100 - sib) / 100) : cents);
+  // A start month the sibling discount brings under 50 cents is on the house too (Stripe cannot charge it).
+  if (q.mode === 'charge' && off(q.dueCents) < MIN_CHARGE_CENTS) { q.mode = 'anchor'; q.dueCents = 0; q.then = q.then.replace(/^Then /, 'First charge: '); q.lines = [{ label: `${q.startLabel.replace('Starts ', '')} to the end of the month: on us — nothing due today`, cents: 0 }]; }
   const meta = { kind: 'program', program: prog.id, program_name: prog.name, plan: plan.id, plan_label: plan.label, days: sched.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', start: q.start, anchor: q.anchorUnix ? String(q.anchorUnix) : '', qbo_class: prog.qbo, source: 'proworld-backend', by: parent.by };
   if (sib) { meta.sibling = String(sib); meta.coupon = coupon; }
   if (sibMissed) meta.needs_review = sibMissed;
@@ -147,12 +151,15 @@ async function createMonthlySession(stripe, body, opts) {
     cancel_url: sameSite(body.cancel_url) || `${SITE}/enroll?p=${prog.id}`
   };
   let session;
+  /* The staff test program has no start-month product of its own: its start month is sold on the test product itself.
+     A real program without one is still refused. */
+  const firstProduct = prog.firstMonth || (prog.hidden ? prog.product : '');
   if (q.mode === 'charge') {
-    if (!prog.firstMonth) throw S.err(409, 'first_month_product', `${prog.name} has no start-month product in Stripe.`);
+    if (!firstProduct) throw S.err(409, 'first_month_product', `${prog.name} has no start-month product in Stripe.`);
     // The start month is paid now; the card is saved; the plan is created the moment Stripe confirms the payment (ensureEnrollment).
     session = await openCheckout(stripe, Object.assign({
       mode: 'payment',
-      line_items: [{ price_data: { currency: 'usd', product: prog.firstMonth, unit_amount: off(q.dueCents) }, quantity: 1 }],
+      line_items: [{ price_data: { currency: 'usd', product: firstProduct, unit_amount: off(q.dueCents) }, quantity: 1 }],
       payment_intent_data: { setup_future_usage: 'off_session', description: `${prog.short} · ${q.lines[0].label} · ${playerName}`.slice(0, 1000), metadata: meta },
       invoice_creation: { enabled: true, invoice_data: { description: `${description} — ${q.lines[0].label}${sib ? ' — ' + sibLabel + ' applied' : ''}`.slice(0, 1500), metadata: meta } },
       metadata: Object.assign({ price: price.id, description }, meta)
