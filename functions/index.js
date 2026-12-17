@@ -263,7 +263,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /family/account') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const out = await FAMILY.account(ctx.db, who, b, players); logger.info('family account', { by: who.email, action: S.clean(b.action, 20) }); return send(res, 200, out); }
       if (route === 'POST /family/people') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const out = await FAMILY.people(ctx.db, who, b, players); logger.info('family people', { by: who.email, player: S.clean(b.player, 60), n: out.people.length }); return send(res, 200, out); }
       if (route === 'POST /family/days' || route === 'POST /family/chat' || route === 'POST /family/message') {
-        const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email);
+        /* F-84: the Admin chat needs no player, so it does not wait for the family's players to be looked up (the blank spinner) */
+        const { players } = route === 'POST /family/chat' && String(b.to || '').toLowerCase() === 'admin' ? { players: [] } : await FAMILY.findPlayers(ctx.db, stripe, who.email);
         const out = route === 'POST /family/days' ? await FAMILY.days(ctx.db, who, b, players, { tell: schedDeps(ctx.db).tellFamily }) : route === 'POST /family/chat' ? await FAMILY.chat(ctx.db, who, b, players) : await FAMILY.message(ctx.db, who, b, players);
         if (route !== 'POST /family/chat') logger.info('family ' + route.slice(13), { by: who.email, player: S.clean(b.player, 60), action: out.action || out.to || '' });
         return send(res, 200, out);
