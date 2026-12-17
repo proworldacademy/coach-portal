@@ -31,12 +31,16 @@ async function activity(stripe, customers, opts) {
   const names = opts.names || {}; const nameOf = (v) => { v = String(v || '').trim(); return S.clean(names[v] || (/^[a-z0-9_-]+$/.test(v) ? '' : v), 60); };   // an id becomes the player's name
   if (!stripe) return { from, to, items };
   for (const c of customers || []) {
+    /* F-41 (App Testing): the list took over five seconds. The three reads from Stripe now run side by side, not one after the other. */
+    const take = async (make) => { const out = []; try { let n = 0; for await (const x of make()) { if (n++ > 300) break; out.push(x); } } catch (e) { /* none */ } return out; };
+    const invsP = take(() => stripe.invoices.list({ customer: c.id, status: 'paid', created, limit: 100, expand: ['data.payments'] }));
+    const sessP = take(() => stripe.checkout.sessions.list({ customer: c.id, limit: 100, expand: ['data.line_items'] }));
     const byPi = {};                                            // payment intent → what was refunded and the receipt
     try { let n = 0; for await (const ch of stripe.charges.list({ customer: c.id, created, limit: 100 })) { if (n++ > 300) break; const pi = typeof ch.payment_intent === 'string' ? ch.payment_intent : (ch.payment_intent && ch.payment_intent.id); if (pi && ch.status === 'succeeded') { const cd = (ch.payment_method_details && ch.payment_method_details.card) || {}; byPi[pi] = { refunded: ch.amount_refunded || 0, receipt: ch.receipt_url || '', card: cd.last4 ? String(cd.brand || 'card').replace(/^./, (x) => x.toUpperCase()) + ' ' + cd.last4 : '', number: ch.receipt_number || '', ch }; } } } catch (e) { /* no refunds known */ }
     const usedPi = new Set();
     try {
       let n = 0;
-      for await (const inv of stripe.invoices.list({ customer: c.id, status: 'paid', created, limit: 100, expand: ['data.payments'] })) {
+      for (const inv of await invsP) {
         if (n++ > 300) break; if (!(inv.amount_paid > 0)) continue;
         const sub = S.invoiceSubscription(inv); const sm = (inv.parent && inv.parent.subscription_details && inv.parent.subscription_details.metadata) || (inv.subscription_details && inv.subscription_details.metadata) || {}; const m = inv.metadata || {};
         const date = CAL.dateOfUnixET(inv.created); const line = inv.lines && inv.lines.data && inv.lines.data[0];
@@ -49,7 +53,7 @@ async function activity(stripe, customers, opts) {
     } catch (e) { /* no invoices */ }
     try {
       let n = 0;
-      for await (const s of stripe.checkout.sessions.list({ customer: c.id, limit: 100, expand: ['data.line_items'] })) {
+      for (const s of await sessP) {
         if (n++ > 300) break;
         if (s.mode !== 'payment' || s.payment_status !== 'paid' || s.invoice || !(s.amount_total > 0) || s.created < created.gte || s.created > created.lte) continue;
         const m = s.metadata || {}; const li = s.line_items && s.line_items.data && s.line_items.data[0];
