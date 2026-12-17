@@ -115,7 +115,7 @@ async function openCheckout(stripe, params, opts) {
     return stripe.checkout.sessions.create(params, opts);
   }
 }
-async function createMonthlySession(stripe, body, opts) {
+async function monthlyPrep(stripe, body, opts) {
   const { player, parent, playerName } = validatePeople(body);
   if (body.authorize !== true) throw S.err(400, 'authorize', 'The monthly charge must be authorized.');
   const { prog, plan, price } = await S.monthlyPlanPrice(stripe, body.program, body.plan);
@@ -141,6 +141,10 @@ async function createMonthlySession(stripe, body, opts) {
   const rules = CAL.RULES.late_policy;
   const late = q.mode === 'cycle' ? '' : ` If a payment is not received by the ${rules.grace_until_day}th, a $${rules.late_fee_usd} late fee applies; training pauses on the ${rules.suspend_day}th and the spot is released on the ${rules.remove_day}th if still unpaid.`;
   const submit = `${q.dueCents > 0 ? 'Due today: ' + q.lines[0].label : q.lines[0].label}. ${q.then}${sib ? ` ${sibLabel}: every charge of this plan is ${sib}% lower than the price shown.` : ''}${late}`.slice(0, 1190);
+  return { parent, playerName, prog, plan, price, q, customer, sib, coupon, sibLabel, off, meta, description, submit };
+}
+async function createMonthlySession(stripe, body, opts) {
+  const { playerName, prog, price, q, customer, sib, coupon, sibLabel, off, meta, description, submit } = await monthlyPrep(stripe, body, opts);
   const common = {
     customer: customer.id,
     customer_update: { name: 'auto', address: 'auto' },
@@ -184,6 +188,45 @@ async function createMonthlySession(stripe, body, opts) {
     }, common), { idempotencyKey: body.idempotency ? 'enroll_' + S.clean(body.idempotency, 60) : undefined });
   }
   return { url: session.url, id: session.id, quote: Object.assign({ lines: q.lines, dueCents: off(q.dueCents), then: q.then, startLabel: q.startLabel, anchor: q.anchor, mode: q.mode }, sib ? { discount: { label: sibLabel, percent: sib, offCents: q.dueCents - off(q.dueCents) } } : {}) };
+}
+
+/* Enrolling with the card on file, inside the app (Dec 17, 2026, brief c-1; F-100, F-21, F-30): a signed-in parent with a card on
+   file pays in one tap, with no Stripe page and no retyping. The same quote, discount and plan as the Checkout path:
+     start month due today  ->  the card is charged now, then the plan is created, anchored to the next 1st;
+     nothing due today      ->  the plan is created, anchored to the 1st, on that card;
+     a plan on its own cycle (the staff test) -> the plan is created and its first cycle charged now.
+   A card the bank declines creates nothing. A bank that wants to check the card in person sends the parent to the payment page.
+   `card` = { customer, pm, brand, last4 }, looked up for the signed-in e-mail by the caller; it must be the same Stripe customer. */
+async function payMonthlyOnFile(stripe, body, opts, card) {
+  if (!card || !card.pm || !card.customer) throw S.err(409, 'no_card', 'There is no card on file. Use the secure payment page.');
+  if (body.authorize !== true) throw S.err(400, 'authorize', 'The monthly charge must be authorized.');
+  const { parent, playerName, prog, plan, price, q, customer, sib, coupon, sibLabel, off, meta, description } = await monthlyPrep(stripe, body, opts);
+  if (customer.id !== card.customer) throw S.err(409, 'no_card', 'The card on file belongs to another account. Use the secure payment page.');
+  const idem = body.idempotency ? S.clean(body.idempotency, 60) : '';
+  const declined = (e) => { const t = String((e && e.type) || ''); const c = String((e && e.code) || '');
+    if (/card_error|StripeCardError/i.test(t) || /card_declined|expired_card|incorrect_cvc|insufficient_funds|authentication_required|payment_intent_authentication_failure|subscription_payment_intent_requires_action/.test(c)) {
+      return S.err(402, /authentication|requires_action/.test(c) ? 'card_check' : 'declined', /authentication|requires_action/.test(c) ? 'Your bank wants to confirm this card. Use the secure payment page.' : 'Your card was declined. Try another card.'); }
+    return e; };
+  const m2 = Object.assign({}, meta, { paid_with: 'card-on-file' }); let pi = null, sub = null; const due = off(q.dueCents);
+  const planParams = { customer: customer.id, items: [{ price: price.id, quantity: 1 }], default_payment_method: card.pm, ...(sib ? { discounts: [{ coupon }] } : {}), description, payment_settings: { payment_method_types: ['card'], save_default_payment_method: 'on_subscription' } };
+  if (q.mode === 'charge') {
+    try { pi = await stripe.paymentIntents.create({ amount: due, currency: 'usd', customer: customer.id, payment_method: card.pm, payment_method_types: ['card'], confirm: true, description: `${prog.short} · ${q.lines[0].label} · ${playerName}`.slice(0, 1000), metadata: m2, receipt_email: parent.email }, { idempotencyKey: idem ? 'enrollpay_' + idem : undefined }); }
+    catch (e) { throw declined(e); }
+    if (pi.status !== 'succeeded') { try { await stripe.paymentIntents.cancel(pi.id); } catch (e) { /* it expires on its own */ } throw S.err(402, 'card_check', 'Your bank wants to confirm this card. Use the secure payment page.'); }
+    const id = 'app_' + pi.id;
+    sub = await stripe.subscriptions.create(Object.assign({}, planParams, { billing_cycle_anchor: q.anchorUnix, proration_behavior: 'none', metadata: Object.assign({}, m2, { session: id }) }), { idempotencyKey: 'plan_' + id });
+  } else {
+    const extra = q.mode === 'cycle' ? { payment_behavior: 'error_if_incomplete' } : { billing_cycle_anchor: q.anchorUnix, proration_behavior: 'none' };
+    try { sub = await stripe.subscriptions.create(Object.assign({}, planParams, extra, { metadata: m2 }), { idempotencyKey: idem ? 'enrollplan_' + idem : undefined }); }
+    catch (e) { throw declined(e); }
+  }
+  const id = pi ? 'app_' + pi.id : 'app_' + sub.id;
+  try { if (!(customer.invoice_settings && customer.invoice_settings.default_payment_method)) await stripe.customers.update(customer.id, { invoice_settings: { default_payment_method: card.pm } }); } catch (e) { /* the plan has the card */ }
+  const paid = q.mode === 'charge' ? due : q.mode === 'cycle' ? off(plan.monthly * 100) : 0;
+  /* shaped like a finished Checkout, so the roster, the messages and the consent follow the one path */
+  const session = { id, object: 'app.payment', status: 'complete', mode: q.mode === 'charge' ? 'payment' : 'subscription', payment_status: 'paid', amount_total: paid, customer: customer.id, customer_details: { email: parent.email, name: parent.name, phone: parent.phone }, subscription: sub.id, payment_intent: pi ? pi.id : null, metadata: Object.assign({ price: price.id, description }, m2) };
+  return { id, session, sub, paid, card: { brand: card.brand, last4: card.last4 }, player: playerName, enrollment: enrollmentOf(sub, m2),
+    quote: Object.assign({ lines: q.lines, dueCents: due, then: q.then, startLabel: q.startLabel, mode: q.mode }, sib ? { discount: { label: sibLabel, percent: sib } } : {}) };
 }
 
 /* The customized plan (owner, Dec 16, 2026): a pro or high-level player has a schedule and a price the academy sets for them:
@@ -365,4 +408,4 @@ async function sessionStatus(stripe, id, log, ctx) {
 // the clock, replaceable by the tests (their fixtures live in October 2026 and must not age)
 let CLOCK = () => Date.now();
 function _setClock(f) { CLOCK = f || (() => Date.now()); }
-module.exports = { _setClock, openCheckout, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
+module.exports = { _setClock, openCheckout, payMonthlyOnFile, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };

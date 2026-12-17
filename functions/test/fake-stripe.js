@@ -33,7 +33,9 @@ function fakeStripe(seed) {
       retrieve: async (sid, params) => { rec('checkout.sessions.retrieve', { sid, params }); const s = db.sessions.find((x) => x.id === sid); if (!s) throw Object.assign(new Error('No such session'), { type: 'StripeInvalidRequestError' }); return s; },
       list: (params) => { rec('checkout.sessions.list', params); return listOf(db.sessions.filter((x) => (!params.status || x.status === params.status))); }
     } },
-    paymentIntents: { retrieve: async (pid) => { rec('paymentIntents.retrieve', pid); const s = db.sessions.find((x) => x.payment_intent && (x.payment_intent === pid || x.payment_intent.id === pid)); return s && typeof s.payment_intent === 'object' ? s.payment_intent : { id: pid, payment_method: null }; } },
+    paymentIntents: { create: async (params, opts) => { rec('paymentIntents.create', { params, opts }); if (seed.declineCard) throw Object.assign(new Error('Your card was declined.'), { type: 'StripeCardError', code: 'card_declined' }); const pi = Object.assign({ id: id('pi'), object: 'payment_intent', status: seed.cardNeedsCheck ? 'requires_action' : 'succeeded' }, params); (db.intents = db.intents || []).push(pi); return pi; },
+      cancel: async (pid) => { rec('paymentIntents.cancel', pid); return { id: pid, status: 'canceled' }; },
+      retrieve: async (pid) => { rec('paymentIntents.retrieve', pid); const s = db.sessions.find((x) => x.payment_intent && (x.payment_intent === pid || x.payment_intent.id === pid)); return s && typeof s.payment_intent === 'object' ? s.payment_intent : { id: pid, payment_method: null }; } },
     subscriptions: {
       list: (params) => { rec('subscriptions.list', params); return listOf(db.subscriptions.filter((s) => (params.status === 'all' || s.status === params.status) && (!params.customer || s.customer === params.customer))); },
       retrieve: async (sid) => { rec('subscriptions.retrieve', sid); const s = db.subscriptions.find((x) => x.id === sid); if (!s) throw Object.assign(new Error('No such subscription'), { type: 'StripeInvalidRequestError' }); return s; },

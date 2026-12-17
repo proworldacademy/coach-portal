@@ -105,4 +105,13 @@ function periodEnd(sub) { const it = sub.items && sub.items.data && sub.items.da
 function invoiceSubscription(inv) { if (typeof inv.subscription === 'string') return inv.subscription; if (inv.subscription && inv.subscription.id) return inv.subscription.id; const p = inv.parent && inv.parent.subscription_details; return p ? (typeof p.subscription === 'string' ? p.subscription : p.subscription && p.subscription.id) : null; }
 function customerId(x) { return typeof x === 'string' ? x : x && x.id ? x.id : null; }
 
-module.exports = { stripeFor, resolvePrices, oneTimeLine, monthlyPlanPrice, findOrCreateCustomer, portalUrl, portalConfiguration, clean, err, periodEnd, invoiceSubscription, customerId, API_VERSION };
+/* the card on file of an e-mail: the customer's main card, or the one last saved; never an expired one */
+async function cardOnFile(stripe, email) {
+  const found = await stripe.customers.list({ email: String(email || '').trim().toLowerCase(), limit: 1 }); const c = found.data[0]; if (!c) return null;
+  const def = customerId((c.invoice_settings || {}).default_payment_method) || '';
+  const pms = (await stripe.paymentMethods.list({ customer: c.id, type: 'card', limit: 10 })).data || []; const now = new Date();
+  const live = pms.filter((m) => m.card && (m.card.exp_year > now.getFullYear() || (m.card.exp_year === now.getFullYear() && m.card.exp_month >= now.getMonth() + 1)));
+  const pm = live.find((m) => m.id === def) || live[0]; if (!pm) return null; const br = String(pm.card.brand || 'card');
+  return { customer: c.id, pm: pm.id, brand: br === 'amex' ? 'Amex' : br.charAt(0).toUpperCase() + br.slice(1), last4: pm.card.last4 };
+}
+module.exports = { cardOnFile, stripeFor, resolvePrices, oneTimeLine, monthlyPlanPrice, findOrCreateCustomer, portalUrl, portalConfiguration, clean, err, periodEnd, invoiceSubscription, customerId, API_VERSION };
