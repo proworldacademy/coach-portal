@@ -187,10 +187,11 @@ const SESSION_MENU = {
   ft: [{ id: 'ft1', time: '7:45 AM', label: 'Morning 1' }, { id: 'ft2', time: '9:30 AM', label: 'Morning 2' }, { id: 'pm2', time: '2:00 PM', label: 'Afternoon' }, { id: 'as', time: '4:00 PM', label: 'Afterschool' }],
   tour: [{ id: 'ft1', time: '7:45 AM', label: 'Morning 1' }, { id: 'ft2', time: '9:30 AM', label: 'Morning 2' }, { id: 'pm2', time: '2:00 PM', label: 'Afternoon' }, { id: 'as', time: '4:00 PM', label: 'Afterschool' }],
   as: [{ id: 'as', time: '4:00 PM', label: 'Afterschool' }],
-  u10: [{ id: 'u10', time: '4:30 PM', label: '10 & Under' }]
+  u10: [{ id: 'u10', time: '4:30 PM', label: '10 & Under' }],
+  tester: [{ id: 'tst', time: '4:00 PM', label: 'Tester' }]                         // the staff test program: a Tester package books this one session
 };
 const isFlex = (p) => { const en = p.enroll || {}; return !!(en.pbp && en.pbp.bySession) || en.kind === 'pack'; };
-const menuOf = (p) => (isFlex(p) ? (SESSION_MENU[p.group] || []) : []);
+const menuOf = (p) => (isFlex(p) ? (SESSION_MENU[p.group] || ((p.enroll || {}).program === 'tester' ? SESSION_MENU.tester : [])) : []);
 /* Brief 2E (Dec 17, 2026): a package of sessions. "7 of 10 left, expires DATE": a package is good for 90 days from the day it was
    bought (Q32). A session booked is held from the package; taken off by 6 PM the day before it goes back; taken off later, or not
    attended, it is used. Older packages are used first. */

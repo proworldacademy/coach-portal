@@ -62,7 +62,7 @@ test('functions/index.js parses (it is never required by the tests, so a stray c
 
 test('every catalog line has a lookup key and the lines are unique', () => {
   const lines = CAT.oneTimeLines();
-  assert.equal(Object.keys(lines).length, 129);                                              // + the U10 $85 single and the Afterschool $125 drop-in (F-104, F-108)
+  assert.equal(Object.keys(lines).length, 130);                                              // + the U10 $85 single and the Afterschool $125 drop-in (F-104, F-108)
   assert.equal(lines.u10_2027_dropin.price, 85); assert.equal(lines.afterschool_2027_dropin.price, 125); assert.equal(lines.afterschool_fall26_dropin.price, 115); assert.equal(lines.u10adv_fall26_dropin.price, 75);
   //                                              // 94 Play by Point lines + the $1 test private + 18 winter camp lines + 3 Full Time 2027 lines
   for (const p of CAT.PROGRAMS) for (const pl of p.plans) if (!pl.every) assert.match(pl.lookup, /_monthly$/);
@@ -350,7 +350,7 @@ function liveLikeProducts() {
 }
 test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by Point, the staff test with its monthly plan, the three winter camps, the six Full Time 2027 prices); the sync creates the start-month products and rewrites descriptions, never prices', async () => {
   assert.equal(SYNC.expectedProducts().length, 31);
-  assert.equal(SYNC.expectedPrices().length, 153);   // + F-104 U10 single $85, F-106 U14 three sessions $1,650, F-108 Afterschool drop-in $125, F-107 nine Spring semester prices
+  assert.equal(SYNC.expectedPrices().length, 154);   // + F-104 U10 single $85, F-106 U14 three sessions $1,650, F-108 Afterschool drop-in $125, F-107 nine Spring semester prices
   const wi = SYNC.expectedPrices().filter((x) => /^wi26_/.test(x.lookup));
   assert.equal(wi.length, 18); assert.ok(wi.every((x) => !x.recurring && /^prod_VUk/.test(x.product)));
   assert.equal(wi.find((x) => x.lookup === 'wi26_u10_week').cents, 51500);
@@ -358,7 +358,7 @@ test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by P
   const before = await SYNC.checkCatalog(stripe);
   assert.equal(before.products.missing.length, 6); assert.ok(before.products.missing.every((m) => m.create && /^pw_firstmonth_/.test(m.id)));
   assert.equal(before.products.stale.length, 25); assert.equal(before.products.ok, 0);
-  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [153, 153, 0, 0]);
+  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [154, 154, 0, 0]);
   assert.equal(before.fixable, 31); assert.equal(before.blocking, 0); assert.equal(before.ready, false);
   const lines = [];
   const out = await SYNC.syncCatalog(stripe, (l) => lines.push(l));
@@ -368,7 +368,7 @@ test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by P
   assert.equal(made.statement_descriptor, 'PROWORLD AFTERSCHOOL'); assert.equal(made.metadata.kind, 'first_month');
   assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.description, 'Afterschool program · Aug 10 – Dec 18, 2026.');
   assert.ok(!stripe._calls.some((c) => /^prices\.(create|update)/.test(c.name)), 'prices are never written');
-  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 153);
+  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 154);
   // a second sync changes nothing
   const again = await SYNC.syncCatalog(stripe);
   assert.deepEqual([again.done.created.length, again.done.updated.length], [0, 0]);
