@@ -586,6 +586,15 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* The session ledger of one player for one month (plan R-001): read only, built from the package days, the family's day
          changes and the coaches' posted lists. */
       /* The sibling discount (R-094): owners read and set the percentage; 0 turns it off. New plans only; a plan already running keeps what it has. */
+      /* How many players a session takes (Dec 17, 2026, brief 2B, R-086): the room the make-up picker counts against. Owners set it:
+         one number for every group, and one per group where it differs. Empty means open (no limit). */
+      if (route === 'GET /admin/capacity' || route === 'POST /admin/capacity') {
+        if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
+        const ref = ctx.db.doc('settings/capacity'); const num = (v) => { const n = Number(v); return v === '' || v == null || !Number.isFinite(n) || n <= 0 ? null : Math.min(200, Math.round(n)); };
+        if (route === 'POST /admin/capacity') { const g = {}; for (const k of ['ft', 'as', 'u10']) { const n = num((b.groups || {})[k]); if (n) g[k] = n; } await ref.set({ default: num(b.default), groups: g, by: who.email, at: Date.now() }); logger.info('session capacity set', { by: who.email }); }
+        const d = await ref.get(); const c = d.exists ? (d.data() || {}) : {};
+        return send(res, 200, { default: c.default || null, groups: c.groups || {} });
+      }
       if (route === 'GET /admin/sibling' || route === 'POST /admin/sibling') {
         if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
         const ref = ctx.db.doc('settings/billing'); const base = Number(((CAL.RULES || {}).sibling || {}).percent || 0);
