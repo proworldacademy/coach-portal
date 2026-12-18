@@ -72,3 +72,10 @@ test('the pages: the note is written on the coach\'s My players row; Admin sees 
   assert.match(admin, /data-wn-open>Weekly notes<\/button>/); assert.match(admin, /\/api\/admin\/weeknotes/);
   for (const r of ["'POST /coach/weeknotes'", "'POST /coach/weeknotes/save'", "'POST /coach/weeknotes/notify'", "'GET /admin/weeknotes'"]) assert.ok(src.includes('route === ' + r), r);
 });
+
+test('R-043, the duty board: the coach\'s Needs you card counts the weekly notes still due, and a director sees them per coach', () => {
+  const fs = require('fs'); const path = require('path'); const root = path.join(__dirname, '..', '..');
+  const portal = fs.readFileSync(path.join(root, 'portal', 'index.html'), 'utf8'); const src = fs.readFileSync(path.join(root, 'functions', 'index.js'), 'utf8');
+  assert.match(portal, /'Players need their weekly note'/); assert.match(portal, /<span class="fx-k">Weekly notes<\/span>/); assert.match(portal, /weekly \$\{c\.notes === 1 \? 'note' : 'notes'\} to write/);
+  assert.match(src, /route === 'POST \/coach\/weeknotes\/overview'\) \{ if \(!\(who\.owner \|\| who\.admin \|\| who\.director\)\) throw/);
+});

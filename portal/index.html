@@ -1996,7 +1996,12 @@ const PW_CONFIG = {
      three short lines once a week: worked on, a win, next. Written here, on the player's row; the engine keeps one per player per week. */
   const WKN = { data: null, busy: false, at: 0, open: '', draft: {}, saving: false, msg: '' };
   function wknLoad(force) { if (EDITION !== 'web' || WKN.busy || (!force && WKN.at && Date.now() - WKN.at < 120000)) return; WKN.busy = true;
-    api('weeknotes', {}).then((o) => { WKN.data = o && Array.isArray(o.players) ? o : null; }, () => {}).then(() => { WKN.busy = false; WKN.at = Date.now(); if (S.route.view === 'players' && !WKN.open) softRender(); }); }
+    api('weeknotes', {}).then((o) => { WKN.data = o && Array.isArray(o.players) ? o : null; }, () => {}).then(() => { WKN.busy = false; WKN.at = Date.now(); if ((S.route.view === 'players' || S.route.view === 'home') && !WKN.open) softRender(); }); }
+  /* R-043, the duty board: a director sees, per coach, how many weekly notes are still to write */
+  const WKO = { data: null, busy: false, at: 0 };
+  function wkoLoad() { if (EDITION !== 'web' || !WEB.isDirector || WKO.busy || (WKO.at && Date.now() - WKO.at < 120000)) return; WKO.busy = true;
+    api('weeknotes/overview', {}).then((o) => { WKO.data = o && Array.isArray(o.coaches) ? o : null; }, () => {}).then(() => { WKO.busy = false; WKO.at = Date.now(); if (S.route.view === 'home') softRender(); }); }
+  const wkoDue = (name) => { if (!WKO.data) return 0; const k = nameKey(String(name || '').trim().split(/\s+/)[0]); const c = WKO.data.coaches.find((x) => nameKey(x.coach) === k); return c ? c.players - c.done : 0; };
   const wknOf = (pid) => (WKN.data ? WKN.data.players.find((x) => x.id === pid) : null);
   function wknRow(p) {
     const w = wknOf(p.id); if (!w) return ''; const n = w.note; const max = (WKN.data && WKN.data.max) || 400; const kid = esc(String(p.name || '').split(' ')[0] || 'the player');
@@ -3264,6 +3269,8 @@ const PW_CONFIG = {
     const web = EDITION === 'web'; const needs = [];
     if (web && msgUnread()) needs.push(a2row(a2n(msgUnread(), 'red'), msgUnread() === 1 ? 'Chat with a new reply' : 'Chats with new replies', 'Not read yet', a2chev(), goAttr({ view: 'messages' })));
     if (S.loaded.contacts && wkList.left) needs.push(a2row(a2n(wkList.left, 'red'), wkList.left === 1 ? 'Family to reach this week' : 'Families to reach this week', `Ends Sunday${S.loaded.checks && ckList ? ' · ' + ckList + ' with numbers to confirm' : ''}`, a2chev(), goAttr({ view: 'contact' })));
+    if (web) { wknLoad(); wkoLoad(); } const nNotes = web && WKN.data ? WKN.data.due : 0;
+    if (nNotes) needs.push(a2row(a2n(nNotes, 'red'), nNotes === 1 ? 'Player needs their weekly note' : 'Players need their weekly note', 'Worked on, a win, next · ends Sunday', a2chev(), goAttr({ view: 'players' })));
     if (S.loaded.assess && nRep) needs.push(a2row(a2n(nRep), `3-month ${nRep === 1 ? 'report' : 'reports'} to write`, `${esc(q)}${nStarted ? ' · ' + nStarted + ' started' : ''}`, a2chev(), `data-act="a2reports"`));
     if (nOpen) needs.push(a2row(a2n(nOpen), nOpen === 1 ? 'Report to follow up' : 'Reports to follow up', 'Send to the parents, set the parent meeting', a2chev(), goAttr({ view: 'followup' })));
     const needsCard = `<div class="a2k-today">${a2sec('Needs you', needs.length ? String(needs.length) : '')}<div class="a2card">${needs.length ? needs.join('') : `<div class="a2row quiet"><span class="a2ico mint">${a2i('check')}</span><span class="a2t"><b>Nothing waiting for you</b><small>${S.loaded.contacts ? 'Every family heard from you this week' : 'Loading…'}</small></span></div>`}</div></div>`;
@@ -3276,13 +3283,13 @@ const PW_CONFIG = {
     const byCoach = web && WEB.isDirector ? (() => { const m = new Map();
       act.forEach((p) => { const g = dg.length ? dg.find((x) => x.id === (p.group || '')) : null; if (dg.length && !g) return;
         [p.coach, p.coach2, p.coach3].map((c) => String(c || '').trim()).filter(Boolean).forEach((c) => { if (g && !gCoaches(g).some((k) => nameKey(k) === nameKey(c))) return;
-          const key = c + (g ? '|' + g.id : ''); const o = m.get(key) || { name: c, grp: g ? g.label : '', n: 0, reach: 0, rep: 0 }; o.n++; if (S.loaded.contacts && !inTouch(p.id, ct.week)) o.reach++; if (S.loaded.assess && dueNow(p).overall !== 'done') o.rep++; m.set(key, o); }); });
-      return Array.from(m.values()).sort((x, y) => (y.reach + y.rep) - (x.reach + x.rep) || x.name.localeCompare(y.name)); })() : [];
-    const coachCard = web && WEB.isDirector && (byCoach.length || dg.length) ? `<div class="a2k-today">${a2sec(dg.length ? 'My coaches' : 'By coach', String(byCoach.length))}<div class="a2card">${byCoach.length ? byCoach.map((c) => { const open = c.reach + c.rep;
-      const lines = [c.reach ? `${c.reach} ${c.reach === 1 ? 'family' : 'families'} not reached this week` : '', c.rep ? `${c.rep} ${c.rep === 1 ? 'report' : 'reports'} to write` : ''].filter(Boolean);
+          const key = c + (g ? '|' + g.id : ''); const o = m.get(key) || { name: c, grp: g ? g.label : '', n: 0, reach: 0, rep: 0, notes: wkoDue(c) }; o.n++; if (S.loaded.contacts && !inTouch(p.id, ct.week)) o.reach++; if (S.loaded.assess && dueNow(p).overall !== 'done') o.rep++; m.set(key, o); }); });
+      return Array.from(m.values()).sort((x, y) => (y.reach + y.rep + y.notes) - (x.reach + x.rep + x.notes) || x.name.localeCompare(y.name)); })() : [];
+    const coachCard = web && WEB.isDirector && (byCoach.length || dg.length) ? `<div class="a2k-today">${a2sec(dg.length ? 'My coaches' : 'By coach', String(byCoach.length))}<div class="a2card">${byCoach.length ? byCoach.map((c) => { const open = c.reach + c.rep + c.notes;
+      const lines = [c.reach ? `${c.reach} ${c.reach === 1 ? 'family' : 'families'} not reached this week` : '', c.notes ? `${c.notes} weekly ${c.notes === 1 ? 'note' : 'notes'} to write` : '', c.rep ? `${c.rep} ${c.rep === 1 ? 'report' : 'reports'} to write` : ''].filter(Boolean);
       return a2row(open ? a2n(open, 'red') : `<span class="a2ico mint">${a2i('check')}</span>`, 'Coach ' + esc(c.name) + (c.grp ? ' · ' + esc(c.grp) : ''), `${c.n} ${c.n === 1 ? 'player' : 'players'}${lines.length ? '<br>' + lines.join('<br>') : ' · all caught up'}`, a2chev(), goAttr({ view: 'board' })); }).join('') : `<div class="a2row quiet"><span class="a2t"><b>No coaches under you yet</b><small>Add them under your groups on the Coach Board.</small></span></div>`}</div></div>` : '';
     const head = FRESH && web && !WEB.isDirector ? '' : `<div class="head"><div><div class="lbl">${day}</div><h1 class="title">Remind<em>ers.</em></h1></div></div>`;
-    const freshTop = FRESH && web && !WEB.isDirector ? freshHome({ day, chats: msgUnread(), wk: wkList, ck: S.loaded.checks ? ckList : 0, nRep: S.loaded.assess ? nRep : 0, nStarted, nOpen, q, total: mineP.length }) : '';
+    const freshTop = FRESH && web && !WEB.isDirector ? freshHome({ day, chats: msgUnread(), wk: wkList, ck: S.loaded.checks ? ckList : 0, nRep: S.loaded.assess ? nRep : 0, nStarted, nOpen, q, total: mineP.length, notes: nNotes, notesAll: web && WKN.data ? WKN.data.players.length : 0 }) : '';
     const logN = S.assess.filter((a) => WEB.isDirector || mineIds.has(a.playerId)).length;
     return `${notice()}${head}${homeTryouts()}${freshTop || needsCard}${coachCard}${today}${pushCard()}
       ${foldBox('log', 'Log of activity', logN ? logN + ' on file' : '', log ? `<div class="list">${log}</div>` : `<div class="empty">${S.loaded.assess || S.dbState === 'none' ? 'Nothing logged yet.' : 'Loading…'}</div>`)}`;
@@ -3307,6 +3314,7 @@ const PW_CONFIG = {
           ${clear ? '' : `<button type="button" class="fx-cta" ${goAttr({ view: 'contact' })}>Start reaching out ${a2i('chev')}</button>`}</div></div>`;
     const tiles = [];
     if (x.chats) tiles.push(`<button type="button" class="fx-tile hot" ${goAttr({ view: 'messages' })}><span class="fx-k">Chats</span>${fxCount(x.chats)}<small>${x.chats === 1 ? 'new reply' : 'new replies'}, not read yet</small><i class="fx-pulse" aria-hidden="true"></i></button>`);
+    if (x.notes) tiles.push(`<button type="button" class="fx-tile hot" ${goAttr({ view: 'players' })}><span class="fx-k">Weekly notes</span>${fxCount(x.notes)}<small>${x.notes === 1 ? 'player needs' : 'players need'} their note · ends Sunday</small><span class="fx-bar"><i style="--w:${x.notesAll ? Math.round((x.notesAll - x.notes) / x.notesAll * 100) : 0}%"></i></span></button>`);
     if (x.nRep) tiles.push(`<button type="button" class="fx-tile" data-act="a2reports"><span class="fx-k">Reports · ${esc(x.q)}</span>${fxCount(x.nRep)}<small>to write${x.nStarted ? ' · ' + x.nStarted + ' started' : ''}</small><span class="fx-bar"><i style="--w:${x.total ? Math.round((x.total - x.nRep) / x.total * 100) : 0}%"></i></span></button>`);
     if (x.nOpen) tiles.push(`<button type="button" class="fx-tile" ${goAttr({ view: 'followup' })}><span class="fx-k">Follow-up</span>${fxCount(x.nOpen)}<small>${x.nOpen === 1 ? 'report' : 'reports'} to send or meet about</small></button>`);
     const mineP = myPlayers().slice().sort((a, b) => a.name.localeCompare(b.name));
