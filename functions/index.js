@@ -97,6 +97,7 @@ const AUDIT = require('./lib/audit');
 const BILLING = require('./lib/billing');
 const REFUNDS = require('./lib/refunds');
 const HAPPY = require('./lib/happy');
+const DAYCHANGE = require('./lib/daychange');
 const RENEWALS = require('./lib/renewals');
 
 const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
@@ -295,6 +296,14 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
          coaches or with Admin */
       if (route === 'POST /family/account') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const out = await FAMILY.account(ctx.db, who, b, players); logger.info('family account', { by: who.email, action: S.clean(b.action, 20) }); return send(res, 200, out); }
       // F-24, Dec 17: the parent reads and changes the emergency contact and the note of a child of theirs. Nothing of it is logged.
+      /* R-059: the family changes a child's training days by itself, from the 1st of next month. { player, look:true } reads the days,
+         the room and the prices; { player, days } makes the change (nothing is charged; lib/daychange.js). Not for a member of the team
+         looking at a family's page. */
+      if (route === 'POST /family/daychange') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const pl = (players || []).find((x) => x.id === S.clean(b.player, 60)); if (!pl) return send(res, 404, { error: 'player', message: 'Which player?' });
+        const dd = { capacityOf: FAMILY.capacityOf }; if (b.look === true) return send(res, 200, await DAYCHANGE.options(ctx.db, pl, CAL.todayET(), dd));
+        if (acting) return send(res, 403, { error: 'viewing', message: 'Only the family changes its days here.' });
+        const tf = schedDeps(ctx.db).tellFamily; const out = await DAYCHANGE.change(stripe, ctx.db, who, pl, b, CAL.todayET(), Object.assign(dd, { tellFamily: (title, text) => tf(who.email, { push: { title, body: text.slice(0, 180), url: '/family', tag: 'plan' }, subject: 'ProWorld: ' + title, text: text + '\n\nProWorld Academy' }), tellDesk: (text) => NOTIFY.slack(ctx.db, 'desk', '*Training days changed by the family*', [text]) }));
+        FEED.forget(); FAMILY.forgetParents(); logger.info('family day change', { by: who.email, player: pl.id, days: (out.days || []).join(','), back: !!out.back }); return send(res, 200, out); }
       /* R-049: the faces of the coaches a family's page shows, and a child's attendance in an earlier month (read only) */
       if (route === 'POST /family/coaches') return send(res, 200, await require('./lib/coachface').faces(ctx.db, b.names));
       if (route === 'POST /family/attendance') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const pl = (players || []).find((x) => x.id === S.clean(b.player, 60)); if (!pl) return send(res, 404, { error: 'player', message: 'Which player?' });
@@ -947,6 +956,7 @@ exports.dailyBilling = onSchedule({ schedule: '5 5 * * *', timeZone: CAL.TZ, reg
   const credits = await JOBS.applyBreakCredits(stripe, today, log, ctx);
   /* the approval step (switched off by default): after the break months are settled, before the late policy looks at what is unpaid */
   try {
+    try { const dc = await DAYCHANGE.tick(stripe, ctx.db, today, log); if (dc.done || dc.errors) { log('day changes', dc); FEED.forget(); FAMILY.forgetParents(); } } catch (e) { log('day changes failed', { error: String(e && e.message) }); }   // R-059: a family's own change of days becomes the plan on its day
     const ren = await RENEWALS.tick(stripe, ctx.db, today, log);
     if (ren.on || ren.tests) logger.info('billing: renewals', { on: ren.on, tests: ren.tests, held: ren.held.length, waiting: ren.waiting.length, released: ren.released.length, charged: ren.charged.length, failed: ren.failed.length, errors: ren.errors.length });
     const words = RENEWALS.reminder(ren);
