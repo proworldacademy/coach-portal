@@ -296,7 +296,10 @@ const G='<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><pat
 /* the design's frame: the wordmark alone at the top (no team pages, no jump field) and a spot for "signed in as" */
 window.PWDesign.mount({skin:'family',strip:false,jump:false,title:''});
 const topline=document.createElement('div');topline.id='topline';document.getElementById('pwd-top').appendChild(topline);
-function toast(msg,err,ms){clearTimeout(toastT);let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';t.setAttribute('role','status');document.body.appendChild(t)}t.className='toast show'+(err?' err':'');t.textContent=msg;toastT=setTimeout(()=>{t.className='toast'},ms||(err?6000:3500))}
+function toast(msg,err,ms){clearTimeout(toastT);let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';t.setAttribute('role','status');document.body.appendChild(t)}t.className='toast show'+(err?' err':'');t.textContent=msg;const life=ms||(err?6000:3500);toastEnd=Date.now()+life;toastT=setTimeout(toastOff,life)}
+/* F-68: the bar also goes at the first tap, key, scroll or return to the page after its time is up, so it can never stay stuck when the browser held the timer back */
+let toastEnd=0;function toastOff(){const t=document.getElementById('toast');if(t)t.className='toast';toastEnd=0}
+['pointerdown','keydown','scroll','visibilitychange','focus'].forEach(ev=>(ev==='focus'?window:document).addEventListener(ev,()=>{if(toastEnd&&Date.now()>=toastEnd)toastOff()},true));
 function footer(){return `<footer class="pwd-foot"><b>PROWORLD</b><span>Individually built. Fully connected.</span><span>651 Egret Cir, Delray Beach, FL 33444</span><a href="sms:+15614030008">Text the front desk · (561) 403-0008</a><a href="/enroll">Enroll a player</a><a href="/enroll/agreement">Program policies</a></footer>`}
 function touch(){return matchMedia('(pointer:coarse)').matches}
 /* the outlined word of a title: "Hi, Maria." → the name white with the black stroke */
