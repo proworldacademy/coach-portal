@@ -227,6 +227,24 @@ table.grid td.half{border-right:1px dashed var(--line)}
 .cl-menu .btn{display:flex;align-items:center;width:100%;min-height:44px;height:auto;text-align:left;justify-content:flex-start;padding:6px 12px;border:0;background:none;border-radius:10px;font-family:var(--body);font-style:normal;font-weight:400;font-size:14px;text-transform:none;letter-spacing:0;color:var(--ink);line-height:1.25;white-space:normal;box-shadow:none}
 .cl-menu .btn:hover,.cl-menu .btn:focus-visible{background:rgba(0,0,0,.06)}
 .cl-menu .btn.danger{color:#B42318;border-top:1px solid var(--line-2);border-radius:0 0 10px 10px;margin-top:6px}
+/* the clean look, the whole Players & billing page (owner, Dec 18, 5:43 PM: "the new look does not represent the mockup"): one thing at a time, in tabs; the tables as white cards */
+.cl-page .hero{padding-bottom:0}.cl-page .hero p{display:none}.cl-page .hero p.cl-keep{display:block;margin:10px 0 0;color:var(--muted);font-size:15px}
+.cl-page .hero .cl-top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.cl-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:22px 0 22px}
+.cl-tabs button{height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line-2);background:var(--pw-sf,#fff);color:var(--ink);font-family:var(--body);font-weight:700;font-size:14px;cursor:pointer}
+.cl-tabs button[aria-pressed="true"]{background:var(--ink);color:var(--pw-sf,#fff);border-color:var(--ink)}
+.cl-tabs button .n{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#E2FE78;color:#0A0A0A;font-size:12px}
+.cl-page #live-stripe>h2,.cl-page #live-stripe{margin-top:0}.cl-page #live-stripe>h2{display:none}
+.cl-page .cl-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px;color:var(--muted);font-size:14px}
+.cl-page table.tablelist{border-collapse:separate;border-spacing:0;background:var(--pw-sf,#fff);border-radius:20px;box-shadow:0 0 0 1px var(--line);overflow:hidden;font-size:14.5px;margin-top:0!important}
+.cl-page table.tablelist th{padding:12px 20px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);text-align:left;border:0}
+.cl-page table.tablelist td{padding:14px 20px;border:0;border-top:1px solid var(--line-2);vertical-align:middle}
+.cl-page table.tablelist td:last-child,.cl-page table.tablelist th:last-child{text-align:right}
+.cl-page .search{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px;position:relative}
+.cl-page .search #pq{flex:1 1 300px;height:48px;border-radius:24px;border:1px solid var(--line-2);padding:0 20px;font:inherit;background:var(--pw-sf,#fff);color:var(--ink)}
+.cl-page .search .seg{background:none;border:0;padding:0;gap:8px;backdrop-filter:none}
+.cl-page .search .seg button{height:40px;padding:0 16px;border:1px solid var(--line-2);background:var(--pw-sf,#fff);color:var(--ink);font-size:14px}
+.cl-page .search .seg button[aria-pressed="true"]{background:var(--ink);color:var(--pw-sf,#fff);border-color:var(--ink)}
 .cl-switch{background:none;border:0;padding:0;font:inherit;font-size:13px;font-weight:700;color:var(--muted);text-decoration:underline;cursor:pointer;min-height:44px}
 .pcard .pc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
 .pcard .pc-x{flex:none;width:44px;height:44px;border-radius:22px;border:1px solid var(--line-2);background:none;color:var(--ink);font-size:16px;cursor:pointer}
@@ -1056,6 +1074,7 @@ function renderPlayers(app){
   $('#pq').oninput=()=>{if(cleanOn()&&document.activeElement!==$('#pq')){$('#pq').value=state.playersQ||'';return}state.playersQ=$('#pq').value;save();renderPlayers(app);const i=$('#pq');i.focus();i.setSelectionRange(i.value.length,i.value.length)};
   app.querySelectorAll('[data-pf]').forEach(b=>b.onclick=()=>{state.playersFilter=b.dataset.pf;save();renderPlayers(app)});
   app.querySelectorAll('tr[data-pid]').forEach(tr=>tr.onclick=()=>playerSheet(app,tr.dataset.pid));
+  if(cleanOn())cleanPage(app);
   app.querySelectorAll('[data-charge]').forEach(b=>b.onclick=async()=>{const c=state.charges.find(x=>x.id===b.dataset.charge);b.disabled=true;const ok=await chargeCard(c);save();renderPlayers(app);if(ok)toast('Charged '+money(c.amount)+' to the card on file.')});
   app.querySelectorAll('[data-manual]').forEach(b=>b.onclick=()=>{const c=state.charges.find(x=>x.id===b.dataset.manual);chargeCard(c,{manual:'cash/other'});save();renderPlayers(app);toast('Marked paid.')});
   app.querySelectorAll('[data-void]').forEach(b=>b.onclick=()=>{const c=state.charges.find(x=>x.id===b.dataset.void);c.status='void';save();renderPlayers(app);toast('Approved as a swap — no charge.')});
@@ -1238,7 +1257,7 @@ async function renderLive(app){
   const ib=note.querySelector('#ia-open');if(ib)ib.onclick=inAppModal;
   const cp=note.querySelector('#cp-open');if(cp)cp.onclick=customPlanModal;
   const tr=note.querySelector('#tr-open');if(tr)tr.onclick=testRefundModal;
-  if(cleanOn())cleanRows(body);
+  if(cleanOn()){cleanRows(body);cleanLive(note,body)}
   body.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>playerSheet(app,b.dataset.open));
   body.querySelectorAll('[data-live]').forEach(b=>b.onclick=async()=>{const act=b.dataset.live,id=b.dataset.id;b.disabled=true;try{
     if(act==='portal'){const r=await liveApi('/api/admin/portal',{customer:id});openModal(`<h3 style="font-size:28px">Account link</h3><p class="muted mini" style="margin-top:6px">Text or email this to the family. It opens their account on Stripe: update the card, see invoices, cancel at month end. The link works for a short while — send a new one whenever asked.</p><div class="field" style="margin-top:12px"><input id="m-link" value="${esc(r.url)}" readonly></div><div class="actions"><button class="btn lime" id="m-copy">Copy link</button><a class="btn ghost" href="${esc(r.url)}" target="_blank" rel="noopener">Open</a><button class="btn ghost" id="m-close">Close</button></div>`);$('#m-copy').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(r.url);toast('Link copied.')}}
@@ -1396,6 +1415,38 @@ function cleanMenusClose(){document.querySelectorAll('.cl-menu.open').forEach(m=
 document.addEventListener('click',ev=>{if(!(ev.target.closest&&(ev.target.closest('.cl-more')||ev.target.closest('.cl-menu .cl-cap'))))cleanMenusClose()});
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape')cleanMenusClose()});
 window.addEventListener('scroll',cleanMenusClose,true);window.addEventListener('resize',cleanMenusClose);
+/* one menu button: the label, and the controls it holds (moved, with what they already do) */
+function clMenu(box,label,cls,cap,items,aria){if(!items.length)return null;const b=document.createElement('button');b.type='button';b.className='cl-more '+cls;b.innerHTML=label;b.setAttribute('aria-haspopup','true');b.setAttribute('aria-expanded','false');if(aria)b.setAttribute('aria-label',aria);
+  const m=document.createElement('div');m.className='cl-menu';m.setAttribute('role','group');m._btn=b;if(cap){const c=document.createElement('div');c.className='cl-cap';c.textContent=cap;m.appendChild(c)}items.forEach(k=>{k.classList.add('btn');m.appendChild(k)});
+  b.onclick=()=>{const open=m.classList.contains('open');cleanMenusClose();if(open)return;const r=b.getBoundingClientRect();m.classList.add('open');b.setAttribute('aria-expanded','true');const mh=m.offsetHeight,mw=m.offsetWidth;m.style.left=Math.max(8,Math.min(r.right-mw,window.innerWidth-mw-8))+'px';m.style.top=(r.bottom+8+mh>window.innerHeight&&r.top-8-mh>0?r.top-8-mh:r.bottom+8)+'px';const f=m.querySelector('.btn');if(f)f.focus()};
+  box.appendChild(b);box.appendChild(m);return b}
+/* The clean look, the page (as the approved mockup): the title, then one thing at a time. Plans: the Stripe plans table. Players: the list.
+   To charge: what waits for a charge. More: the numbers, the records, the move from Play by Point, the rules and the owners' settings.
+   Every part is the one the old look draws, shown under its tab; nothing is removed. */
+let CL_TAB='plans';
+function cleanPage(app){
+  const w=document.createElement('div');w.className='cl-page';while(app.firstChild)w.appendChild(app.firstChild);app.appendChild(w);
+  const hero=w.querySelector('section.hero');const kids=[...w.children].filter(k=>k!==hero);
+  kids.forEach(k=>{const h2=k.querySelector&&k.querySelector(':scope > h2');k.dataset.clTab=k.id==='live-stripe'?'plans':k.querySelector&&k.querySelector('#pq')?'players':h2&&/^Charge now/i.test(h2.textContent)?'charge':'more'});
+  const due=w.querySelectorAll('[data-cl-tab="charge"] li').length;if(CL_TAB==='charge'&&!due)CL_TAB='plans';
+  const tabs=document.createElement('div');tabs.className='cl-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Players and billing');
+  const show=()=>{kids.forEach(k=>{k.style.display=k.dataset.clTab===CL_TAB?'':'none'});tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.t===CL_TAB)))};
+  [['plans','Plans'],['players','Players · '+state.players.filter(p=>p.status==='active').length],...(due?[['charge','To charge <span class="n">'+due+'</span>']]:[]),['more','More']].forEach(([t,l])=>{const b=document.createElement('button');b.type='button';b.dataset.t=t;b.innerHTML=l;b.onclick=()=>{CL_TAB=t;show();cleanMenusClose()};tabs.appendChild(b)});
+  if(hero){const sw=hero.querySelector('#cl-switch');const h1=hero.querySelector('h1');const top=document.createElement('div');top.className='cl-top';if(h1){hero.insertBefore(top,h1);top.appendChild(h1)}if(sw){sw.parentNode.classList.add('cl-keep');sw.parentNode.style.margin='0';top.appendChild(sw.parentNode)}hero.after(tabs)}else w.insertBefore(tabs,w.firstChild);
+  /* the player list: the programs under one menu, as on the mockup */
+  const seg=w.querySelector('[data-cl-tab="players"] .search .seg');
+  if(seg){const keep=['all','new','online','hold'];const rest=[...seg.querySelectorAll('[data-pf]')].filter(b=>!keep.includes(b.dataset.pf));const cur=rest.find(b=>b.getAttribute('aria-pressed')==='true');const holder=document.createElement('span');holder.className='cl-acts';seg.after(holder);const mb=clMenu(holder,cur?esc(cur.textContent):'Program ▾','','Program or kind',rest,'Filter by program');if(mb&&cur)mb.setAttribute('aria-expanded','false'),mb.style.background='var(--ink)',mb.style.color='var(--pw-sf,#fff)'}
+  show();
+}
+/* the Stripe plans, clean: one line of facts, Refresh, and the owners' settings under one Settings button; the four number tiles move under More */
+function cleanLive(note,body){
+  const page=note.closest('.cl-page');if(!page||note.dataset.clean)return;note.dataset.clean='1';
+  const pill=note.querySelector('.pill');const said=(note.textContent.match(/\d+ plans? on file · read [^·]+/)||[''])[0].trim();const ctrls=[...note.querySelectorAll('button, a')];const refresh=ctrls.find(k=>k.id==='live-refresh');const rest=ctrls.filter(k=>k!==refresh);
+  note.textContent='';note.className='cl-bar';const left=document.createElement('span');if(pill){left.appendChild(pill);left.appendChild(document.createTextNode(' '))}left.appendChild(document.createTextNode(said));note.appendChild(left);
+  const acts=document.createElement('span');acts.className='cl-acts';if(refresh)acts.appendChild(refresh);clMenu(acts,'Settings','','Settings and tools',rest,'Settings and tools');note.appendChild(acts);
+  const tiles=body.querySelector(':scope > .stats');if(tiles){tiles.dataset.clTab='more';tiles.style.display=CL_TAB==='more'?'':'none';const first=page.querySelector(':scope > [data-cl-tab="more"]');if(first)first.before(tiles);else page.appendChild(tiles);
+    page.querySelectorAll('.cl-tabs button').forEach(b=>{const prev=b.onclick;b.onclick=()=>{prev();tiles.style.display=CL_TAB==='more'?'':'none'}})}
+}
 function cleanRows(body){
   body.querySelectorAll('table.tablelist td>span.acts').forEach(box=>{
     if(box.dataset.clean)return;const kids=[...box.children];if(!kids.some(k=>k.dataset&&k.dataset.live||k.tagName==='A'))return;box.dataset.clean='1';

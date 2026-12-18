@@ -16,7 +16,7 @@ test('Admin clean look: the plan rows regroup the same buttons (Player, Sessions
   const fn = html.slice(html.indexOf('function cleanRows(body){'), html.indexOf('function cleanCard(pid,p){'));
   assert.match(fn, /mkMenu\('Test tools','test','Test tools',tests\)/); assert.match(fn, /\/\^test-\//); assert.match(fn, /cancel\.classList\.add\('danger'\);rest\.push\(cancel\)/); assert.match(fn, /'More actions'/);
   assert.ok(!/innerHTML\s*=\s*`[^`]*data-live/.test(fn), 'it moves the buttons the old look drew; it draws no action button of its own');
-  assert.match(html, /if\(cleanOn\(\)\)cleanRows\(body\);\n  body\.querySelectorAll\('\[data-open\]'\)/);
+  assert.match(html, /if\(cleanOn\(\)\)\{cleanRows\(body\);cleanLive\(note,body\)\}\n  body\.querySelectorAll\('\[data-open\]'\)/);
 });
 test('Admin clean look: the player card has a decision box with real buttons, then Plan, Contact, Money, and History folded', () => {
   const fn = html.slice(html.indexOf('function cleanCard(pid,p){'), html.indexOf('function slugId(s){'));
@@ -27,4 +27,10 @@ test('Admin clean look: the player card has a decision box with real buttons, th
 test('Admin clean look: words the browser writes into the search box while nobody types there are not a search', () => {
   assert.match(html, /if\(cleanOn\(\)&&document\.activeElement!==\$\('#pq'\)\)\{\$\('#pq'\)\.value=state\.playersQ\|\|'';return\}/);
   assert.ok(!/type="password" autocomplete="off"/.test(html), 'the key boxes say new-password, so the browser does not treat the page as a sign-in form');
+});
+test('Admin clean look: the page follows the mockup: tabs (Plans, Players, To charge, More), the settings under one button, nothing removed', () => {
+  const fn = html.slice(html.indexOf('function cleanPage(app){'), html.indexOf('function cleanRows(body){'));
+  for (const t of ["['plans','Plans']", "'Players · '", "'To charge <span", "['more','More']", "'Program ▾'", "clMenu(acts,'Settings'"]) assert.ok(fn.includes(t), t);
+  assert.ok(!/\.remove\(\)/.test(fn), 'parts are moved or hidden under a tab, never removed');
+  assert.match(html, /if\(cleanOn\(\)\)cleanPage\(app\);/);
 });
