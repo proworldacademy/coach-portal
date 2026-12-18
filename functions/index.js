@@ -393,6 +393,10 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* the rain call on one session (brief 2D): any staff member lists today's sessions; the call gives the credits and tells the families */
       /* the coach's roster on the phone (Plan R-014, Dec 17, 2026): the day's sessions, and one tap Present / Late / Absent */
       if (route === 'POST /coach/roster') return send(res, 200, await ATTEND.roster(ctx.db, who, b));
+      /* R-015 walk-in: find a player, add them to today's session with a billing choice, take them off again. Nothing is charged. */
+      if (route === 'POST /coach/roster/search') return send(res, 200, await ATTEND.search(ctx.db, who, b));
+      if (route === 'POST /coach/roster/walkin') { const out = await ATTEND.walkin(ctx.db, who, b); logger.info('roster walk-in', { by: who.email, player: out.player, billing: out.billing }); return send(res, 200, out); }
+      if (route === 'POST /coach/roster/walkout') { const out = await ATTEND.walkout(ctx.db, who, b); logger.info('roster walk-in removed', { by: who.email, id: out.id }); return send(res, 200, out); }
       if (route === 'POST /coach/roster/mark') { const out = await ATTEND.mark(ctx.db, who, b); logger.info('roster mark', { by: who.email, player: out.player, mark: out.mark || 'cleared' }); return send(res, 200, out); }
       if (route === 'POST /coach/rain/sessions') { const r = await SCHED.rainSessions(ctx.db, S.clean(b.date, 12)); return send(res, 200, { date: r.date, sessions: r.sessions, outcomes: SCHED.RAIN_OUT }); }
       if (route === 'POST /coach/rain/call') { const out = await SCHED.rainCall(ctx.db, who, b, schedDeps(ctx.db)); logger.info('rain call', { by: who.email, key: S.clean(b.key, 80), outcome: out.outcome, credits: out.credits, told: out.told }); return send(res, 200, out); }
@@ -745,6 +749,9 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       }
       /* the month as the Admin page shows it: days on court per player and the package sessions left, counted by the engine (read only) */
       if (route === 'GET /admin/monthview') return send(res, 200, await require('./lib/adminview').month(ctx.db, S.clean(req.query.month, 8), String(req.query.packs || '').split(',').slice(0, 80), CAL.todayET()));
+      /* a coach's walk-in on the Admin page: an owner approves a free one; the desk writes down a drop-in billed or a package session taken */
+      if (route === 'POST /admin/walkin/decide') { const out = await ATTEND.decide(ctx.db, who, b); logger.info('walk-in decided', { by: who.email, id: out.id, status: out.status }); return send(res, 200, out); }
+      if (route === 'POST /admin/walkin/settle') { const out = await ATTEND.settle(ctx.db, who, b); logger.info('walk-in settled', { by: who.email, id: out.id, status: out.status }); return send(res, 200, out); }
       /* the coaches' roster marks of one day, shown on the Admin attendance board (read only; anyone who holds the Admin page) */
       if (route === 'GET /admin/coachmarks') return send(res, 200, await ATTEND.marksOn(ctx.db, S.clean(req.query.date, 12)));
       if (route === 'GET /admin/ledger') {
