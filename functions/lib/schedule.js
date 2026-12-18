@@ -206,11 +206,19 @@ async function rentCard(who, deps) { if (who.member || !(deps && deps.card && de
 const cardOut = (c) => (c ? { brand: String(c.brand || 'Card'), last4: String(c.last4) } : null);
 async function rentList(db, who, deps) { const out = { list: await rentMine(db, String(who.email || '').toLowerCase(), CAL.todayET()) }; const c = await rentCard(who, deps); if (c) out.card = cardOut(c); return out; }
 /* Paid: confirmed, and the family and the admin team are told once. */
+/* F-12 (App Testing): the court e-mail carries the way back to the app and an add-to-calendar link. The link opens Google Calendar
+   with the court filled in (Eastern time); nothing personal is in it, only the time and the court. */
+const APP_URL = 'https://proworld-coach-portal.web.app/family';
+function calLink(date, start, durMin, where) {
+  const pad = (n) => String(n).padStart(2, '0'); const st = Math.round(Number(start) * 60); const en = st + Number(durMin || 60);
+  const stamp = (m) => String(date).replace(/-/g, '') + 'T' + pad(Math.floor(m / 60) % 24) + pad(m % 60) + '00';
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('Court at ProWorld Academy') + '&dates=' + stamp(st) + '/' + stamp(en) + '&ctz=America/New_York&location=' + encodeURIComponent((where ? where + ', ' : '') + 'ProWorld Academy, 651 Egret Cir, Delray Beach, FL 33444');
+}
 async function rentPaid(ref, id, x, email, intent, deps, how) {
   await ref.set(Object.assign({ status: 'confirmed', paidAt: CLOCK(), intent: intent || '', payUrl: '' }, how ? { paidWith: how } : {}), { merge: true });
   const when = CC.whenText(x.date, Number(x.start)); const where = COURTS.nameOf(x.court);
   try { if (deps.tellDesk) await deps.tellDesk(`Court rented in the app: ${x.name}, ${when} (${x.dur} min), ${where}. Paid ${usd(x.price)} by card${how ? ' (the card on file)' : ''}.`); } catch (e) { /* nicety */ }
-  try { if (deps.tellFamily) await deps.tellFamily(email, { subject: `Court reserved: ${when}`, text: ['Hello,', '', 'Your court is reserved and paid.', '', `When: ${when} (${x.dur} minutes)`, `Where: ${where}`, `Paid: ${usd(x.price)}${how ? ' with ' + how : ''}`, `Booking ref: ${CC.refOf(id, 'CT')}`, '', 'To cancel, open the app and tap Cancel beside the court. Canceled 24 hours or more before it starts, the card is refunded in full. Later than that it is not refunded.', '', 'ProWorld Academy · 651 Egret Cir, Delray Beach', '(561) 403-0008'].join('\n'), push: { title: 'Court reserved', body: `${when}, ${where}.`, url: '/family', tag: id } }); } catch (e) { /* same */ }
+  try { if (deps.tellFamily) await deps.tellFamily(email, { subject: `Court reserved: ${when}`, text: ['Hello,', '', 'Your court is reserved and paid.', '', `When: ${when} (${x.dur} minutes)`, `Where: ${where}`, `Paid: ${usd(x.price)}${how ? ' with ' + how : ''}`, `Booking ref: ${CC.refOf(id, 'CT')}`, '', 'To cancel, open the app and tap Cancel beside the court. Canceled 24 hours or more before it starts, the card is refunded in full. Later than that it is not refunded.', `Your courts: ${APP_URL}`, `Add to your calendar: ${calLink(x.date, x.start, x.dur, where)}`, '', 'ProWorld Academy · 651 Egret Cir, Delray Beach', '(561) 403-0008'].join('\n'), push: { title: 'Court reserved', body: `${when}, ${where}.`, url: '/family', tag: id } }); } catch (e) { /* same */ }
   return { when, where };
 }
 /* F-101 (Dec 16, 2026): Stripe remembers a request key for 24 hours and refuses the same key with other details. The keys were built from the
@@ -249,7 +257,7 @@ async function rentBook(db, who, body, deps) {
     catch (e) { await ref.set({ status: 'canceled', canceledAt: CLOCK(), canceledBy: 'checkout failed', payError: String((e && (e.code || e.type || e.message)) || '').slice(0, 120) }, { merge: true }); try { await COURTS.release(db, id); } catch (x) { /* next sweep */ } throw S.err(502, 'pay', 'The payment page could not be opened. The court was not reserved. Please try again.'); }
   }
   try { if (deps && deps.tellDesk) await deps.tellDesk(`Court reserved in the app: ${name}, ${when} (${dur} min), ${held.courtName}.`); } catch (e) { /* nicety */ }
-  try { if (deps && deps.tellFamily) await deps.tellFamily(email, { subject: `Court reserved: ${when}`, text: [`Hello${who.name ? ' ' + first(who.name) : ''},`, '', 'Your court is reserved.', '', `When: ${when} (${dur} minutes)`, `Where: ${held.courtName}`, `Booking ref: ${CC.refOf(id, 'CT')}`, '', 'You can cancel it in the app any time before it starts.', '', 'ProWorld Academy'].join('\n'), push: { title: 'Court reserved', body: `${when}, ${held.courtName}.`, url: '/family', tag: id } }); } catch (e) { /* same */ }
+  try { if (deps && deps.tellFamily) await deps.tellFamily(email, { subject: `Court reserved: ${when}`, text: [`Hello${who.name ? ' ' + first(who.name) : ''},`, '', 'Your court is reserved.', '', `When: ${when} (${dur} minutes)`, `Where: ${held.courtName}`, `Booking ref: ${CC.refOf(id, 'CT')}`, '', 'You can cancel it in the app any time before it starts.', `Your courts: ${APP_URL}`, `Add to your calendar: ${calLink(date, start, dur, held.courtName)}`, '', 'ProWorld Academy'].join('\n'), push: { title: 'Court reserved', body: `${when}, ${held.courtName}.`, url: '/family', tag: id } }); } catch (e) { /* same */ }
   return { ok: true, id, time: fmtT(start), courtName: held.courtName };
 }
 /* Back from the payment page: paid means confirmed, and the family and the admin team are told once. */
@@ -438,5 +446,5 @@ async function nightly(db, log) {
 async function planAuto(db, who, body) { if (!who.owner) throw S.err(403, 'owner', 'Only an owner switches the nightly plan.'); await db.doc('settings/courtPlan').set({ auto: body.on === true, by: who.email, at: CLOCK() }, { merge: true }); return { ok: true, auto: body.on === true }; }
 async function planState(db) { try { const s = await db.doc('settings/courtPlan').get(); return { auto: !!(s.exists && (s.data() || {}).auto === true) }; } catch (e) { return { auto: false }; } }
 
-module.exports = { rainSessions, rainCall, RAIN_OUT, scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentKey, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
+module.exports = { calLink, rainSessions, rainCall, RAIN_OUT, scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentKey, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
   _clock: (f) => { CLOCK = f || (() => Date.now()); } };
