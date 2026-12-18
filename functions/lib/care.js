@@ -27,4 +27,15 @@ async function claim(db, sessionId, playerId) {
   await ref.delete();
   return !!c;
 }
-module.exports = { clean, stash, claim };
+/* The parent's own view (Dec 17, 2026): read and change what is on file for a child of theirs. The caller has already checked the
+   child is this parent's. An empty form clears it. */
+async function read(db, playerId) {
+  const snap = await db.doc(`players/${playerId}/private/care`).get(); const d = snap.exists ? (snap.data() || {}) : {};
+  return { name: String(d.emergencyName || ''), phone: String(d.emergencyPhone || ''), notes: String(d.notes || '') };
+}
+async function save(db, playerId, care) {
+  const c = clean(care) || { name: '', phone: '', notes: '' };
+  await db.doc(`players/${playerId}/private/care`).set({ emergencyName: c.name, emergencyPhone: c.phone, notes: c.notes, source: 'family', updatedAt: Date.now() }, { merge: true });
+  return c;
+}
+module.exports = { clean, stash, claim, read, save };
