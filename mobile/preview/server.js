@@ -103,6 +103,8 @@ http.createServer(async (req, res) => {
   if (p === '/api/admin/coachmarks') { try { const AT = require(REPO + '/functions/lib/attend'); const out = await AT.marksOn(FAMDB, new URL(req.url, 'http://x').searchParams.get('date') || '');
       res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); } catch (e) { res.writeHead(e.status || 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.code || 'coachmarks', message: e.message })); } return; }
   /* the coach's roster in the test copy: the real engine on the invented players, as an owner */
+  if (p === '/api/admin/exceptions') { try { const out = await require(REPO + '/functions/lib/exceptions').day(FAMDB, new URL(req.url, 'http://x').searchParams.get('date') || '');
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); } catch (e) { res.writeHead(e.status || 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.code || 'exceptions', message: e.message })); } return; }
   if (p === '/api/admin/comp' || p.startsWith('/api/admin/comp/')) { let raw = ''; for await (const c of req) raw += c; let b = {}; try { b = JSON.parse(raw || '{}'); } catch (e) { b = {}; }
     try { const CP = require(REPO + '/functions/lib/comp'); const who = { email: 'owner@example.test', name: 'Olive Owner', owner: true, admin: true }; const k = p.split('/').pop();
       const out = k === 'set' ? await CP.set(FAMDB, who, b) : k === 'decide' ? await CP.decide(FAMDB, who, b) : k === 'clear' ? await CP.clear(FAMDB, who, b) : await CP.list(FAMDB);

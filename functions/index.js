@@ -465,6 +465,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       const who = await ADMIN.requireStaff(req);
       const stripe = S.stripeFor(key); const b = req.body || {};
       if (req.method === 'POST') res.__audit = (out) => AUDIT.write(ctx.db, who, route, b, out);
+      /* R-029 the daily exceptions screen (read only; the money rows come from the billing data the page already holds) */
+      if (route === 'GET /admin/exceptions') return send(res, 200, await require('./lib/exceptions').day(ctx.db, S.clean(req.query.date, 12)));
       /* R-012 free / guest / tryout: asked by the desk, approved by an owner, never billed for attendance */
       if (route === 'POST /admin/comp/set') return send(res, 200, await require('./lib/comp').set(ctx.db, who, b));
       if (route === 'POST /admin/comp/decide') return send(res, 200, await require('./lib/comp').decide(ctx.db, who, b));
