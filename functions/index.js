@@ -888,6 +888,8 @@ exports.rosterAlerts = onSchedule({ schedule: '*/5 6-21 * * *', timeZone: CAL.TZ
     /* 8:00 PM, once: the sessions still not marked, in one message for Admin */
     const end = await ATTEND.dayEnd(db, Date.now(), { tellDesk: (lines) => NOTIFY.slack(db, 'desk', '*Attendance* — not marked today', lines, { team: 'attendance' }) });
     if (end.sent) logger.info('rosterDayEnd', { date: end.date, sessions: end.sessions.length });
+    /* R-025, 9:00 AM once a day: new players with no coach for 48 hours, in one message for Admin */
+    try { const un = await require('./lib/unassigned').sweep(db, Date.now(), { tellDesk: (lines) => NOTIFY.slack(db, 'desk', '*No coach after 48 hours* — give them one on the Coach Board', lines) }); if (un.sent) logger.info('coachless', { date: un.date, players: un.players.length }); } catch (e) { logger.error('coachless failed', { message: e.message }); }
     if (out.alerted.length) logger.info('rosterAlerts', { date: out.date, sessions: out.alerted.map((a) => a.session + ' ' + a.from), told: out.alerted.reduce((n, a) => n + a.told.length, 0) }); }
   catch (e) { logger.error('rosterAlerts failed', { message: e.message }); }
 });
