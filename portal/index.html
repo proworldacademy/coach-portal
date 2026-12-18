@@ -493,6 +493,8 @@ button.lhead:hover{background:rgba(0,0,0,.04)}
 .roscard{background:#fff;border:1px solid #E3E3DE;border-radius:18px;padding:16px;margin:0 0 22px}.roshead{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}.roshead b{font-size:16px}.roshead span{font-size:12.5px;color:#6B6B66}
 .rosses{border-top:1px solid #EEEEE9}.rostop{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:12px 2px;background:none;border:0;text-align:left;font:inherit;color:#0A0A0A;cursor:pointer}.rostop span{font-size:12.5px;color:#6B6B66;white-space:nowrap}
 .roswalk{padding:10px 2px 2px;border-top:1px dashed #EEEEE9;display:flex;flex-direction:column;gap:8px}.roswalk.open{background:#FAFAF7;border-radius:12px;padding:12px;border:1px solid #E3E3DE;margin-top:8px}.rosq{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:#6B6B66}.rosq input{font:inherit;font-size:16px;padding:10px 12px;border:1px solid #CFCFCA;border-radius:12px;min-height:44px}.roshit{text-align:left;border:1px solid #E3E3DE;background:#fff;border-radius:12px;padding:10px 12px;font:inherit;font-size:14px;font-weight:700;min-height:44px;cursor:pointer}.roshit small{font-weight:400;color:#6B6B66}.rospay{display:flex;flex-wrap:wrap;gap:6px}.rospay .rosb[aria-pressed="true"]{background:#E2FE78;border-color:#0A0A0A}.rosgo{display:flex;gap:12px;align-items:center}.rosb.go{background:#0A0A0A;color:#fff;border-color:#0A0A0A}.rosb.go[disabled]{opacity:.4;cursor:default}.roswho{margin:0;font-size:14px}
+.mplist{display:flex;flex-direction:column;gap:8px;margin-bottom:28px}.mprow{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:10px 16px;align-items:center;background:#fff;border:1px solid #E3E3DE;border-radius:16px;padding:12px 14px}.mpname{display:flex;gap:10px;align-items:center;text-align:left;background:none;border:0;padding:0;font:inherit;cursor:pointer;min-width:0;color:inherit}.mpname b{display:block;font-size:15px}.mpname small{display:block;color:#6B6B66;font-size:12.5px}.mpfacts{display:flex;flex-direction:column;gap:2px;font-size:13px;color:#3A3A36;min-width:0}.mpcall{display:flex;flex-direction:column;gap:6px;align-items:flex-end}.mptel{display:inline-flex;flex-direction:column;align-items:flex-end;min-height:44px;justify-content:center;padding:4px 12px;border:1px solid #0A0A0A;border-radius:12px;font-weight:700;font-size:14px;color:#0A0A0A;text-decoration:none;background:#E2FE78}.mptel small{font-weight:400;font-size:11px;color:#3A3A36}
+@media (max-width:640px){.mprow{grid-template-columns:1fr}.mpcall{align-items:stretch}.mptel{align-items:flex-start}}
 .rosrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 2px;border-top:1px dashed #EEEEE9;flex-wrap:wrap}.rosrow.away{opacity:.55}.rosrow b{font-size:14px}.rosrow small{display:block;font-size:11.5px;color:#6B6B66}
 .rosm{display:flex;gap:6px}.rosb{border:1px solid #CFCFCA;background:#fff;color:#0A0A0A;border-radius:999px;padding:9px 13px;font:inherit;font-size:13px;font-weight:700;min-height:40px;cursor:pointer}
 .rosb[aria-pressed="true"].present{background:#E2FE78;border-color:#0A0A0A}.rosb[aria-pressed="true"].late{background:#F6BE7C;border-color:#0A0A0A}.rosb[aria-pressed="true"].absent{background:#0A0A0A;color:#fff;border-color:#0A0A0A}
@@ -1983,6 +1985,23 @@ const PW_CONFIG = {
   const contactOf = (pid, wk) => S.contacts.find((c) => c.playerId === pid && c.week === wk) || (S.pdata.pid === pid ? S.pdata.contacts.find((c) => c.week === wk) : null) || null;
   const inTouch = (pid, wk) => { const c = contactOf(pid, wk || curWeek()); return !!(c && c.done); };
   const HOW_WORD = { text: 'Text', call: 'Call', person: 'In person' }, WHO_WORD = { parents: 'Parents', player: 'Player', both: 'Parents and player' };
+  /* R-028 My players (Antonio, Dec 18, 2026): for each coach, their own players on one screen: plan, days, sessions left and the
+     parent to call. The phone is a link the coach taps to call. No money: the unpaid flag is for Admin, not for coaches. */
+  const MYP = { data: null, busy: false, at: 0, err: '' };
+  function mypLoad() { if (EDITION !== 'web' || MYP.busy || (MYP.at && Date.now() - MYP.at < 120000)) return; MYP.busy = true;
+    api('myplayers', {}).then((o) => { MYP.data = o && Array.isArray(o.players) ? o : { players: [] }; MYP.err = ''; }, (e) => { MYP.err = (e && e.message) || 'Not loaded.'; }).then(() => { MYP.busy = false; MYP.at = Date.now(); if (S.route.view === 'players') softRender(); }); }
+  const mypTel = (n) => { const d = String(n || '').replace(/[^\d]/g, ''); const t = d.length === 11 && d[0] === '1' ? d.slice(1) : d; return t.length === 10 ? `(${t.slice(0, 3)}) ${t.slice(3, 6)}-${t.slice(6)}` : String(n || ''); };
+  function mypSection(main) {
+    if (EDITION !== 'web') return ''; const d = MYP.data;
+    if (!d) return main ? '' : (MYP.busy ? '' : '');
+    if (!d.players.length) return '';
+    const rows = d.players.map((p) => { const left = p.pack ? `${p.pack.left} of ${p.pack.of} package sessions left` : (p.left === null || p.left === undefined ? '' : `${p.left} ${p.left === 1 ? 'session' : 'sessions'} left this month`);
+      const calls = [p.phone ? { name: p.parent || 'Parent', phone: p.phone } : null].concat(p.more || []).filter(Boolean);
+      return `<div class="mprow"><button type="button" class="mpname" ${goAttr({ view: 'player', pid: p.id })}><span class="ava">${esc(initials(p.name))}</span><span><b>${esc(p.name)}</b><small>${esc([p.program, p.plan].filter(Boolean).join(' · ') || 'No plan on file')}</small></span></button>
+        <div class="mpfacts"><span>${p.days && p.days.length ? esc(p.days.join(' · ')) + (p.time ? ' · ' + esc(p.time) : '') : 'No days on file'}</span>${left ? `<span>${esc(left)}</span>` : ''}</div>
+        <div class="mpcall">${calls.length ? calls.map((c) => `<a class="mptel" href="tel:${esc(c.phone)}"><small>${esc(c.name)}</small>${esc(mypTel(c.phone))}</a>`).join('') : '<span class="muted">No parent phone on file</span>'}</div></div>`; }).join('');
+    return `<div class="sect"><h2>My players</h2><span class="muted">${d.players.length} · plan, days, sessions left, parent to call</span></div><div class="mplist">${rows}</div>`;
+  }
   function contactChip(p) {
     const wk = curWeek(); const c = contactOf(p.id, wk); const on = !!(c && c.done);
     const tip = on ? `In touch this week · ${tickWord(c)}` : 'Nobody has been in touch with this family this week yet';
@@ -3173,14 +3192,16 @@ const PW_CONFIG = {
     const today = a2today() ? `<div class="a2k-today">${a2today()}</div>` : '';
     const mineIds = new Set(mineP.map((p) => p.id)); const log = S.assess.filter((a) => WEB.isDirector || mineIds.has(a.playerId)).slice(0, 8).map((a) => rowAssess(a, true, false)).join('');
     if (S.route.view === 'players') {
+      mypLoad();
       /* Players (the whiteboard, Nov 13): the list of players. A coach sees their own, one line each; a director the groups. */
       const head = `<div class="head"><div><div class="lbl">${WEB.isDirector ? 'Every group' : 'Your players'} · ${day}</div><h1 class="title">Play<em>ers.</em></h1>
         <ul class="sub lines"><li><b class="n">${WEB.isDirector ? act.length : mineP.length}</b> active ${(WEB.isDirector ? act.length : mineP.length) === 1 ? 'player' : 'players'}</li>${WEB.isDirector ? `<li><b class="n">${qd}</b> of ${qt} ${esc(q)} 3-month reports done</li>` : ''}</ul></div></div>`;
       if (EDITION === 'web' && !WEB.isDirector) {
         const rows = mineP.filter(sexOk).sort((a, b) => a.name.localeCompare(b.name)).map((p) => `<button class="rowb" ${goAttr({ view: 'player', pid: p.id })}><div class="who"><span class="ava">${esc(initials(p.name))}</span><div style="min-width:0"><div class="nm">${esc(p.name)}</div><small>${esc(group(p.group).label)}${p.tier ? ' · Tier ' + esc(p.tier) : ''}</small></div></div><div class="chips">${contactChip(p)}${statusBubble(p)}</div></button>`).join('');
+        if (MYP.data && MYP.data.players.length) return `${notice()}${head}${mypSection(true)}`;
         return `${notice()}${head}${sexBar(mineP)}${rows ? `<div class="list">${rows}</div>` : `<div class="empty">${S.loaded.players ? mineP.length ? 'Nobody under ' + (sexPick() === 'm' ? 'Boys' : 'Girls') + ' yet.' : 'No players are on your name yet. A director puts your name on a player’s record.' : 'Loading…'}</div>`}`;
       }
-      return `${notice()}${head}${empty}${EDITION === 'web' ? syncStrip() + notPlacedPanel() : ''}
+      return `${notice()}${head}${empty}${EDITION === 'web' ? syncStrip() + notPlacedPanel() : ''}${mypSection(false)}
         <div class="sect"><h2>Groups</h2><span class="muted">${groups().length} groups · ${act.length} active players</span></div>
         <div class="groups">${cards}</div>
         <div class="sect" style="margin-top:28px"><h2>The numbers</h2></div>
