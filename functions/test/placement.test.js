@@ -30,3 +30,7 @@ test('no late fee on the Admin page (owners, Dec 18, 2026)', () => {
   const admin = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
   assert.ok(!/Run day-5 late-fee check now/.test(admin)); assert.ok(!/\$50 late fee/.test(admin)); assert.match(admin, /lateFee:0,/); assert.match(admin, /no late fee, no automatic hold, no automatic release/); assert.ok(!/Run day-10 pause check now/.test(admin)); assert.match(admin, /If a payment does not go through, we contact you\./);
 });
+test('the Coach Board says "Level B" when a level is saved, and "Orange ball" for a ball (App Testing, Dec 18, row 301)', () => {
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  assert.match(portal, /k === 'tier' \? \(v \? \(BALLS\.includes\(v\) \? v \+ ' ball' : 'Level ' \+ v\) : 'no level'\)/); assert.ok(!/'Tier ' \+ p\.tier/.test(portal));
+});

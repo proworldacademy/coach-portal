@@ -3540,7 +3540,7 @@ const PW_CONFIG = {
   /* Tiers: A, B, C everywhere but the 10 & Under, who go by the colour of the ball (Nov 18, 2026). */
   const BALLS = ['Red', 'Orange', 'Green', 'Yellow'];
   const tiersOf = (gid) => (gid === 'u10' ? BALLS : ['A', 'B', 'C']);
-  const tierText = (p) => (!p || !p.tier ? '' : BALLS.includes(p.tier) ? p.tier + ' ball' : p.group === 'u10' ? '' : 'Tier ' + p.tier);   // a 10 & Under with an old A/B/C shows nothing until someone picks the ball
+  const tierText = (p) => (!p || !p.tier ? '' : BALLS.includes(p.tier) ? p.tier + ' ball' : p.group === 'u10' ? '' : 'Level ' + p.tier);   // a 10 & Under with an old A/B/C shows nothing until someone picks the ball
   function coachList() { return Array.from(new Set(S.players.map((p) => p.coach).concat(S.players.map((p) => p.coach2), S.players.map((p) => p.coach3), NEW_COACHES).filter(Boolean))).filter((c) => !retired(c)).sort(); }
   function addPlayerPanel(gid) {
     const web = EDITION === 'web';
@@ -5105,7 +5105,7 @@ const PW_CONFIG = {
   document.addEventListener('change', async (ev) => {
     const t = ev.target; const k = t.getAttribute && t.getAttribute('data-board-set'); if (!k) return;
     const p = player(t.getAttribute('data-pid')); if (!p || !(EDITION === 'web' && WEB.isDirector)) return; const v = t.value;
-    try { if (k === 'coach') await boardMove(p, v); else await S.db.doc('players/' + p.id).update({ [k]: v, updatedAt: Date.now() }); toast(`${p.name}: ${k === 'coach' ? (v ? 'Coach ' + v : 'no coach') : k === 'coach2' ? (v ? 'with ' + v : 'no second coach') : k === 'tier' ? (v ? v + ' ball' : 'no ball') : (v ? (groups().find((g) => g.id === v) || {}).label || v : 'no group')}.`); }
+    try { if (k === 'coach') await boardMove(p, v); else await S.db.doc('players/' + p.id).update({ [k]: v, updatedAt: Date.now() }); toast(`${p.name}: ${k === 'coach' ? (v ? 'Coach ' + v : 'no coach') : k === 'coach2' ? (v ? 'with ' + v : 'no second coach') : k === 'tier' ? (v ? (BALLS.includes(v) ? v + ' ball' : 'Level ' + v) : 'no level') : (v ? (groups().find((g) => g.id === v) || {}).label || v : 'no group')}.`); }
     catch (e) { toast('Not saved: ' + ((e && e.message) || e)); }
   });
   document.addEventListener('change', async (ev) => {
