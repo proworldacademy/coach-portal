@@ -56,4 +56,15 @@ async function mark(db, who, body, opts) {
   return { ok: true, player: p.id, mark: m, words: MARKS[m] };
 }
 
-module.exports = { roster, mark, MARKS, markId };
+/* What the coaches marked on their phone on one day, for the Admin attendance board (handover item 1, Dec 17, 2026).
+   Read only: the board shows these marks next to its own list and never writes them. No contact details, names and marks only. */
+async function marksOn(db, date) {
+  const d = isDate(date) ? date : CAL.todayET();
+  let rows = []; try { rows = (await db.collection('coachMarks').where('date', '==', d).get()).docs.map((x) => x.data() || {}); } catch (e) { rows = []; }
+  const marks = rows.filter((m) => m && m.player && MARKS[m.mark])
+    .map((m) => ({ player: m.player, name: m.playerName || '', mark: m.mark, words: MARKS[m.mark], session: m.session || '', from: m.from || '', to: m.to || '', away: m.away === true, by: m.byName || '', at: m.at || 0 }))
+    .sort((a, b) => a.at - b.at);
+  return { date: d, marks };
+}
+
+module.exports = { roster, mark, marksOn, MARKS, markId };

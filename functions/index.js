@@ -738,6 +738,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         if (!dry) logger.info('test refunds by owner', { refunded: out.refunded.length, cents: out.cents, by: who.email });
         return send(res, 200, { emails: JOBS.TEST_EMAILS, rows: (dry ? out.found : out.refunded).map((r) => ({ cents: r.cents, description: r.description, date: CAL.dateOfUnixET(r.created) })), cents: out.cents, errors: out.errors.map((e) => e.message) });
       }
+      /* the coaches' roster marks of one day, shown on the Admin attendance board (read only; anyone who holds the Admin page) */
+      if (route === 'GET /admin/coachmarks') return send(res, 200, await ATTEND.marksOn(ctx.db, S.clean(req.query.date, 12)));
       if (route === 'GET /admin/ledger') {
         const pid = S.clean(req.query.player, 60); if (!pid) throw S.err(400, 'player', 'Which player?');
         const today = CAL.todayET(); const month = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? String(req.query.month) : today.slice(0, 7);
