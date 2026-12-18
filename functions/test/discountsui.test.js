@@ -12,3 +12,9 @@ test('Admin, Discounts: a button on Front desk; write a line down; only an owner
   assert.match(fn, /It does not change what a family is charged/); assert.match(fn, /Every discount has an end date/);
   assert.match(fn, /the register behind this screen is not published yet/, 'it says so plainly when the engine has no register yet');
 });
+
+test('Admin, Discounts: a line shows what it would read on the invoice, and says it is not on the charge yet', () => {
+  const fn = html.slice(html.indexOf('async function discountsModal('), html.indexOf('/* Report cards (R-042)'));
+  assert.match(fn, /d\.invoice&&d\.invoice\.text/); assert.match(fn, /Would read on the invoice: /); assert.match(fn, /Not ready for the invoice: /);
+  assert.match(fn, /Not on the charge yet\./); assert.match(fn, /esc\(d\.invoice\.text\)/);
+});

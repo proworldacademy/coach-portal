@@ -7,8 +7,10 @@
    The front desk, administrators and whoever holds Billing can write a line down; it waits for an owner. An owner who writes
    it approves it in the same step. Only an owner approves, declines or ends a line. Nothing is ever deleted: an ended line
    stays in the register with who ended it and why.
-   THIS STEP IS A RECORD ONLY. Nothing here reads or writes Stripe, and no charge changes because a line exists. Putting an
-   approved line on the invoice as a named line is the next step. */
+   THIS IS STILL A RECORD ONLY. Nothing here reads or writes Stripe, and no charge changes because a line exists.
+   Step 2 of 3 (invoiceLine): for a line that is waiting or running, the register also says what it WOULD read on the invoice:
+   the named line, the amount off, what the family pays each month and how many charges on the 1st it covers, worked out from
+   the monthly price on the player's own plan. It is a preview for the owners; putting it on the plan in Stripe is the last step. */
 const S = require('./stripe');
 
 const KINDS = { percent: 'percent off', amount: 'off each month', price: 'a month, set price' };
@@ -49,6 +51,33 @@ function readBody(body, today) {
   const ends = String(b.ends || ''); if (!isDate(ends)) throw S.err(400, 'ends', 'Every discount has an end date.');
   if (today && ends < today) throw S.err(400, 'ends', 'The end date is already past.');
   return { name, kind, value, ends, note: S.clean(b.note, 300) };
+}
+
+/* pure: how many charges on the 1st fall after today and on or before the last day the discount counts */
+function chargesLeft(today, ends) {
+  if (!isDate(today) || !isDate(ends) || ends <= today) return { n: 0, first: '', last: '' };
+  let y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7)); let n = 0, first = '', last = '';
+  for (let i = 0; i < 240; i++) { m++; if (m > 12) { m = 1; y++; } const f = `${y}-${String(m).padStart(2, '0')}-01`; if (f > ends) break; n++; if (!first) first = f; last = f; }
+  return { n, first, last };
+}
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const day1 = (d) => MON[Number(d.slice(5, 7)) - 1] + ' ' + Number(d.slice(8, 10));
+
+/* pure: what a line would read on the invoice of a plan that costs `monthly` dollars a month. A preview: nothing is charged by it.
+   { ok: true, label, off, pays, charges, first, last, text } or { ok: false, text } with the reason in plain words. */
+function invoiceLine(d, monthly, today) {
+  if (!d || !KINDS[d.kind]) return { ok: false, text: '' };
+  const price = Math.round(Number(monthly) * 100); const v = Math.round(Number(d.value) * 100);
+  if (!(price > 0)) return { ok: false, text: 'No monthly plan in the app yet, so there is no invoice to put it on.' };
+  const off = d.kind === 'percent' ? Math.round(price * Number(d.value) / 100) : d.kind === 'amount' ? v : price - v;
+  if (d.kind === 'price' && v >= price) return { ok: false, text: `The set price ${money(v / 100)} is not below the plan's ${money(price / 100)} a month.` };
+  if (off >= price) return { ok: false, text: `That takes off the whole ${money(price / 100)} plan. A player who pays nothing is set as Free, guest or tryout instead.` };
+  if (!(off > 0)) return { ok: false, text: '' };
+  const c = chargesLeft(today, d.ends); if (!c.n) return { ok: false, text: 'No charge on the 1st is left before its end date.' };
+  const label = wordsOf(d); const pays = (price - off) / 100;
+  const when = c.n === 1 ? `1 charge (${day1(c.first)})` : `${c.n} charges (${day1(c.first)} to ${day1(c.last)})`;
+  return { ok: true, label, off: off / 100, pays, charges: c.n, first: c.first, last: c.last,
+    text: `${d.name || 'Discount'}, ${money(off / 100)} off. Pays ${money(pays)} a month instead of ${money(price / 100)}, for ${when}.` };
 }
 
 async function add(db, who, body, today, now) {
@@ -92,7 +121,12 @@ async function end(db, who, body, now) {
 async function list(db, today, player) {
   let rows = []; try { rows = (await db.collection('discounts').get()).docs.map((x) => Object.assign({ id: x.id }, x.data() || {})); } catch (e) { rows = []; }
   const pid = S.clean(player, 60); if (pid) rows = rows.filter((d) => d.player === pid);
-  const out = rows.filter((d) => KINDS[d.kind]).map((d) => ({ id: d.id, player: d.player || '', name: d.playerName || '', discount: d.name || '', kind: d.kind, value: Number(d.value) || 0, words: wordsOf(d), ends: d.ends || '', note: d.note || '',
+  /* the monthly price on each player's own plan, for the invoice preview of the lines that are waiting or running */
+  const plans = {}; for (const id of Array.from(new Set(rows.filter((d) => KINDS[d.kind] && ['waiting', 'running', 'ending_soon'].includes(stateOf(d, today))).map((d) => d.player).filter(Boolean)))) {
+    try { const s = await db.doc('players/' + id).get(); const en = (s.exists && (s.data() || {}).enroll) || {}; plans[id] = en.subscription ? Number(en.monthly) || 0 : 0; } catch (e) { plans[id] = null; }
+  }
+  const preview = (d) => { const st = stateOf(d, today); if (!['waiting', 'running', 'ending_soon'].includes(st) || plans[d.player] == null) return null; const x = invoiceLine(d, plans[d.player], today); return x.text ? x : null; };
+  const out = rows.filter((d) => KINDS[d.kind]).map((d) => ({ invoice: preview(d), id: d.id, player: d.player || '', name: d.playerName || '', discount: d.name || '', kind: d.kind, value: Number(d.value) || 0, words: wordsOf(d), ends: d.ends || '', note: d.note || '',
     state: stateOf(d, today), daysLeft: d.ends && today ? daysBetween(today, d.ends) : null, askedBy: d.askedByName || '', approvedBy: d.status === 'approved' || d.status === 'ended' ? (d.decidedByName || '') : '', endedBy: d.endedByName || '', endedNote: d.endedNote || '' }));
   const rank = { waiting: 0, expired: 1, ending_soon: 2, running: 3, declined: 4, ended: 5 };
   out.sort((a, b) => (rank[a.state] - rank[b.state]) || String(a.ends).localeCompare(String(b.ends)) || a.name.localeCompare(b.name));
@@ -100,4 +134,4 @@ async function list(db, today, player) {
   return { today: today || '', lines: out, counts };
 }
 
-module.exports = { add, decide, end, list, wordsOf, stateOf, readBody, KINDS, SOON_DAYS };
+module.exports = { add, decide, end, list, wordsOf, stateOf, readBody, invoiceLine, chargesLeft, KINDS, SOON_DAYS };
