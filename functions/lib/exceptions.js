@@ -69,8 +69,10 @@ async function day(db, date, now) {
     .concat(walk.filter((w) => w.status === 'needs_approval').map((w) => ({ kind: 'walkin', id: w._id, player: w.pid || '', name: w.name || '', words: 'Free walk-in', by: w.byName || '', note: (w.session || '') + ' ' + (w.from || '') })));
 
   const duplicates = duplicatesOf(players);
-  return { date: d, today: t.date, notBooked, noPlan, unmarked, unapproved, duplicates,
-    counts: { notBooked: notBooked.length, noPlan: noPlan.length, unmarked: unmarked.length, unapproved: unapproved.length, duplicates: duplicates.length } };
+  /* R-024: the active players with no assigned coach, no group or no level */
+  const unplaced = require('./placement').gaps(players);
+  return { date: d, today: t.date, notBooked, noPlan, unmarked, unapproved, duplicates, unplaced,
+    counts: { notBooked: notBooked.length, noPlan: noPlan.length, unmarked: unmarked.length, unapproved: unapproved.length, duplicates: duplicates.length, unplaced: unplaced.players.length } };
 }
 
 module.exports = { day, duplicatesOf };

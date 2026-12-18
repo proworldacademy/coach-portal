@@ -60,7 +60,7 @@ test('names that look like the same player', () => {
 test('one answer: counts for each kind, no contact details, no amounts, nothing written', async () => {
   const db = fakeDb(Object.assign(base(), { 'players/a/private/contact': { guardian: 'Pat A', phone: '5615550101', email: 'pat@x.test' } }));
   const out = await EX.day(db, DAY, NOW);
-  assert.deepEqual(Object.keys(out.counts).sort(), ['duplicates', 'noPlan', 'notBooked', 'unapproved', 'unmarked']);
+  assert.deepEqual(Object.keys(out.counts).sort(), ['duplicates', 'noPlan', 'notBooked', 'unapproved', 'unmarked', 'unplaced']);
   const txt = JSON.stringify(out); for (const k of ['5615550101', 'pat@x.test', 'Pat A', 'amount', 'cents']) assert.ok(!txt.includes(k), k);
   assert.equal(db._writes.length, 0);
 });

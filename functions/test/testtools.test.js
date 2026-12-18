@@ -17,7 +17,7 @@ test('the owners-only test tools are drawn only for an owner', () => {
   assert.ok(gate > 0);
   for (const [btn] of OWNER_TOOLS) {
     assert.ok(gated.includes(`data-live="${btn}"`), btn);
-    assert.equal(html.split(`data-live="${btn}"`).length - 1, btn === 'test-step' ? 2 : 1, btn);
+    assert.equal(html.split(`data-live="${btn}"`).length - 1, 1, btn);   // the day-5 late-fee button went with the late fee (owners, Dec 18, 2026, row 293): one test-step button is left, the day-10 pause
   }
 });
 
