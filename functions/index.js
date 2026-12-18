@@ -448,6 +448,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* R-042: the end-of-semester report card, written by the coach here; Admin releases it to the parent (POST /admin/reportcard/release) */
       if (route === 'POST /coach/reportcards') return send(res, 200, await require('./lib/reportcard').mine(ctx.db, who));
       if (route === 'POST /coach/reportcards/save') { const out = await require('./lib/reportcard').save(ctx.db, who, b, CAL.todayET()); logger.info('report card written', { by: who.email, player: out.card.player, term: out.card.term }); return send(res, 200, out); }
+      /* R-045: what the coach said, sorted into the three lines; a draft only, nothing is saved or sent */
+      if (route === 'POST /coach/weeknotes/draft') { try { return send(res, 200, await ASSISTANT.noteDraft(ctx.db, b.said, b.kid)); } catch (e) { if (e && e.detail) e.message = `${e.message} [${e.detail}]`; throw e; } }
       if (route === 'POST /coach/weeknotes/overview') { if (!(who.owner || who.admin || who.director)) throw S.err(403, 'director', 'Directors and owners only.'); return send(res, 200, await require('./lib/weeknote').overview(ctx.db, CAL.todayET())); }
       if (route === 'POST /coach/weeknotes/notify') { const out = await require('./lib/weeknote').setNotify(ctx.db, who, b); logger.info('weekly notes to families switch', { by: who.email, on: out.on }); return send(res, 200, out); }
       if (route === 'POST /coach/roster/search') return send(res, 200, await ATTEND.search(ctx.db, who, b));
