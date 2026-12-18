@@ -314,7 +314,7 @@ function validate(){const app=$('#app');let ok=true;const fields={'player.first'
 function onFile(){return !!(FAM&&FAM.cardInfo&&FAM.cardInfo.last4&&e.kind&&e.kind!=='semester'&&e.kind!=='trial'&&String(e.parent.email||'').trim().toLowerCase()===String((FAM.parent||{}).email||'').toLowerCase())}
 function payWord(){const c=FAM.cardInfo;return 'Pay with '+c.brand+' •••• '+c.last4}
 async function post(url,body,auth){const h={'Content-Type':'application/json'};if(auth){const u=firebase.auth().currentUser;if(!u)throw new Error('Sign in again to use the card on file.');h.Authorization='Bearer '+await u.getIdToken()}
-  let r;try{r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body)})}catch(x){if(auth)throw new Error('No connection just now. Nothing was charged. Tap again.');await new Promise(z=>setTimeout(z,900));r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body)})}   // the payment page: one more try on a dropped connection (it charges nothing by itself)
+  let r;try{r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body)})}catch(x){if(auth){const ne=new Error('lost');ne.code='net';throw ne}await new Promise(z=>setTimeout(z,900));r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body)})}   // the payment page: one more try on a dropped connection (it charges nothing by itself)
   const out=await r.json().catch(()=>({error:true}));if(!r.ok||out.error){const er=new Error(out.message||'Could not start the payment.');er.code=out.error||out.code||'';throw er}return out}
 function pay(btn,other){
   if(busy||!validate())return;
@@ -324,8 +324,17 @@ function pay(btn,other){
   const inApp=onFile()&&!other;const word=btn.textContent;
   busy=true;btn.disabled=true;btn.innerHTML=inApp?'<span class="spin"></span> Charging your card…':'<span class="spin"></span> Opening secure payment…';
   const done=()=>{busy=false;btn.disabled=false;btn.textContent=word};
-  if(inApp){post('/api/family/enroll/pay',body,true).then(out=>{try{sessionStorage.setItem('pw-enroll-done',JSON.stringify(Object.assign({at:Date.now(),email:e.parent.email},out)))}catch(x){/* the page below still says it */}location.href='/enroll/done?a=1'})
-    .catch(err=>{done();const m=err.message||'The card was not charged.';if(/already charged/i.test(m)){e.again=true;btn.textContent='Yes, charge again'}toast(m);const n=document.querySelector('.stripe-note');if(n){n.textContent=m+(/nothing was charged/i.test(m)?'':' Nothing was charged.');n.style.color='#B3261E';n.style.fontWeight='700'}});return}
+  /* The answer can be lost on the way back after the card was charged (Dec 18, 2026: the page said "Nothing was charged" after a
+     charge that went through). The same request, with its own key, is sent again: the engine never charges it twice, and when it
+     says the plan is already running or the charge is already there, the first one went through. If no answer comes at all, the
+     page says it does not know, and never "nothing was charged". */
+  const payOnFile=async()=>{for(let n=0;;n++){try{return await post('/api/family/enroll/pay',body,true)}catch(er){
+    if(n>0&&(er.code==='already'||/already (charged|has a running)/i.test(er.message||'')))return {recovered:true};
+    if(er.code!=='net')throw er;
+    if(n>=2){const u=new Error('The connection dropped before the answer came back. Open Billing in your account to see if the card was charged before you pay again.');u.code='unknown';throw u}
+    btn.innerHTML='<span class="spin"></span> Still working…';await new Promise(z=>setTimeout(z,1800))}}};
+  if(inApp){payOnFile().then(out=>{try{sessionStorage.setItem('pw-enroll-done',JSON.stringify(Object.assign({at:Date.now(),email:e.parent.email},out)))}catch(x){/* the page below still says it */}location.href='/enroll/done?a=1'})
+    .catch(err=>{done();const m=err.message||'The card was not charged.';if(/already charged/i.test(m)){e.again=true;btn.textContent='Yes, charge again'}toast(m);const n=document.querySelector('.stripe-note');if(n){n.textContent=m+(/nothing was charged/i.test(m)||err.code==='unknown'?'':' Nothing was charged.');n.style.color='#B3261E';n.style.fontWeight='700'}});return}
   post('/api/checkout',body,false).then(out=>{location.href=out.url})
   .catch(err=>{done();toast(err.message||'Could not start the payment. Call (561) 403-0008.')});
 }
