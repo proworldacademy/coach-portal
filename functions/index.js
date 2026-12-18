@@ -766,11 +766,12 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         let coupon = pct > 0 ? 'ready' : 'off'; if (pct > 0) { try { await CHECKOUT.siblingCoupon(stripe, pct); } catch (e) { coupon = 'Stripe did not accept the coupon: ' + String(e.message || e.type || '').slice(0, 240); logger.error('sibling coupon refused', { type: e.type, message: e.message }); } }
         return send(res, 200, { percent: pct, standard: base, coupon });
       }
-      /* R-031 (Dec 18, 2026): a refund by Admin, with a reason. Owners only until the owners say who else may refund.
+      /* R-031 (Dec 18, 2026): a refund by Admin, with a reason. Owners and administrators (owner decision, Dec 18, 8:49 AM:
+         "Owners and administrators for the refunds"). Nobody else: not the front desk, not the Billing page alone.
          charges: one family's paid lines, to pick from. refund: ask:true shows what would go back; without it the money goes back,
          the refund is written down and the family is e-mailed. log: every refund made here. */
       if (route === 'POST /admin/refund/charges' || route === 'POST /admin/refund' || route === 'GET /admin/refunds') {
-        if (!who.owner) throw S.err(403, 'owner', 'Refunds are made by the owners.');
+        if (!(who.owner || who.admin)) throw S.err(403, 'refund', 'Refunds are made by the owners and the administrators.');
         if (route === 'GET /admin/refunds') return send(res, 200, { rows: await REFUNDS.log(ctx.db, 200) });
         const email = S.clean(b.email, 200).toLowerCase(); if (!email) throw S.err(400, 'family', 'Which family? Give the e-mail of the parent.');
         if (route === 'POST /admin/refund/charges') { const found = await FAMILY.findPlayers(ctx.db, stripe, email); const names = {}; (found.players || []).forEach((p) => { names[p.id] = p.name; }); const act = await BILLING.activity(stripe, found.customers, { names }); return send(res, 200, { email, items: (act.items || []).map((x) => ({ id: x.id, date: x.date, label: x.label, player: x.player, cents: x.cents, refunded: x.refunded || 0, status: x.status })) }); }
