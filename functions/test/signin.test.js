@@ -78,15 +78,15 @@ test('text code: an unknown e-mail, no number on file, or texting off all answer
   }
 });
 
-test('text code: a team login is refused, and e-mail and text share the three-codes limit', async () => {
+test('text code: a team login is refused; three texts in fifteen minutes, and they do not use up the e-mail codes', async () => {
   await assert.rejects(() => SIGNIN.startText(fakeDb({}), textDeps({ isTeam: async () => true }), 'coach@example.com'), /team login/);
-  const db = fakeDb({}); const d = textDeps(); const mails = [];
-  await SIGNIN.startText(db, d, 'parent@example.com');
-  await SIGNIN.start(db, { isTeam: async () => false, onFile: async () => true, mail: async (m) => mails.push(m), now: () => 1000100, code: () => '654321' }, 'parent@example.com');
-  await SIGNIN.startText(db, d, 'parent@example.com');
-  await assert.rejects(() => SIGNIN.startText(db, d, 'parent@example.com'), /just sent/);
-  await assert.rejects(() => SIGNIN.start(db, { isTeam: async () => false, onFile: async () => true, mail: async () => {}, now: () => 1000200 }, 'parent@example.com'), /just sent/);
-  assert.equal(d.sent.length, 2); assert.equal(mails.length, 1);
+  const db = fakeDb({}); const d = textDeps(); const mails = []; const mailDeps = (t) => ({ isTeam: async () => false, onFile: async () => true, mail: async (m) => mails.push(m), now: () => t, code: () => '654321' });
+  await SIGNIN.startText(db, d, 'parent@example.com'); await SIGNIN.startText(db, d, 'parent@example.com'); await SIGNIN.startText(db, d, 'parent@example.com');
+  await assert.rejects(() => SIGNIN.startText(db, d, 'parent@example.com'), /text was just asked/);
+  await SIGNIN.start(db, mailDeps(1000100), 'parent@example.com'); await SIGNIN.start(db, mailDeps(1000200), 'parent@example.com'); await SIGNIN.start(db, mailDeps(1000300), 'parent@example.com');
+  await assert.rejects(() => SIGNIN.start(db, mailDeps(1000400), 'parent@example.com'), /just sent/);
+  await assert.rejects(() => SIGNIN.startText(db, d, 'parent@example.com'), /text was just asked/, 'the e-mail codes did not reset the text count');
+  assert.equal(d.sent.length, 3); assert.equal(mails.length, 3);
 });
 
 test('text code: a failed text does not cancel a code already sent by e-mail', async () => {
