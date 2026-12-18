@@ -34,3 +34,7 @@ test('the Coach Board says "Level B" when a level is saved, and "Orange ball" fo
   const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
   assert.match(portal, /k === 'tier' \? \(v \? \(BALLS\.includes\(v\) \? v \+ ' ball' : 'Level ' \+ v\) : 'no level'\)/); assert.ok(!/'Tier ' \+ p\.tier/.test(portal));
 });
+test('the Coach Portal says Level, not Tier, on the player page and in the edit form (App Testing, Dec 18, row 305)', () => {
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  assert.ok(!/· Tier '/.test(portal)); assert.ok(!/<label for="[ae]p_tier">Tier<\/label>/.test(portal)); assert.match(portal, /<label for="ep_tier">Level<\/label>/);
+});
