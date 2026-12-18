@@ -24,3 +24,7 @@ test('Admin clean look: the player card has a decision box with real buttons, th
   assert.match(fn, /c\.status==='needs_approval'/); assert.match(fn, /yes\.className='btn sm'/); assert.match(fn, /mk\('details'\)/); assert.match(fn, /hold\.classList\.add\('pc-hold'\)/);
   assert.match(html, /if\(cleanOn\(\)\)cleanCard\(pid,p\);\n  smsPlayerBlock\(pid\);/);
 });
+test('Admin clean look: words the browser writes into the search box while nobody types there are not a search', () => {
+  assert.match(html, /if\(cleanOn\(\)&&document\.activeElement!==\$\('#pq'\)\)\{\$\('#pq'\)\.value=state\.playersQ\|\|'';return\}/);
+  assert.ok(!/type="password" autocomplete="off"/.test(html), 'the key boxes say new-password, so the browser does not treat the page as a sign-in form');
+});
