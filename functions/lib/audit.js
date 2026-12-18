@@ -18,6 +18,7 @@ const WORDS = {
   'sms/optin': 'Changed a text consent', 'sms/optin-roster': 'Opted in the families on file', 'sms/hide': 'Removed a message from the list', 'sms/thread': 'Archived a text thread',
   'lesson/booked': 'Booked a private', 'lesson/cancelled': 'Canceled a private', 'family-privates/done': 'Marked a family private done', 'family-privates/mark': 'Marked a family private',
   'comp/set': 'Flagged a player free, guest or tryout', 'comp/decide': 'Decided a free, guest or tryout player', 'comp/clear': 'Took the free, guest or tryout flag off',
+  'discounts/add': 'Wrote a named discount in the register', 'discounts/decide': 'Decided a named discount', 'discounts/end': 'Ended a named discount',
   'court-holds': 'Changed a court hold', 'walkin/decide': 'Decided a free walk-in', 'walkin/settle': 'Settled a walk-in', 'attendance/alerts': 'Switched the attendance reminder',
   'users/ensure': 'Created a sign-in', 'users/reset': 'Sent a sign-in reset', 'users/password': 'Set a sign-in password', inapp: 'Changed an in-app account', 'inapp/invite': 'Invited a family to the app',
   'pbp/apply': 'Imported from Play by Point', 'monday/import': 'Imported contacts', 'renewals/approve': 'Approved renewals', 'renewals/settings': 'Switched renewal approval on or off', 'switch/update': 'Updated the Play by Point switch list', 'switch/import': 'Imported the Play by Point switch list',
