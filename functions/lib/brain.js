@@ -20,6 +20,8 @@ const CAT = require('./catalog');
 
 const DOC = 'settings/brain';
 const MAX_NOTES = 6000, MAX_LEARNED = 80, MAX_OPEN = 40;
+/* one length for a taught answer, everywhere (owner, Dec 18, 2026): the box stops there, the engine keeps no more, the assistants read all of it */
+const MAX_ANSWER = 500;
 /* the make-up rule every assistant tells (owner, Dec 15, 2026); the hour is read from billing-rules.json so the app and the assistants never disagree */
 const MK = (require('../billing-rules.json').makeup) || {}; const MK_H = Number(MK.cancel_by_hour) || 18; const MK_BY = `${MK_H % 12 === 0 ? 12 : MK_H % 12} ${MK_H < 12 ? 'AM' : 'PM'} the day before`;
 /* The private rates (owner, Dec 16, 2026: "she can, because that is available in the app: anybody can pick a coach and see the price").
@@ -67,7 +69,7 @@ function text(b, today) {
     f.court,
     'POLICIES: ' + POLICIES,
     b.notes ? 'NOTES FROM MANAGEMENT (these win over anything above when they differ):\n' + clip(b.notes, MAX_NOTES) : '',
-    (b.learned || []).length ? 'ANSWERS MANAGEMENT TAUGHT (give these when the question matches):\n' + b.learned.slice(0, MAX_LEARNED).map((x) => `· Q: ${clip(x.q, 200)}\n  A: ${clip(x.a, 500)}`).join('\n') : '',
+    (b.learned || []).length ? 'ANSWERS MANAGEMENT TAUGHT (give these when the question matches):\n' + b.learned.slice(0, MAX_LEARNED).map((x) => `· Q: ${clip(x.q, 200)}\n  A: ${clip(x.a, MAX_ANSWER)}`).join('\n') : '',
     /* F-93 (Dec 16, 2026): answers written before the owners allowed the rates still said "prices come from Admin", and a note or a taught answer
        wins over the list, so she kept refusing. The owners' rule is said last, where it is read last. */
     RATES_ON && (b.notes || (b.learned || []).length) ? 'PRIVATE LESSON RATES, THE RULE IN FORCE (owners, Dec 16, 2026): when someone asks what a private lesson costs, state the rates by coach from POLICIES. A note or a taught answer above that says private prices come from Admin, are handled by Admin or cannot be quoted was written before this rule and no longer applies. A note or a taught answer that gives a different rate for a named coach still wins for that coach.' : ''
@@ -86,7 +88,7 @@ async function wonder(db, q, src) {
 async function admin(db, who, body) {
   body = body || {}; const act = S.clean(body.action, 20); const b = await get(db, true);
   if (act === 'save') { const notes = String(body.notes || '').replace(/\r/g, '').trim(); if (notes.length > MAX_NOTES) throw S.err(400, 'long', 'That is too long: keep it under ' + MAX_NOTES + ' characters.'); await put(db, { notes, learned: b.learned, open: b.open }, who); }
-  else if (act === 'teach') { const q = clip(body.q, 240), a = clip(body.a, 600); if (!q || !a) throw S.err(400, 'what', 'The question and the answer.');
+  else if (act === 'teach') { const q = clip(body.q, 240), a = clip(body.a, MAX_ANSWER + 1); if (!q || !a) throw S.err(400, 'what', 'The question and the answer.'); if (a.length > MAX_ANSWER) throw S.err(400, 'long', 'That answer is too long: keep it under ' + MAX_ANSWER + ' characters, or press Clean up.');
     const learned = [{ id: id(), q, a, at: Date.now(), by: who.email }].concat(b.learned).slice(0, MAX_LEARNED); await put(db, { notes: b.notes, learned, open: b.open.filter((x) => x.id !== S.clean(body.id, 20)) }, who); }
   else if (act === 'forget') { const k = S.clean(body.id, 20); await put(db, { notes: b.notes, learned: b.learned.filter((x) => x.id !== k), open: b.open.filter((x) => x.id !== k) }, who); }
   else throw S.err(400, 'action', 'Which action?');
@@ -128,6 +130,6 @@ async function review(db, now) {
 }
 /* One line for the Monday note to the owners. */
 function headline(r) { return `AI review, last 7 days: ${r.total} question${r.total === 1 ? '' : 's'} (${r.app} in the app, ${r.web} on the website and messages), ${r.toAdmin} sent to Admin, ${r.unansweredAll} waiting for an answer from you. Open the Dashboard.`; }
-async function view(db) { const b = await get(db, true); return { notes: b.notes, learned: b.learned, open: b.open, at: b.at, max: MAX_NOTES }; }
+async function view(db) { const b = await get(db, true); return { notes: b.notes, learned: b.learned, open: b.open, at: b.at, max: MAX_NOTES, maxAnswer: MAX_ANSWER }; }
 
-module.exports = { get, text, catalog, wonder, admin, view, note, review, headline, topicOf, POLICIES, TAGLINE, _reset: () => { cache = { at: 0, data: null }; } };
+module.exports = { get, text, catalog, wonder, admin, view, note, review, headline, topicOf, POLICIES, TAGLINE, MAX_ANSWER, _reset: () => { cache = { at: 0, data: null }; } };
