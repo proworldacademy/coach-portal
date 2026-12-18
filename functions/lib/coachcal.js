@@ -163,9 +163,10 @@ const HOUR_USD = Number(((CAL.RULES || {}).privates || {}).hour_usd) || 0;
 /* The app shows a coach the short way ("Mauri P.", "ET D.", "Eric"), Play by Point the long way ("Mauricio Paiva"). A coach matches
    on the first name, and on the last name or its initial when the app gives one (Dec 16, 2026: the first version matched full names only and every coach showed the default). */
 const nameParts = (s) => { const w = String(s || '').trim().split(/\s+/).filter(Boolean); return { first: fold(w[0]), last: w.length > 1 ? fold(w[w.length - 1]) : '' }; };
-const BY_COACH = (((CAL.RULES || {}).privates || {}).by_coach || []).map((x) => ({ names: (x.names || []).map(nameParts), usd: Number(x.hour_usd) || 0 }));
+const BY_COACH = (((CAL.RULES || {}).privates || {}).by_coach || []).map((x) => ({ names: (x.names || []).map(nameParts), usd: Number(x.hour_usd) || 0, test: x.test === true }));
 function hourOf(coach) { const c = nameParts(coach); if (!c.first) return HOUR_USD;
-  const hit = BY_COACH.find((x) => x.names.some((n) => n.first === c.first && (!c.last || (c.last.length === 1 ? n.last[0] === c.last : n.last === c.last))));
+  /* a test entry (the App Testing coach, Dec 18, 2026) matches on the full name only, so it can never give its price to a real coach */
+  const hit = BY_COACH.find((x) => x.names.some((n) => x.test ? (n.first === c.first && n.last === c.last) : (n.first === c.first && (!c.last || (c.last.length === 1 ? n.last[0] === c.last : n.last === c.last)))));
   return hit && hit.usd ? hit.usd : HOUR_USD; }
 function centsOf(dur, coach) { const H = hourOf(coach); return H ? Math.round(H * 100 * (Number(dur) || 60) / 60) : 0; }
 function priceOf(dur, coach) { const H = hourOf(coach); if (!H) return ''; const v = H * (Number(dur) || 60) / 60; return '$' + (Number.isInteger(v) ? v : v.toFixed(2)); }

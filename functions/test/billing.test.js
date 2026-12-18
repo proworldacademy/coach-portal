@@ -699,3 +699,11 @@ test('R-009 duplicate-charge guard: the same child, the same day, the same amoun
   const st2 = fakeStripe({ prices: PRICES, products: PRODUCTS }); const c2 = await S.findOrCreateCustomer(st2, family.parent); st2.charges = { list: async () => ({ data: [was()] }) };
   const again = await CHECKOUT.payMonthlyOnFile(st2, Object.assign({}, body, { idempotency: 'dup3', again: true }), {}, { customer: c2.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' }); assert.ok(again.paid > 0, 'the second confirmation goes through');
 });
+
+test('the test coach price is for the full name "Coach Test" only, and Olivia never states it', () => {
+  const C = require('../lib/coachcal');
+  assert.equal(C.centsOf(60, 'Coach Test'), 1000);
+  for (const n of ['Coach', 'Coach T.', 'Test', 'Mauri P.', 'Eric', 'Petr P.', 'Xavier']) assert.notEqual(C.centsOf(60, n), 1000, n);
+  assert.equal(C.centsOf(60, 'Mauri P.'), 12000); assert.equal(C.centsOf(60, 'Kam T.'), 10000);
+  assert.equal(JSON.stringify(require('../lib/brain')).includes('Coach Test'), false);
+});
