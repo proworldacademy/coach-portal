@@ -122,11 +122,15 @@ async function settle(db, who, body) {
   return { ok: true, id: wid, status: w.status === 'to_bill' ? 'billed' : 'taken' };
 }
 
-/* R-016 (Antonio, Dec 17, 2026): a roster nobody has touched 15 minutes after the session started is said out loud, once:
-   the coaches of that session hear it on their phone, and the Admin attendance page shows the session as not marked.
+/* R-016 (Antonio, Dec 17, 2026): a roster nobody has touched 20 minutes after the session started is said, once,
+   to the coaches of that session on their phone. Admin hears at the end of the day (dayEnd).
    Quiet when: any player is marked, the session got a rain call, the Admin page already posted a list that day for one of its
    players, or everybody told the academy they are not coming. Pure of the clock: `now` is given. deps: tellCoach(name, text), tellDesk(text). */
-const ALERT_AFTER = 0.25;      // hours after the start
+/* Antonio, Dec 17, 2026, 10:46 PM: "do a 20-minute attendance reminder… I wouldn't send it to the admin until the end of the day,
+   just to make sure that, if there are any adjustments, fewer people are late." So: the coach is reminded 20 minutes in; Admin
+   hears nothing during the day and gets one summary at 8:00 PM of the sessions still not marked. */
+const ALERT_AFTER = 20 / 60;   // hours after the start
+const DAY_END = 20;            // 8:00 PM Eastern: the one summary for Admin
 const ALERT_UNTIL = 3;         // hours after the start: later than this the day's review catches it, nobody is buzzed
 /* The alert is OFF until an owner switches it on (settings/attendance.alerts): it messages real coaches, so it starts the day the
    owners have told the coaches that attendance is marked on the phone. */
@@ -157,10 +161,31 @@ async function sweep(db, now, deps) {
     const text = `Attendance is not marked yet: ${s.label}, ${s.from}. Open Calendar, Today's roster, and tap Present, Late or Absent.`;
     await ref.set({ date, key: s.key, session: s.label, from: s.from, to: s.to, coaches, expected: expected.length, at: now || Date.now() });   // written first: an alert is never sent twice
     const told = []; for (const c of coaches) { try { const h = deps && deps.tellCoach ? await deps.tellCoach(c, text) : null; if (h && h.how && h.how !== 'none') told.push(c); } catch (e) { /* next coach */ } }
-    try { if (deps && deps.tellDesk) await deps.tellDesk(`${s.label}, ${s.from}: the roster is not marked 15 minutes in` + (coaches.length ? ` (${coaches.join(', ')})` : ' (no coach on these players)') + '.'); } catch (e) { /* the page still shows it */ }
+    /* Admin is not told now: the coach has the rest of the day to mark it (see dayEnd) */
     await ref.set({ told }, { merge: true });
     out.alerted.push({ key: s.key, session: s.label, from: s.from, coaches, told });
   }
+  return out;
+}
+
+/* The end of the day, once: the sessions of today that still have no mark, in one message for Admin. Same quiet rules as the
+   reminder; a day with nothing left unmarked sends nothing. */
+async function dayEnd(db, now, deps) {
+  const t = CC.nowET(now); const date = t.date; const out = { date, sent: false, sessions: [] };
+  if (t.h < DAY_END || !(await alertsOn(db)) || !CAL.isTrainingDay(date)) return out;
+  const ref = db.doc('rosterAlerts/' + date + '_day'); if ((await ref.get()).exists) return out;
+  const r = await SCHED.rainSessions(db, date); const byId = new Map((await CC.roster(db)).map((p) => [p.id, p]));
+  const get = async (q) => { try { return (await q.get()).docs.map((d) => d.data() || {}); } catch (e) { return []; } };
+  const [marks, days, sheets] = await Promise.all([get(db.collection('coachMarks').where('date', '==', date)), get(db.collection('familyDays').where('date', '==', date)), get(db.collection('sheets').where('date', '==', date))]);
+  const away = new Set(days.filter((d) => d.kind === 'away').map((d) => d.player));
+  const posted = new Set(); for (const sh of sheets) { if (!sh || !sh.posted || !sh.courts) continue; for (const c of Object.keys(sh.courts)) for (const e of (sh.courts[c] || [])) if (e && e.pid) posted.add(e.pid); }
+  const called = new Set(r.sessions.filter((x) => x.called).map((x) => x.key));
+  for (const s of r._full) { const expected = s.players.filter((p) => !away.has(p.id));
+    if (!expected.length || called.has(s.key) || marks.some((m) => m.key === s.key) || expected.some((p) => posted.has(p.id))) continue;
+    out.sessions.push({ key: s.key, session: s.label, from: s.from, coaches: [...new Set(expected.map((p) => String((byId.get(p.id) || {}).coach || '').trim()).filter(Boolean))].slice(0, 6) }); }
+  await ref.set({ date, kind: 'day', sessions: out.sessions, at: now || Date.now() });
+  if (!out.sessions.length) return out;
+  try { if (deps && deps.tellDesk) { await deps.tellDesk(out.sessions.map((x) => `${x.session}, ${x.from}` + (x.coaches.length ? ` (${x.coaches.join(', ')})` : ''))); out.sent = true; } } catch (e) { /* the Attendance page still shows it */ }
   return out;
 }
 
@@ -184,8 +209,10 @@ async function marksOn(db, date) {
   const walkins = walk.map((w) => ({ id: w.id, player: w.pid || '', guest: w.guest === true, name: w.name || '', billing: w.billing || '', words: BILLING[w.billing] || '', status: w.status || '', session: w.session || '', from: w.from || '', to: w.to || '', by: w.byName || '', note: w.note || '', at: w.at || 0 })).sort((a, b) => a.at - b.at);
   /* R-016: the sessions that were alerted as not marked and still have no mark */
   let al = []; try { al = (await db.collection('rosterAlerts').where('date', '==', d).get()).docs.map((x) => x.data() || {}); } catch (e) { al = []; }
-  const alerts = al.filter((a) => a && a.key && !rows.some((m) => m.key === a.key)).map((a) => ({ key: a.key, session: a.session || '', from: a.from || '', coaches: a.coaches || [], told: a.told || [], at: a.at || 0 })).sort((a, b) => a.at - b.at);
+  /* Admin is shown them only once the day is over (8:00 PM, or any earlier day): during the day it is between the app and the coach */
+  const nowT = CC.nowET(); const over = d < nowT.date || (d === nowT.date && nowT.h >= DAY_END);
+  const alerts = !over ? [] : al.filter((a) => a && a.key && a.kind !== 'day' && !rows.some((m) => m.key === a.key)).map((a) => ({ key: a.key, session: a.session || '', from: a.from || '', coaches: a.coaches || [], told: a.told || [], at: a.at || 0 })).sort((a, b) => a.at - b.at);
   return { date: d, marks, walkins, alerts, alertsOn: await alertsOn(db) };
 }
 
-module.exports = { roster, mark, marksOn, sweep, alertsOn, setAlerts, staffEmailFor, ALERT_AFTER, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
+module.exports = { roster, mark, marksOn, sweep, dayEnd, alertsOn, setAlerts, staffEmailFor, ALERT_AFTER, DAY_END, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };

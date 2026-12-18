@@ -1,4 +1,5 @@
-/* R-016: a roster not marked 15 minutes after the start alerts the coaches of the session once, and the Admin page shows it. */
+/* R-016 as Antonio set it (Dec 17, 10:46 PM): the coaches are reminded 20 minutes after the start, once; Admin is told nothing
+   during the day and gets one summary at 8:00 PM. */
 const test = require('node:test');
 const assert = require('node:assert');
 const { fakeDb } = require('./fake-db');
@@ -15,18 +16,28 @@ const seed = () => ({
 const deps = (log) => ({ tellCoach: async (name, text) => { log.push(['coach', name, text]); return { how: 'team' }; }, tellDesk: async (text) => { log.push(['desk', text]); } });
 const owner = { email: 'o@x.test', name: 'Olive Owner', owner: true, admin: true, keys: [] };
 
-test('nothing before 15 minutes; at 15 minutes each coach of the session is told once, and the desk once', async () => {
+test('nothing before 20 minutes; at 20 minutes each coach of the session is reminded once; Admin is not told', async () => {
   const db = fakeDb(seed()); const log = [];
-  assert.equal((await AT.sweep(db, at('16:10'), deps(log))).alerted.length, 0); assert.equal(log.length, 0);
-  const out = await AT.sweep(db, at('16:15'), deps(log));
+  assert.equal((await AT.sweep(db, at('16:15'), deps(log))).alerted.length, 0); assert.equal(log.length, 0);
+  const out = await AT.sweep(db, at('16:20'), deps(log));
   assert.deepEqual(out.alerted.map((a) => a.key), [KEY]);
   assert.deepEqual(log.filter((l) => l[0] === 'coach').map((l) => l[1]).sort(), ['Kim', 'Lee']);
-  assert.equal(log.filter((l) => l[0] === 'desk').length, 1);
+  assert.equal(log.filter((l) => l[0] === 'desk').length, 0);
   assert.ok(/Attendance is not marked yet: afterschool, 4:00 PM/.test(log[0][2]));
-  await AT.sweep(db, at('16:20'), deps(log)); await AT.sweep(db, at('16:45'), deps(log));
-  assert.equal(log.length, 3);                                   // never twice
-  const view = await AT.marksOn(db, DAY);
-  assert.deepEqual(view.alerts.map((a) => [a.session, a.from, a.coaches.sort().join('+')]), [['afterschool', '4:00 PM', 'Kim+Lee']]);
+  await AT.sweep(db, at('16:25'), deps(log)); await AT.sweep(db, at('16:45'), deps(log));
+  assert.equal(log.length, 2);                                   // never twice
+});
+
+test('8:00 PM: one summary for Admin with the sessions still not marked, once; nothing when all are marked', async () => {
+  const db = fakeDb(seed()); const log = []; const d = { tellDesk: async (lines) => { log.push(lines); } };
+  await AT.sweep(db, at('16:20'), deps([]));
+  assert.equal((await AT.dayEnd(db, at('19:55'), d)).sent, false); assert.equal(log.length, 0);
+  const end = await AT.dayEnd(db, at('20:00'), d);
+  assert.equal(end.sent, true); assert.equal(log.length, 1); assert.ok(/afterschool, 4:00 PM \((Kim, Lee|Lee, Kim)\)/.test(log[0][0]));
+  await AT.dayEnd(db, at('20:05'), d); await AT.dayEnd(db, at('21:00'), d);
+  assert.equal(log.length, 1);                                   // once a day
+  const db2 = fakeDb(seed()); await AT.mark(db2, owner, { date: DAY, key: KEY, player: 'a', mark: 'present' }, { today: DAY });
+  assert.equal((await AT.dayEnd(db2, at('20:00'), d)).sent, false); assert.equal(log.length, 1);
 });
 
 test('one mark is enough to keep it quiet, and clears the flag on the Admin page', async () => {
