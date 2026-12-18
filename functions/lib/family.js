@@ -99,6 +99,15 @@ async function attendance(db, players, today) {
       else if (noshow.has(p.id)) { byPlayer[p.id].days.push({ date: s.date, session: s.sid || '', present: false }); byPlayer[p.id].missed++; }
     }
   }
+  /* The coach's marks from the phone roster (Plan R-014 and R-017, Dec 17, 2026) count the same way, for a day the Admin page has not
+     posted for that player: Present and Late are attended; Absent is a missed session, unless the family had said "Not coming"
+     (that day already has its own rule). A list posted on the Admin page wins over a coach's mark. One line per player and day. */
+  let marks = []; try { marks = (await db.collection('coachMarks').where('date', '>=', r.from).where('date', '<=', r.to).get()).docs.map((d) => d.data() || {}); } catch (e) { marks = []; }
+  for (const m of marks) {
+    const b = byPlayer[m.player]; if (!b || !m.date || b.days.some((d) => d.date === m.date)) continue;
+    if (m.mark === 'present' || m.mark === 'late') { b.days.push({ date: m.date, session: m.key || '', present: true, by: 'coach' }); b.present++; }
+    else if (m.mark === 'absent' && m.away !== true) { b.days.push({ date: m.date, session: m.key || '', present: false, by: 'coach' }); b.missed++; }
+  }
   for (const id of Object.keys(byPlayer)) byPlayer[id].days.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   return byPlayer;
 }
