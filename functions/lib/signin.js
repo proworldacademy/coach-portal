@@ -33,17 +33,18 @@ async function start(db, deps, rawEmail) {
   const r = ref(db, email); const snap = await r.get(); const d = snap.exists ? (snap.data() || {}) : {};
   const sends = (Array.isArray(d.sends) ? d.sends : []).filter((t) => now - t < WINDOW);
   if (sends.length >= MAX_SENDS) throw S.err(429, 'slow', 'A code was just sent. Check your e-mail, or try again in a few minutes.');
-  if (!(await deps.onFile(email))) { await r.set({ sends: sends.concat(now), exp: 0, hash: '', tries: 0, at: now }); return { ok: true }; }   // same answer, nothing sent
+  const tkeep = Array.isArray(d.tsends) ? d.tsends : [];                                   // the text counter is kept as it is
+  if (!(await deps.onFile(email))) { await r.set({ sends: sends.concat(now), tsends: tkeep, exp: 0, hash: '', tries: 0, at: now }); return { ok: true }; }   // same answer, nothing sent
   const code = deps.code ? deps.code() : String(crypto.randomInt(0, 1000000)).padStart(6, '0'); const salt = crypto.randomBytes(8).toString('hex');
   await deps.mail(Object.assign({ to: email }, letter(code)));          // a failed send leaves no code behind
-  await r.set({ sends: sends.concat(now), exp: now + TTL, hash: sha(salt + ':' + code), salt, tries: 0, at: now });
+  await r.set({ sends: sends.concat(now), tsends: tkeep, exp: now + TTL, hash: sha(salt + ':' + code), salt, tries: 0, at: now });
   return { ok: true };
 }
 
 /* The same code by text message (owner decision, Dec 18, 2026: "Sign in by text message code, yes").
    The text goes only to the mobile number already on file for that e-mail, never to a number typed at sign-in, and the answer is
    always { ok: true }: it never says whether the address is known, whether a number is on file, or whether the text went. Same six
-   digits, ten minutes, five tries, and the same three codes per fifteen minutes (e-mail and text count together).
+   digits, ten minutes, five tries. Three texts per fifteen minutes, counted apart from the three e-mail codes.
    deps: { onFile(email) → bool, isTeam(email) → bool, phoneOf(email) → number or '', text(to, body) → bool, now?, code? } */
 const textOf = (code) => `Your ProWorld Academy code is ${code.slice(0, 3)} ${code.slice(3)}. It works once, for ten minutes.`;
 async function startText(db, deps, rawEmail) {
@@ -51,16 +52,17 @@ async function startText(db, deps, rawEmail) {
   const now = deps.now ? deps.now() : Date.now();
   if (await deps.isTeam(email)) throw S.err(409, 'team', 'This e-mail is a team login. Sign in on the team side with your password.');
   const r = ref(db, email); const snap = await r.get(); const d = snap.exists ? (snap.data() || {}) : {};
-  const sends = (Array.isArray(d.sends) ? d.sends : []).filter((t) => now - t < WINDOW);
-  if (sends.length >= MAX_SENDS) throw S.err(429, 'slow', 'A code was just sent. Wait for it, or try again in a few minutes.');
-  const blank = async () => { await r.set(Object.assign({}, d, { sends: sends.concat(now), at: now })); return { ok: true }; };   // same answer; a code already out by e-mail stays good
+  /* texts are counted on their own (three per fifteen minutes), so a text that never came does not use up the e-mail codes */
+  const sends = Array.isArray(d.sends) ? d.sends : []; const tsends = (Array.isArray(d.tsends) ? d.tsends : []).filter((t) => now - t < WINDOW);
+  if (tsends.length >= MAX_SENDS) throw S.err(429, 'slow', 'A text was just asked for. Wait for it, use the e-mail code, or try again in a few minutes.');
+  const blank = async () => { await r.set(Object.assign({}, d, { tsends: tsends.concat(now), at: now })); return { ok: true }; };   // same answer; a code already out by e-mail stays good
   if (!(await deps.onFile(email))) return blank();
   let to = ''; try { to = String((await deps.phoneOf(email)) || '').trim(); } catch (e) { to = ''; }
   if (!to) return blank();
   const code = deps.code ? deps.code() : String(crypto.randomInt(0, 1000000)).padStart(6, '0'); const salt = crypto.randomBytes(8).toString('hex');
   let sent = false; try { sent = (await deps.text(to, textOf(code))) === true; } catch (e) { sent = false; }
   if (!sent) return blank();                                               // texting is off or the send failed: no code is left behind
-  await r.set({ sends: sends.concat(now), exp: now + TTL, hash: sha(salt + ':' + code), salt, tries: 0, at: now, via: 'text' });
+  await r.set({ sends, tsends: tsends.concat(now), exp: now + TTL, hash: sha(salt + ':' + code), salt, tries: 0, at: now, via: 'text' });
   return { ok: true };
 }
 
@@ -75,7 +77,7 @@ async function finish(db, deps, rawEmail, rawCode) {
   if ((d.tries || 0) >= MAX_TRIES) throw S.err(429, 'tries', 'Too many tries. Ask for a new code.');
   const good = crypto.timingSafeEqual(Buffer.from(sha(d.salt + ':' + code)), Buffer.from(String(d.hash)));
   if (!good) { await r.set(Object.assign({}, d, { tries: (d.tries || 0) + 1 })); throw bad(); }
-  await r.set({ sends: d.sends || [], exp: 0, hash: '', tries: 0, at: now, used: now });          // once
+  await r.set({ sends: d.sends || [], tsends: d.tsends || [], exp: 0, hash: '', tries: 0, at: now, used: now });          // once
   return deps.login(email);
 }
 
