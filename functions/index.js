@@ -93,6 +93,7 @@ function schedDeps(db) { const many = async (emails, title, text, url) => { for 
     tellStaff: async (text) => { try { await NOTIFY.slack(db, 'desk', '*Rain*', [text]); } catch (e) { /* next */ } await many(Array.from(new Set((await ownerEmails(db)).concat(await directorEmails(db)))), 'Rain', text, '/backend'); } }; }
 const NEWS = require('./lib/news');
 const NOTICES = require('./lib/notices');
+const AUDIT = require('./lib/audit');
 const BILLING = require('./lib/billing');
 const REFUNDS = require('./lib/refunds');
 
@@ -101,7 +102,13 @@ const REGION = 'us-central1';
 const SITE = CHECKOUT.SITE;
 
 function mode(key) { return /^(sk|rk)_live_/.test(key || '') ? 'live' : 'test'; }
-function send(res, status, body) { res.status(status).set('Cache-Control', 'no-store').set('X-Content-Type-Options', 'nosniff').json(body); }
+/* R-030: an Admin action that succeeds is written to the activity log before the answer leaves (res.__audit is set for Admin POSTs only);
+   a log that cannot be written never blocks the answer. */
+function send(res, status, body) {
+  const out = () => res.status(status).set('Cache-Control', 'no-store').set('X-Content-Type-Options', 'nosniff').json(body);
+  if (res.__audit && status >= 200 && status < 300) { const a = res.__audit; res.__audit = null; return Promise.resolve().then(() => a(body)).catch(() => {}).then(out); }
+  return out();
+}
 function fail(res, e) {
   const status = e.status || (e.type === 'StripeInvalidRequestError' ? 400 : 500);
   if (status >= 500) logger.error('api error', { message: e.message, stack: e.stack });
@@ -456,6 +463,10 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
     if (path.startsWith('/api/admin/')) {
       const who = await ADMIN.requireStaff(req);
       const stripe = S.stripeFor(key); const b = req.body || {};
+      if (req.method === 'POST') res.__audit = (out) => AUDIT.write(ctx.db, who, route, b, out);
+      /* R-030 the activity log: anyone who holds the Admin page reads it; the page adds its own few actions */
+      if (route === 'GET /admin/activity') return send(res, 200, await AUDIT.list(ctx.db, who, req.query));
+      if (route === 'POST /admin/activity/note') return send(res, 200, await AUDIT.note(ctx.db, who, b));
       // Every family's plan, balance and contact is for the owners, administrators, the front desk and whoever holds Billing (Nov 13). A coach or a
       // director holds the backend page for Attendance and Privates: they get an empty answer here, and a refusal on the lists below.
       const seesBilling = !!(who.owner || who.admin || who.billing || who.role === 'desk');

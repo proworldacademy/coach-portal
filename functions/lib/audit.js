@@ -1,0 +1,67 @@
+'use strict';
+/* R-030 (Plan, Section 1): "Activity log: every Admin action with who and when, so anyone can cover Gonzalo."
+   Every Admin action that goes through the engine is written down as it succeeds: who, when, what in plain words, and on whom.
+   The Admin page adds the few actions it does on its own (posting or reopening an attendance list).
+   Kept: names and ids. Never kept: what was typed (message texts, notes), phones, e-mails of families, keys, amounts' card data.
+   Readable by anyone who holds the Admin page; nobody can edit or delete a line from the app. */
+const S = require('./stripe');
+
+/* plain words per action; a route not listed is still logged, by its path */
+const WORDS = {
+  'request/approve': 'Approved a family request', 'request/done': 'Marked a family request done', credit: 'Added a make-up credit',
+  capacity: 'Changed a class capacity', sibling: 'Changed a sibling discount', refund: 'Refunded a charge', resume: 'Resumed a plan', hold: 'Put a plan on hold',
+  cancel: 'Canceled a plan', plan: 'Changed a plan', record: 'Recorded a payment', charge: 'Charged a card', 'custom-plan': 'Set a custom plan',
+  'enroll-link': 'Made an enrollment link', 'roster/remove': 'Removed a player record', 'catalog/sync': 'Synced the price catalog',
+  notices: 'Sent a parent notification', 'notices/cancel': 'Canceled a parent notification', 'notices/settings': 'Changed the notification settings',
+  news: 'Posted parent news', 'news/remove': 'Removed a parent news post', announce: 'Sent an announcement', text: 'Sent a text to a family',
+  'sms/send': 'Sent texts to families', 'sms/retry': 'Retried texts', 'sms/continue': 'Continued a text batch', 'sms/settings': 'Changed the text settings',
+  'sms/optin': 'Changed a text consent', 'sms/optin-roster': 'Opted in the families on file', 'sms/hide': 'Removed a message from the list', 'sms/thread': 'Archived a text thread',
+  'lesson/booked': 'Booked a private', 'lesson/cancelled': 'Canceled a private', 'family-privates/done': 'Marked a family private done', 'family-privates/mark': 'Marked a family private',
+  'court-holds': 'Changed a court hold', 'walkin/decide': 'Decided a free walk-in', 'walkin/settle': 'Settled a walk-in', 'attendance/alerts': 'Switched the attendance reminder',
+  'users/ensure': 'Created a sign-in', 'users/reset': 'Sent a sign-in reset', 'users/password': 'Set a sign-in password', inapp: 'Changed an in-app account', 'inapp/invite': 'Invited a family to the app',
+  'pbp/apply': 'Imported from Play by Point', 'monday/import': 'Imported contacts', 'switch/update': 'Updated the Play by Point switch list', 'switch/import': 'Imported the Play by Point switch list',
+  'contacts/sync': 'Synced the contacts', 'contacts/nudge': 'Nudged a family for contact details', backup: 'Ran a backup', 'run-jobs': 'Ran the nightly jobs by hand',
+  coachalerts: 'Changed the coach alerts', ai: 'Changed the AI key', 'voice/setup': 'Set up the phone line', 'voice/assign': 'Assigned a phone line', 'mail/test': 'Sent a test e-mail', 'notify-test': 'Sent a test alert'
+};
+/* asked with POST but nothing changes: not an action */
+const READS = new Set(['pbp/preview', 'monday/preview', 'notices/count', 'dictate', 'brain', 'refund/charges', 'users/status', 'portal', 'coachalerts/link', 'activity/note', 'sms/test']);
+
+const short = (v, n) => S.clean(v, n || 80);
+function describe(route, body, out) {
+  const key = String(route || '').replace(/^POST \/admin\//, '');
+  if (READS.has(key)) return null;
+  const b = body || {}, o = out || {};
+  const what = WORDS[key] || (key.startsWith('test/') ? 'Ran a test step (' + key.slice(5) + ')' : 'Admin action: ' + key);
+  const target = short(o.name || o.playerName || b.playerName || b.name || '', 80) || short(b.player || b.pid || b.playerId || b.id || o.id || '', 80);
+  const extra = [];
+  if (key === 'walkin/decide') extra.push(b.ok === false ? 'declined' : 'approved');
+  if (key === 'attendance/alerts') extra.push(b.on === true ? 'on' : 'off');
+  if (typeof o.status === 'string' && o.status.length < 30 && key !== 'walkin/decide') extra.push(o.status);
+  return { key, what, target, extra: extra.join(', ') };
+}
+
+async function write(db, who, route, body, out, now) {
+  const d = describe(route, body, out); if (!d) return null;
+  const at = now || Date.now(); const id = at + '_' + Math.random().toString(36).slice(2, 8);
+  await db.doc('adminLog/' + id).set({ at, by: (who && who.email) || '', byName: (who && (who.name || who.email)) || '', key: d.key, what: d.what, target: d.target, extra: d.extra });
+  return id;
+}
+
+/* an action the Admin page does on its own (it writes its lists itself): the page says what, in a fixed set of words */
+const PAGE = { 'att-post': 'Posted an attendance list', 'att-reopen': 'Reopened an attendance list', 'att-coachmarks': 'Took the coaches\' marks into an attendance list' };
+async function note(db, who, body, now) {
+  const k = String((body && body.kind) || ''); if (!PAGE[k]) throw S.err(400, 'kind', 'Not an action this log knows.');
+  const at = now || Date.now(); const id = at + '_' + Math.random().toString(36).slice(2, 8);
+  await db.doc('adminLog/' + id).set({ at, by: (who && who.email) || '', byName: (who && (who.name || who.email)) || '', key: 'page/' + k, what: PAGE[k], target: short(body && body.target, 80), extra: '' });
+  return { ok: true };
+}
+
+async function list(db, who, q) {
+  const text = String((q && q.q) || '').toLowerCase().slice(0, 40); const limit = Math.min(300, Math.max(20, Number(q && q.limit) || 100));
+  let rows = []; try { rows = (await db.collection('adminLog').get()).docs.map((d) => d.data() || {}); } catch (e) { rows = []; }
+  rows.sort((a, b) => (b.at || 0) - (a.at || 0));
+  if (text) rows = rows.filter((r) => [r.byName, r.what, r.target, r.extra].join(' ').toLowerCase().includes(text));
+  return { total: rows.length, lines: rows.slice(0, limit).map((r) => ({ at: r.at || 0, by: r.byName || '', what: r.what || '', target: r.target || '', extra: r.extra || '' })) };
+}
+
+module.exports = { describe, write, note, list, WORDS, READS };
