@@ -76,7 +76,7 @@ const PROGRAMS = [
       { id: '5', label: '5 Days per Week', days: 5, monthly: 750, lookup: 'u10path_fall26_5d_monthly' }],
     weekly: null, packs: null, dropin: { label: '1 Session', price: 60, lookup: 'u10path_fall26_dropin' } },
   { id: 'tots', name: '4 & Under | Fall 2026', short: '4 & Under', product: 'prod_VSwgYEOleDHEs3', firstMonth: 'pw_firstmonth_tots', qbo: 'U10', sport: 'Tennis', ages: 'Ages 2–4', time: '4:30–5:15 PM',
-    days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'ProWorld TOTS: first racquet, first rallies.',
+    days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'ProWorld U4: first racquet, first rallies.',
     plans: [
       { id: '2', label: '2 Days per Week', days: 2, monthly: 250, lookup: 'tots_fall26_2d_monthly' },
       { id: '3', label: '3 Days per Week', days: 3, monthly: 330, lookup: 'tots_fall26_3d_monthly' }],
@@ -216,12 +216,13 @@ function plan(programId, planId) { const p = program(programId); return p ? p.pl
 /* F-104 (owners, Dec 17, 2026): only U8 and U10 remain. U8 (ages 2 to 8) is the program sold until now as U10 Pathway, at the same
    prices; U10 (ages 7 to 10) is the one sold as U10 Advanced. Tots is not sold any more: its families move to U8 from January, by
    Admin. The program ids and the Stripe prices stay, so plans already running are untouched. */
-const DISPLAY = { u10adv: { name: 'U10', short: 'U10', ages: 'Ages 7–10' }, u10path: { name: 'U8', short: 'U8', ages: 'Ages 2–8' }, tots: { name: 'Tots', short: 'Tots', ages: 'Ages 2–4' } };
+const DISPLAY = { u10adv: { name: 'U10', short: 'U10', ages: 'Ages 7–10' }, u10path: { name: 'U8', short: 'U8', ages: 'Ages 2–8' }, tots: { name: 'U4', short: 'U4', ages: 'Ages 2–4' } };   // Dec 18, 2026 (owner): Tots is back and is called U4; everything else is as Tots had it
 /* soccer (owner decision, Dec 18, 2026, 8:49 AM: "Remove the soccer plans from the app, the old ones"): soccer is being redesigned
    (private lessons and small clinics, prices to come). The old monthly plans are not offered; a plan already running keeps working. */
-const RETIRED = ['tots', 'soccer'];                                                            // still read for plans already running, never offered
+/* tots came off this list on Dec 18, 2026: "the Tots program comes back under 10 & Under, but named U4, not Tots"; same ages, days, time and prices */
+const RETIRED = ['soccer'];                                                            // still read for plans already running, never offered
 function display(name) {
-  return String(name || '').replace(/\s*\|\s*Fall 2026/i, '').replace(/^(10\s*&\s*Under|10U|U10)\s+Advanced\b/i, 'U10').replace(/^(10\s*&\s*Under|10U|U10)\s+Pathway\b/i, 'U8').replace(/^4\s*&\s*Under\b/i, 'Tots').trim();
+  return String(name || '').replace(/\s*\|\s*Fall 2026/i, '').replace(/^(10\s*&\s*Under|10U|U10)\s+Advanced\b/i, 'U10').replace(/^(10\s*&\s*Under|10U|U10)\s+Pathway\b/i, 'U8').replace(/^4\s*&\s*Under\b/i, 'U4').replace(/^Tots\b/i, 'U4').trim();
 }
 function publicCatalog(today) {
   return { programs: PROGRAMS.filter((p) => !RETIRED.includes(p.id)).map((p) => ({ id: p.id, name: (DISPLAY[p.id] || {}).name || display(p.name), short: (DISPLAY[p.id] || {}).short || display(p.short), sport: p.sport, ages: (DISPLAY[p.id] || {}).ages || p.ages, time: p.time, days: p.days, blurb: p.blurb, hidden: p.hidden === true,
