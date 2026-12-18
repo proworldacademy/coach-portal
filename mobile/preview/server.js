@@ -103,6 +103,10 @@ http.createServer(async (req, res) => {
   if (p === '/api/admin/coachmarks') { try { const AT = require(REPO + '/functions/lib/attend'); const out = await AT.marksOn(FAMDB, new URL(req.url, 'http://x').searchParams.get('date') || '');
       res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); } catch (e) { res.writeHead(e.status || 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.code || 'coachmarks', message: e.message })); } return; }
   /* the coach's roster in the test copy: the real engine on the invented players, as an owner */
+  if (p === '/api/admin/activity' || p === '/api/admin/activity/note') { let raw = ''; for await (const c of req) raw += c; let b = {}; try { b = JSON.parse(raw || '{}'); } catch (e) { b = {}; }
+    try { const AU = require(REPO + '/functions/lib/audit'); const who = { email: 'owner@example.test', name: 'Olive Owner', owner: true, admin: true }; const u = new URL(req.url, 'http://x');
+      const out = p.endsWith('/note') ? await AU.note(FAMDB, who, b) : await AU.list(FAMDB, who, { q: u.searchParams.get('q') || '', limit: u.searchParams.get('limit') || '' });
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); } catch (e) { res.writeHead(e.status || 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.code || 'activity', message: e.message })); } return; }
   if (p.startsWith('/api/coach/coachchange/')) { let raw = ''; for await (const c of req) raw += c; let b = {}; try { b = JSON.parse(raw || '{}'); } catch (e) { b = {}; }
     try { const CCG = require(REPO + '/functions/lib/coachchange'); const who = { email: 'owner@example.test', name: 'Olive Owner', owner: true, admin: true, director: true, keys: [] }; const k = p.split('/').pop();
       const out = k === 'log' ? await CCG.log(FAMDB, who, b) : k === 'reason' ? await CCG.reason(FAMDB, who, b) : k === 'notify' ? await CCG.setNotify(FAMDB, who, b) : await CCG.recent(FAMDB, who, b);
