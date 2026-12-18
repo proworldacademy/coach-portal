@@ -493,6 +493,7 @@ button.lhead:hover{background:rgba(0,0,0,.04)}
 .roscard{background:#fff;border:1px solid #E3E3DE;border-radius:18px;padding:16px;margin:0 0 22px}.roshead{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}.roshead b{font-size:16px}.roshead span{font-size:12.5px;color:#6B6B66}
 .rosses{border-top:1px solid #EEEEE9}.rostop{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:12px 2px;background:none;border:0;text-align:left;font:inherit;color:#0A0A0A;cursor:pointer}.rostop span{font-size:12.5px;color:#6B6B66;white-space:nowrap}
 .roswalk{padding:10px 2px 2px;border-top:1px dashed #EEEEE9;display:flex;flex-direction:column;gap:8px}.roswalk.open{background:#FAFAF7;border-radius:12px;padding:12px;border:1px solid #E3E3DE;margin-top:8px}.rosq{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:#6B6B66}.rosq input{font:inherit;font-size:16px;padding:10px 12px;border:1px solid #CFCFCA;border-radius:12px;min-height:44px}.roshit{text-align:left;border:1px solid #E3E3DE;background:#fff;border-radius:12px;padding:10px 12px;font:inherit;font-size:14px;font-weight:700;min-height:44px;cursor:pointer}.roshit small{font-weight:400;color:#6B6B66}.rospay{display:flex;flex-wrap:wrap;gap:6px}.rospay .rosb[aria-pressed="true"]{background:#E2FE78;border-color:#0A0A0A}.rosgo{display:flex;gap:12px;align-items:center}.rosb.go{background:#0A0A0A;color:#fff;border-color:#0A0A0A}.rosb.go[disabled]{opacity:.4;cursor:default}.roswho{margin:0;font-size:14px}
+.ccrow{align-items:center;gap:12px}.ccwhy{font:inherit;font-size:14px;padding:8px 10px;border:1px solid #CFCFCA;border-radius:10px;min-width:160px;flex:1;max-width:340px;min-height:40px}
 .mplist{display:flex;flex-direction:column;gap:8px;margin-bottom:28px}.mprow{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:10px 16px;align-items:center;background:#fff;border:1px solid #E3E3DE;border-radius:16px;padding:12px 14px}.mpname{display:flex;gap:10px;align-items:center;text-align:left;background:none;border:0;padding:0;font:inherit;cursor:pointer;min-width:0;color:inherit}.mpname b{display:block;font-size:15px}.mpname small{display:block;color:#6B6B66;font-size:12.5px}.mpfacts{display:flex;flex-direction:column;gap:2px;font-size:13px;color:#3A3A36;min-width:0}.mpcall{display:flex;flex-direction:column;gap:6px;align-items:flex-end}.mptel{display:inline-flex;flex-direction:column;align-items:flex-end;min-height:44px;justify-content:center;padding:4px 12px;border:1px solid #0A0A0A;border-radius:12px;font-weight:700;font-size:14px;color:#0A0A0A;text-decoration:none;background:#E2FE78}.mptel small{font-weight:400;font-size:11px;color:#3A3A36}
 @media (max-width:640px){.mprow{grid-template-columns:1fr}.mpcall{align-items:stretch}.mptel{align-items:flex-start}}
 .rosrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 2px;border-top:1px dashed #EEEEE9;flex-wrap:wrap}.rosrow.away{opacity:.55}.rosrow b{font-size:14px}.rosrow small{display:block;font-size:11.5px;color:#6B6B66}
@@ -3111,6 +3112,26 @@ const PW_CONFIG = {
     const bb = $('#bubs'); if (bb) bb.scrollTop = bb.scrollHeight;   // a chat opens at its newest line
     if (S.ui.msgFocus && r.view === 'player' && r.pid === S.ui.msgFocus) { const ta = $('#msgcard textarea'); if (ta) { S.ui.msgFocus = null; try { $('#msgcard').scrollIntoView({ block: 'start', behavior: 'smooth' }); ta.focus({ preventScroll: true }); } catch (e) { /* noop */ } } }
   }
+  /* R-027 (Dec 18, 2026): a coach change keeps its history. The engine writes the line (who, when, from, to) right after the move;
+     the director can add the reason here; the family is told ten minutes later when an owner has switched that on. */
+  const CCH = { data: null, busy: false, at: 0 };
+  function ccLoad(force) { if (EDITION !== 'web' || !WEB.isDirector || CCH.busy || (!force && CCH.at && Date.now() - CCH.at < 60000)) return; CCH.busy = true;
+    api('coachchange/recent', {}).then((o) => { CCH.data = o && Array.isArray(o.changes) ? o : { changes: [], notify: false }; }, () => {}).then(() => { CCH.busy = false; CCH.at = Date.now(); if (S.route.view === 'board') softRender(); }); }
+  function ccLog(pid, from, mv) { if (EDITION !== 'web' || !WEB.isDirector) return; api('coachchange/log', { player: pid, from: from || '' }).then((o) => { if (mv && o && o.id) mv.cid = o.id; ccLoad(true); }, () => {}); }
+  function ccSection() {
+    if (EDITION !== 'web' || !WEB.isDirector) return ''; const d = CCH.data; if (!d) return '';
+    const when = (t) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const told = { yes: 'family told', off: 'family not told (switch off)', superseded: 'changed again', no_email: 'no parent e-mail on file', failed: 'notice failed', sending: 'telling the family', '': d.notify ? 'family told in 10 minutes' : '' };
+    const rows = d.changes.map((c) => `<div class="rowb ccrow"><div class="who"><div style="min-width:0"><button type="button" class="lnk nm" ${goAttr({ view: 'player', pid: c.player })}>${esc(c.name || '?')}</button><small>${esc(c.from || 'no coach')} → <b>${esc(c.to || 'no coach')}</b> · ${esc(when(c.at))} · by ${esc(c.by || '?')}${told[c.told] ? ' · ' + esc(told[c.told]) : ''}</small></div></div>
+      <input class="ccwhy" type="text" maxlength="200" placeholder="Reason" value="${esc(c.reason || '')}" data-cc-why="${esc(c.id)}" aria-label="Reason for the change of ${esc(c.name || 'the player')}"></div>`).join('');
+    const sw = WEB.isOwner ? `<p class="hint" style="margin:10px 0 0">Tell the family when their coach changes (10 minutes after the move, by app notice and e-mail): <b>${d.notify ? 'ON' : 'OFF'}</b> <button type="button" class="lnk" data-cc-notify="${d.notify ? '0' : '1'}">${d.notify ? 'Switch off' : 'Switch on'}</button></p>` : '';
+    return `<div class="sect"><h2>Coach changes</h2><span class="muted" style="font-size:12px">the last ${d.changes.length} · from, to, when, who, why</span></div>${rows ? `<div class="list" style="margin-bottom:6px">${rows}</div>` : '<div class="empty">No coach change has been written down yet. The next move shows here.</div>'}${sw}<div style="height:24px"></div>`;
+  }
+  document.addEventListener('change', (ev) => { const t = ev.target; const id = t && t.getAttribute && t.getAttribute('data-cc-why'); if (!id) return;
+    api('coachchange/reason', { id, reason: t.value }).then(() => { const c = CCH.data && CCH.data.changes.find((x) => x.id === id); if (c) c.reason = t.value; toast('Reason saved.'); }, (e) => toast((e && e.message) || 'Not saved.')); });
+  document.addEventListener('click', (ev) => { const b = ev.target.closest && ev.target.closest('[data-cc-notify]'); if (!b) return; const on = b.getAttribute('data-cc-notify') === '1';
+    if (on && b.getAttribute('data-sure') !== '1') { b.setAttribute('data-sure', '1'); b.textContent = 'Tap again: families will get a notice'; return; }
+    b.disabled = true; api('coachchange/notify', { on }).then((o) => { if (CCH.data) CCH.data.notify = !!(o && o.on); toast(o && o.on ? 'Families will be told.' : 'Families are not told.'); softRender(); }, (e) => { b.disabled = false; toast((e && e.message) || 'Not saved.'); }); });
   // Coach Board: hold a player, drop them on a coach (Antonio, Oct 25) — the same drag as Attendance; directors only
   const BOARD_MOVES = [];   // this session's moves, newest first, each undoable (Antonio, Oct 25)
   async function boardMove(p, to, isUndo) {
@@ -3119,8 +3140,10 @@ const PW_CONFIG = {
     if (to && p.coach2 === to) patch.coach2 = '';
     if (isUndo) patch.coach2 = isUndo.coach2;
     await WEB.fs.doc('players/' + p.id).set(plain(patch), { merge: true });
-    if (!isUndo) BOARD_MOVES.unshift({ pid: p.id, name: p.name, from: before.coach, coach2: before.coach2, to, at: Date.now() });
+    const mv = { pid: p.id, name: p.name, from: before.coach, coach2: before.coach2, to, at: Date.now(), cid: '' };
+    if (!isUndo) BOARD_MOVES.unshift(mv);
     if (BOARD_MOVES.length > 8) BOARD_MOVES.length = 8;
+    ccLog(p.id, before.coach, mv);
   }
   function bindBoardDrag(m) {
     if (!(EDITION === 'web' && WEB.isDirector)) return;
@@ -4605,6 +4628,7 @@ const PW_CONFIG = {
         } else { await S.db.doc('players/' + id).set(doc); S.ui.adding = false; toast(`${name} added.`); render(); }
       } else if (kind === 'edit-player') {
         const pid = f.getAttribute('data-pid'); const before = player(pid) || {}; const status = val('status') || 'active';
+        if (EDITION === 'web' && WEB.isDirector && String(before.coach || '') !== val('coach')) setTimeout(() => ccLog(pid, before.coach || '', null), 1200);   // R-027: the change is written down once the record is saved
         const patch = { name: val('name'), group: val('group'), tier: val('tier'), sex: ['m', 'f'].includes(val('sex')) ? val('sex') : '', coach: val('coach'), coach2: val('coach2'), coach3: val('coach3'), status, updatedAt: t };
         const was = before.status || 'active';
         if (EDITION === 'web' && status !== was && ['active', 'away', 'finished'].includes(status)) {
@@ -5162,6 +5186,7 @@ const PW_CONFIG = {
       <div class="head"><div><div class="lbl">From the roster · Play by Point is the list</div><h1 class="title">Coach <em>Board.</em></h1>
         <div class="sub">Who coaches whom this week, who still has no coach, and who is coming to try out. ${EDITION === 'web' && WEB.isDirector ? 'Hold a player and drop them on a coach to move them (or on No coach to clear it); their page updates with it.' : 'Set a player’s coach on their page; this board follows.'}</div></div></div>`;
     if (!S.loaded.players) return `${top}<div class="empty" style="margin-bottom:30px">Loading…</div>`;
+    ccLoad();
     /* R-026 (Dec 17, 2026): the one list, coach to players plus Unassigned, filtered by program and by level. */
     const pick = S.ui.boardG || ''; const { act: actAll } = boardData(); const actG = pick ? actAll.filter((p) => (p.group || '') === (pick === '-' ? '' : pick)) : actAll;
     const levels = Array.from(new Set(actG.map((p) => String(p.tier || '').trim()).filter(Boolean))).sort(); const lv = levels.includes(S.ui.boardT || '') || S.ui.boardT === '-' ? S.ui.boardT : '';
@@ -5186,7 +5211,7 @@ const PW_CONFIG = {
     const today = todayISO();
     const newOnes = act.filter((p) => p.pbpNote && /^Added/.test(p.pbpNote));
     const awayNow = S.players.filter((p) => p.status === 'away' && p.pbpNote && /^Not in/.test(p.pbpNote));
-    const syncLine = `<p class="hint due-line"><b>The list:</b> the Fall 2026 coach list (Play by Point current players, Oct 24) · ${un.length ? `<span class="chip st-missing">${un.length} with no coach</span>` : '<span class="chip st-done">everyone has a coach</span>'}${newOnes.length ? ` · <span class="chip st-working">${newOnes.length} new, no coach yet</span>` : ''}${awayNow.length ? ` · ${awayNow.length} set to Away for the coaches to decide` : ''}</p>`;
+    const syncLine = `<p class="hint due-line"><b>The list:</b> the Fall 2026 coach list (Play by Point current players, Oct 24) · ${un.length ? `<span class="chip st-missing">${un.length} with no coach</span>` : '<span class="chip st-done">everyone has a coach</span>'}${un.filter(late48).length ? ` · <span class="chip st-working">${un.filter(late48).length} new and waiting more than 48 hours</span>` : ''}${awayNow.length ? ` · ${awayNow.length} set to Away for the coaches to decide` : ''}</p>`;
     const undoBar = EDITION === 'web' && WEB.isDirector && BOARD_MOVES.length ? `<div class="undo-bar"><b>Moved just now</b>${BOARD_MOVES.map((mv, i) => `<span class="mv">${esc(mv.name)} <span class="muted">${esc(mv.from || 'no coach')} → ${esc(mv.to || 'no coach')}</span><button type="button" class="lnk" data-undo="${i}">Undo</button></span>`).join('')}</div>` : '';
     /* One program at a time (Nov 18, 2026): pick the program, then give each of its players a coach, a second coach and a group
        from one list, without opening every page. Directors only; the drag on the cards below still works. */
@@ -5208,6 +5233,7 @@ const PW_CONFIG = {
       ${un.length ? `<div class="buckets">${GIDS.map((gid) => { const l = un.filter((p) => (p.group || '') === gid).sort(sortP); return l.length ? `<div class="bucket"><div class="bh"><b>${esc(gl(gid))}</b><span>${l.length}</span></div><div class="bps dz" data-coach="">${l.slice().sort((a, b) => (late48(b) ? 1 : 0) - (late48(a) ? 1 : 0)).map((p) => bp(p, [late48(p) ? 'no coach for 48 hours+' : '', p.pbpNote && /^Added/.test(p.pbpNote) ? 'new from Play by Point' : ''])).join('')}</div></div>` : ''; }).join('')}</div>` : '<div class="empty" style="margin-bottom:30px">Every active player has a primary coach.</div>'}
       <div class="sect"><h2>Try-outs coming</h2><span class="muted" style="font-size:12px">${tries.length}</span></div>
       ${tries.length ? `<div class="list" style="margin-bottom:30px">${tries.map((t) => `<div class="rowb"><div class="who"><span class="ava when">${esc(t.date ? (t.date === today ? 'Today' : dayLabel(t.date)) : 'No date')}${t.time ? `<small>${esc(timeLabel(t.time))}</small>` : ''}</span><div style="min-width:0"><div class="nm">${esc(t.name || 'Unnamed')}</div><small>${esc([tryGroupLabel(t), t.coach ? 'Coach ' + t.coach : ''].filter(Boolean).join(' · ') || 'Details on the try-out')}</small></div></div><div class="mid"></div><div class="chips"><button class="btn sm ghost" ${goAttr({ view: 'tryout', id: t.id })}>Open</button></div></div>`).join('')}</div>` : '<div class="empty" style="margin-bottom:30px">No try-outs booked.</div>'}
+      ${ccSection()}
       ${awayNow.length ? `<div class="sect"><h2>Set to Away · coaches decide</h2><span class="muted" style="font-size:12px">not on the Fall 2026 coach list (Play by Point current players, Oct 24) · tap a name to bring them back</span></div><div class="bps flat" style="margin-bottom:30px">${awayNow.sort(sortP).map((p) => bp(p, [/duplicate of (.+)$/.test(p.pbpNote) ? 'looks like a duplicate' : /Fall 2026/.test(p.pbpNote) ? 'not on the Fall 2026 list' : 'not in Play by Point'])).join('')}</div>` : ''}
       <p class="hint bfoot">The roster is the source. Play by Point is the official list of who is enrolled; a player who is not there sits in Away until a coach brings them back.${own ? ` The Proworld Standard and the quarter commit live on <button class="lnk" ${goAttr({ view: 'commit' })}>Standard &amp; commit</button>.` : ''}</p>`;
   }
