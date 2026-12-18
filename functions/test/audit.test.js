@@ -52,3 +52,10 @@ test('the Admin page: the log button on Front desk, and the list actions are not
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
   for (const s of ['data-al-open>Activity log</button>', "actNote('att-post'", "actNote('att-reopen'", "/api/admin/activity?limit=150"]) assert.ok(html.includes(s), s);
 });
+
+test('App Testing, row 228: a player named by id is written by name', async () => {
+  const db = fakeDb({ 'players/new-leo-m': { name: 'Leo Marlowe' } });
+  await AU.write(db, dee, 'POST /admin/credit', { player: 'new-leo-m' }, { ok: true }, 1);
+  await AU.write(db, dee, 'POST /admin/credit', { player: 'gone-id' }, { ok: true }, 2);
+  assert.deepEqual((await AU.list(db, dee, {})).lines.map((l) => l.target), ['gone-id', 'Leo Marlowe']);
+});
