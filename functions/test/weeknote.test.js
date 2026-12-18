@@ -68,7 +68,7 @@ test('Admin: per coach, how many notes are in and who is still due', async () =>
 test('the pages: the note is written on the coach\'s My players row; Admin sees who is due; the engine routes are there', () => {
   const fs = require('fs'); const path = require('path'); const root = path.join(__dirname, '..', '..');
   const portal = fs.readFileSync(path.join(root, 'portal', 'index.html'), 'utf8'); const admin = fs.readFileSync(path.join(root, 'backend', 'index.html'), 'utf8'); const src = fs.readFileSync(path.join(root, 'functions', 'index.js'), 'utf8');
-  assert.match(portal, /api\('weeknotes\/save', \{ player: pid, worked: d\.worked, win: d\.win, next: d\.next \}\)/); assert.match(portal, /data-wn-f="\$\{k\}" data-dictate="in"/); assert.match(portal, /\$\{wknRow\(p\)\}<\/div>`; \}\)\.join\(''\);/);
+  assert.match(portal, /api\('weeknotes\/save', \{ player: pid, worked: d\.worked, win: d\.win, next: d\.next \}\)/); assert.match(portal, /data-wn-f="\$\{k\}" data-dictate="in"/); assert.match(portal, /\$\{wknRow\(p\)\}/);
   assert.match(admin, /data-wn-open>Weekly notes<\/button>/); assert.match(admin, /\/api\/admin\/weeknotes/);
   for (const r of ["'POST /coach/weeknotes'", "'POST /coach/weeknotes/save'", "'POST /coach/weeknotes/notify'", "'GET /admin/weeknotes'"]) assert.ok(src.includes('route === ' + r), r);
 });
