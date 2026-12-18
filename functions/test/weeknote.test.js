@@ -79,3 +79,18 @@ test('R-043, the duty board: the coach\'s Needs you card counts the weekly notes
   assert.match(portal, /'Players need their weekly note'/); assert.match(portal, /<span class="fx-k">Weekly notes<\/span>/); assert.match(portal, /weekly \$\{c\.notes === 1 \? 'note' : 'notes'\} to write/);
   assert.match(src, /route === 'POST \/coach\/weeknotes\/overview'\) \{ if \(!\(who\.owner \|\| who\.admin \|\| who\.director\)\) throw/);
 });
+
+test('R-045, the voice note: what the coach said is sorted into the three lines; only a draft, nothing saved; an empty line stays empty', async () => {
+  const A = require('../lib/assistant'); const db = fakeDb(Object.assign(seed(), { 'settings/ai': { anthropicKey: 'sk-ant-test' } })); let got = null;
+  A._useModel(async (m) => { got = m; return 'Here it is: {"worked":"The serve toss and moving the feet before every ball.","win":"She held a 20-ball rally — her longest yet.","next":""}'; });
+  const r = await A.noteDraft(db, 'so this week Ana we did a lot of serve toss and split step, um, she held a twenty ball rally which is her longest', 'Ana');
+  assert.deepEqual(r, { ok: true, worked: 'The serve toss and moving the feet before every ball.', win: 'She held a 20-ball rally, her longest yet.', next: '' });
+  assert.match(got.system, /Use only what the coach said/); assert.match(got.system, /do not invent it/); assert.match(got.user, /The player: Ana/); assert.match(got.user, /twenty ball rally/);
+  assert.equal(db._docs.get('weekNotes/2026-12-14_a'), undefined, 'a draft saves nothing');
+  await assert.rejects(() => A.noteDraft(db, 'ok', 'Ana'), /a few sentences/);
+  A._useModel(async () => 'not json at all'); await assert.rejects(() => A.noteDraft(db, 'we worked on the serve toss this week', 'Ana'), /unreadable/);
+  A._useModel(async () => '{"worked":"","win":"","next":""}'); await assert.rejects(() => A.noteDraft(db, 'we worked on the serve toss this week', 'Ana'), /empty/);
+  A._useModel(null);
+  const fs = require('fs'); const path = require('path'); const root = path.join(__dirname, '..', '..');
+  assert.match(fs.readFileSync(path.join(root, 'portal', 'index.html'), 'utf8'), /api\('weeknotes\/draft', \{ said: d\.said, kid:/); assert.match(fs.readFileSync(path.join(root, 'functions', 'index.js'), 'utf8'), /route === 'POST \/coach\/weeknotes\/draft'/);
+});

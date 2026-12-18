@@ -207,6 +207,33 @@ async function cleanAnswer(db, q, a) {
   return { ok: true, clean: out, needsYou: /\[[^\]]+\]/.test(out) };
 }
 
+/* R-045, the voice note (Plan, Section 2): "coach speaks about 20 seconds, the app drafts the note, the coach edits and approves before it
+   is sent". What the coach said about one player this week, sorted into the three lines of the weekly note: worked on, a win, next.
+   Only what the coach said: nothing is added. Nothing is saved here; the coach reads the draft, changes it and saves it. */
+async function noteDraft(db, said, kid) {
+  said = String(said || '').replace(/\s+/g, ' ').trim().slice(0, 3000); kid = clip(kid, 40);
+  if (said.length < 12) throw S.err(400, 'what', 'Say or type a few sentences about the week first.');
+  const st = await IDEAS.settings(db); const key = String(st.anthropicKey || ''); if (!poster && !/^sk-ant-/.test(key)) throw S.err(400, 'key', 'The AI key is not on file yet (Admin, Messages, Settings). Fill the three boxes by hand.');
+  const sys = ['You help a tennis coach at ProWorld Academy write the weekly note to a player\'s family. The coach spoke for a few seconds about the player. Sort what the coach said into three short lines for the parents: "worked" (what the player worked on this week), "win" (one thing that went well), "next" (what comes next).',
+    'Use only what the coach said. Add no fact, score, date, promise or praise the coach did not say. Plain warm sentences a parent understands, no tennis jargon left unexplained, no lists, no emoji, no em dashes, no slang or filler. Each line under 300 characters. If the coach said nothing for one of the three, leave that line empty: do not invent it.',
+    'Reply with JSON only, exactly: {"worked":"...","win":"...","next":"..."}'].join('\n\n');
+  const user = (kid ? 'The player: ' + kid + '\n\n' : '') + 'What the coach said: ' + said;
+  let out = '';
+  if (poster) out = String(await poster({ system: sys, user, note: true }) || '');
+  else {
+    const r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: MODEL, max_tokens: 2500, system: sys, messages: [{ role: 'user', content: user }] }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = S.err(502, 'claude', 'The draft could not be written just now. Fill the three boxes by hand, or try again.'); e.detail = `status ${r.status}${j && j.error && j.error.type ? ', ' + j.error.type : ''}`; throw e; }
+    out = String(((j.content || []).find((x) => x.type === 'text') || {}).text || '');
+  }
+  let o = null; try { const a = out.indexOf('{'), b = out.lastIndexOf('}'); o = JSON.parse(out.slice(a, b + 1)); } catch (e) { o = null; }
+  if (!o || typeof o !== 'object') throw S.err(502, 'claude', 'The draft came back unreadable. Try again, or fill the three boxes by hand.');
+  const tidy = (v) => fit(String(v == null ? '' : v).replace(/\s*[—–]\s*/g, ', '), 400);
+  const res = { worked: tidy(o.worked), win: tidy(o.win), next: tidy(o.next) };
+  if (!res.worked && !res.win && !res.next) throw S.err(502, 'claude', 'The draft came back empty. Try again, or fill the three boxes by hand.');
+  return Object.assign({ ok: true }, res);
+}
+
 async function draftAnswer(db, q) {
   q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 240); if (q.length < 6) throw S.err(400, 'what', 'Which question?');
   const st = await IDEAS.settings(db); const key = String(st.anthropicKey || ''); if (!/^sk-ant-/.test(key)) throw S.err(400, 'key', 'The AI key is not on file yet (Admin, Messages, Settings).');
@@ -223,4 +250,4 @@ async function draftAnswer(db, q) {
   return { ok: true, draft: a, needsYou: /\[[^\]]+\]/.test(a) };
 }
 
-module.exports = { draftAnswer, cleanAnswer, fit, ask, ready, facts, parse, scrub, cardOf, prompt, recall, forget, DAILY, KEEP_DAYS, KEEP, MODEL, _useModel, _clock: (f) => { CLOCK = f || (() => Date.now()); } };
+module.exports = { draftAnswer, cleanAnswer, noteDraft, fit, ask, ready, facts, parse, scrub, cardOf, prompt, recall, forget, DAILY, KEEP_DAYS, KEEP, MODEL, _useModel, _clock: (f) => { CLOCK = f || (() => Date.now()); } };
