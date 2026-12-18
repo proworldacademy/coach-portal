@@ -218,6 +218,7 @@ html.dark .ch-nb{background:#161616;border-color:#343434;color:#F4F4F0}html.dark
 .ch-card{border-radius:30px;background:#fff;border:1px solid #DADCD5;padding:22px;display:flex;flex-direction:column;gap:14px;color:#0A0A0A}
 .ch-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px}.ch-h h2{margin:0;font:italic 800 34px/.9 "Review Condensed","Barlow Condensed","Arial Narrow",Impact,sans-serif;text-transform:uppercase}.ch-h span{font-size:13px;color:#4A4C46}.ch-h span b{color:#0A0A0A}
 .ch-s{margin:0;font-size:15px;line-height:1.4;color:#2F312C}
+.hp .ch-h span{white-space:nowrap}.hp-r{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.hp-r button{height:54px;border-radius:18px;border:1.5px solid #0A0A0A;background:#fff;color:#0A0A0A;font:italic 800 26px/1 "Review Condensed","Barlow Condensed","Arial Narrow",Impact,sans-serif;cursor:pointer}.hp-r button.on{background:#E2FE78}.hp-l{display:flex;justify-content:space-between;font-size:13px;color:#4A4C46;margin-top:-6px}.hp-n{display:flex;flex-direction:column;gap:6px;font-size:14px;color:#2F312C}.hp-n textarea{border-radius:14px;border:1px solid #DADCD5;background:#fff;color:#0A0A0A;padding:10px 12px;font:inherit;font-size:16px;resize:vertical;width:100%;box-sizing:border-box}.hp-x{align-self:flex-start;background:none;border:0;padding:6px 0;font:inherit;font-size:14px;color:#4A4C46;text-decoration:underline;cursor:pointer}
 /* Ask ProWorld (Nov 21, 2026): the line under the names, its shortcuts, and the cards in its chat. Built from the pieces above. */
 .ch-askl{display:flex;align-items:center;gap:8px;height:54px;border-radius:27px;background:#fff;border:1px solid #DADCD5;padding:0 7px 0 18px;margin:14px 0 0}
 .ch-askl input{flex:1;min-width:0;border:0;background:none;outline:0;font:400 16px 'Aeonik Pro','Helvetica Neue',Arial,sans-serif;color:#0A0A0A}.ch-askl input::placeholder{color:#6B6B68}
@@ -393,6 +394,22 @@ function playerCard(p){
       ${p.purchases.length?`<dt>Purchases</dt><dd>${p.purchases.slice(0,4).map(x=>esc(x.label)+' · '+cents(x.cents)).join('<br>')}</dd>`:''}
     </dl>
   </div>`;
+}
+/* R-051: the monthly check. One tap, 1 to 5; the comment is optional and can follow the tap. Shown from the 15th until answered. */
+let HP=null;
+function happyC(){const h=me&&me.happy;if(!h||(!h.due&&!HP))return'';
+  if(HP&&HP.done)return`<section class="ch-card hp" aria-label="Monthly check"><div class="ch-h"><h2>Thank you</h2></div><p class="ch-s">Admin reads every answer.</p></section>`;
+  const sc=HP?HP.score:0;
+  return`<section class="ch-card hp" aria-label="Monthly check"><div class="ch-h"><h2>How is it going?</h2><span>Once a month</span></div>
+    <p class="ch-s">How happy are you with ProWorld this month? One tap. Admin reads every answer.</p>
+    <div class="hp-r" role="group" aria-label="Score from 1 to 5">${[1,2,3,4,5].map(n=>`<button type="button" data-hp="${n}" class="${sc===n?'on':''}" aria-pressed="${sc===n}" aria-label="${n} of 5">${n}</button>`).join('')}</div>
+    <div class="hp-l"><span>Not happy</span><span>Very happy</span></div>
+    ${sc?`<label class="hp-n"><span>Anything you want to tell us? (optional)</span><textarea id="hp-note" maxlength="600" rows="2">${esc(HP.note||'')}</textarea></label><button type="button" class="ch-btn" data-hp-send>${HP.busy?'Sending…':'Send'}</button>`:`<button type="button" class="hp-x" data-hp-later>Not now</button>`}
+    ${HP&&HP.err?`<p class="ch-s" role="alert">${esc(HP.err)}</p>`:''}</section>`}
+function happyWire(){
+  app.querySelectorAll('[data-hp]').forEach(b=>b.onclick=async()=>{const n=Number(b.dataset.hp);const el=document.getElementById('hp-note');HP={score:n,note:el?el.value:(HP&&HP.note)||''};render();try{await api('happy',{score:n,note:HP.note})}catch(e){if(HP)HP.err="That did not save. Tap the number again."}if(HP&&HP.err)render()});
+  const s=app.querySelector('[data-hp-send]');if(s)s.onclick=async()=>{if(!HP||HP.busy)return;const el=document.getElementById('hp-note');HP.note=el?el.value:'';HP.busy=true;HP.err='';render();try{await api('happy',{score:HP.score,note:HP.note});HP={done:true};if(me.happy)me.happy.due=false}catch(e){HP.busy=false;HP.err="That did not send. Tap Send again."}render()};
+  const l=app.querySelector('[data-hp-later]');if(l)l.onclick=async()=>{if(me.happy)me.happy.due=false;HP=null;render();try{await api('happy',{later:true})}catch(e){/* asked again next time */}};
 }
 function reportCard(p,r){
   const sc=[['tennis','Tennis'],['fitness','Fitness'],['mental','Mental'],['overall','Overall']].filter(([k])=>r.scores[k]!=null);
@@ -1185,7 +1202,7 @@ function homeC(first,active){
   const en0=p.enroll||{};const coachN=(p.coaches||[]).map(c=>'Coach '+c.name).join(' and ');const nx=en0.next&&en0.next.date?(en0.next.cents?'$'+(en0.next.cents%100?(en0.next.cents/100).toFixed(2):en0.next.cents/100):'No charge')+' on '+nice(en0.next.date):'';
   const pcRows=[['Program',[en0.programShort||en0.programName||p.groupLabel||'',en0.planLabel||''].filter(Boolean).join(' · ')],['Days',(en0.days||[]).join(', ')],['Time',en0.time||''],['Coach',coachN||(en0.program?'Assigned before the first day':'')],[p.pack?(p.pack.addOn?'Extra sessions left':'Sessions left'):'',p.pack?p.pack.left+' of '+p.pack.of:''],[p.makeupsLeft>0?'Make-up credits':'',p.makeupsLeft>0?String(p.makeupsLeft):''],['Next charge',en0.hold?'On hold':en0.endsOn&&!en0.next?'Paid through '+nice(en0.endsOn):nx]].filter(r=>r[0]&&r[1]);
   const pcard=pcRows.length>1?`<section class="ch-card" id="pcard" aria-label="${nm}'s plan"><div class="ch-h"><h2>${nm}'s plan</h2></div><dl style="display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0;font-size:15px">${pcRows.map(r=>`<dt style="color:#6B6B66">${esc(r[0])}</dt><dd style="margin:0;font-weight:600;text-align:right">${esc(r[1])}</dd>`).join('')}</dl></section>`:'';
-  return `<div class="ch">${top}${chips}${newsC()}${campC(p)}${hero}${pcard}${adultPvC()}${courtsC()}${acts}${renew}${messagesC(active,p)}${att}${accountC()}</div>`;   // Nov 19: one of each — the report and billing live in their sections, reached from the tiles; the account is last
+  return `<div class="ch">${top}${chips}${newsC()}${campC(p)}${hero}${pcard}${adultPvC()}${courtsC()}${acts}${renew}${messagesC(active,p)}${att}${happyC()}${accountC()}</div>`;   // Nov 19: one of each — the report and billing live in their sections, reached from the tiles; the account is last
 }
 /* Your courts on the home screen (Dec 15, 2026): a reserved court shows where the parent lands, with the price and Cancel, not only inside the sheet. */
 function heldT(ms){try{return new Date(Number(ms)).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})}catch(e){return 'soon'}}
@@ -1266,7 +1283,7 @@ function render(){
   app.querySelectorAll('a[href="#schedule"]').forEach(a=>a.onclick=()=>{SCHEDIN=true;if(CALOPEN[SEL]!==true){CALOPEN[SEL]=true;render();const el=document.getElementById('schedule');if(el)el.scrollIntoView({behavior:'smooth'})}});
   app.querySelectorAll('[data-cal-open]').forEach(b=>b.onclick=()=>{CALOPEN[SEL]=CALOPEN[SEL]!==true;CALSEL='';MKMODE=false;const y=window.scrollY;render();window.scrollTo(0,y)});
   app.querySelectorAll('[data-ses]').forEach(b=>b.onclick=()=>{PICK=PICK||[];const id=b.dataset.ses;PICK=PICK.includes(id)?PICK.filter(x=>x!==id):PICK.concat(id);const y=window.scrollY;render();window.scrollTo(0,y)});
-  app.querySelectorAll('[data-care-open]').forEach(b=>b.onclick=()=>crOpen(SEL));
+  app.querySelectorAll('[data-care-open]').forEach(b=>b.onclick=()=>crOpen(SEL));happyWire();
   app.querySelectorAll('[data-people-add]').forEach(b=>b.onclick=()=>{ADDP=true;const y=window.scrollY;render();window.scrollTo(0,y);const n=document.getElementById('ap-name');if(n)n.focus()});
   const peopleDo=async(body,ok)=>{if(busy)return;busy=true;const y=window.scrollY;try{await api('people',Object.assign({player:SEL},body));toast(ok);ADDP=false;me=await api('me')}catch(x){toast(x.message,true)}busy=false;render();window.scrollTo(0,y)};
   const addp=document.getElementById('addp');if(addp)addp.onsubmit=(e)=>{e.preventDefault();peopleDo({name:document.getElementById('ap-name').value,phone:document.getElementById('ap-phone').value},'Added. They get one text to say so.')};
