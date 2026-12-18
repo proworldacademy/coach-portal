@@ -713,3 +713,19 @@ test('R-001 one count: what Home shows a parent (make-up credits, package sessio
   assert.ok(x.home.makeupsLeft >= 1); assert.ok(x.ledger.lines.some((l) => l.date === '2026-11-19' && l.type === 'away' && l.credit === true));
   assert.ok(before >= 1);
 });
+
+test('R-015: a walk-in the coach added as a package session lowers the package count, once', async () => {
+  const db = fakeDb({});
+  const at = Date.parse('2026-12-17T15:00:00Z');
+  const pl = { id: 'pw1', enroll: { kind: 'pack', program: 'tester' }, purchases: [{ kind: 'pack', sessions: 4, at }] };
+  assert.equal((await FAMILY.packOf(db, pl, '2026-12-18')).left, 4);
+  await db.doc('coachWalkins/w1').set({ date: '2026-12-18', pid: 'pw1', billing: 'package', status: 'to_take' });
+  assert.equal((await FAMILY.packOf(db, pl, '2026-12-18')).left, 3, 'the walk-in takes one');
+  await db.doc('coachWalkins/w2').set({ date: '2026-12-19', pid: 'pw1', billing: 'dropin', status: 'to_bill' });
+  await db.doc('coachWalkins/w3').set({ date: '2026-12-19', pid: 'other', billing: 'package', status: 'to_take' });
+  assert.equal((await FAMILY.packOf(db, pl, '2026-12-18')).left, 3, 'a drop-in or another player does not');
+  await db.doc('familyDays/pw1_2026-12-18').set({ player: 'pw1', date: '2026-12-18', kind: 'makeup', pack: true });
+  assert.equal((await FAMILY.packOf(db, pl, '2026-12-18')).left, 3, 'a day booked from the package and walked in is one session, not two');
+  await db.doc('coachWalkins/w1').delete();
+  assert.equal((await FAMILY.packOf(db, pl, '2026-12-18')).left, 3, 'the booking alone still counts');
+});
