@@ -465,6 +465,11 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       const who = await ADMIN.requireStaff(req);
       const stripe = S.stripeFor(key); const b = req.body || {};
       if (req.method === 'POST') res.__audit = (out) => AUDIT.write(ctx.db, who, route, b, out);
+      /* R-012 free / guest / tryout: asked by the desk, approved by an owner, never billed for attendance */
+      if (route === 'POST /admin/comp/set') return send(res, 200, await require('./lib/comp').set(ctx.db, who, b));
+      if (route === 'POST /admin/comp/decide') return send(res, 200, await require('./lib/comp').decide(ctx.db, who, b));
+      if (route === 'POST /admin/comp/clear') return send(res, 200, await require('./lib/comp').clear(ctx.db, who, b));
+      if (route === 'GET /admin/comp') return send(res, 200, await require('./lib/comp').list(ctx.db));
       /* R-030 the activity log: anyone who holds the Admin page reads it; the page adds its own few actions */
       if (route === 'GET /admin/activity') return send(res, 200, await AUDIT.list(ctx.db, who, req.query));
       if (route === 'POST /admin/activity/note') return send(res, 200, await AUDIT.note(ctx.db, who, b));
