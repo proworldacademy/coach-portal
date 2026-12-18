@@ -394,6 +394,11 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* the coach's roster on the phone (Plan R-014, Dec 17, 2026): the day's sessions, and one tap Present / Late / Absent */
       if (route === 'POST /coach/roster') return send(res, 200, await ATTEND.roster(ctx.db, who, b));
       /* R-015 walk-in: find a player, add them to today's session with a billing choice, take them off again. Nothing is charged. */
+      /* R-027 coach change history: the line is written right after a move; a reason; the recent list; the owner's switch for telling families */
+      if (route === 'POST /coach/coachchange/log') { const out = await require('./lib/coachchange').log(ctx.db, who, b); if (out.id) logger.info('coach change', { by: who.email, player: b.player, from: out.from, to: out.to }); return send(res, 200, out); }
+      if (route === 'POST /coach/coachchange/reason') return send(res, 200, await require('./lib/coachchange').reason(ctx.db, who, b));
+      if (route === 'POST /coach/coachchange/recent') return send(res, 200, await require('./lib/coachchange').recent(ctx.db, who, b));
+      if (route === 'POST /coach/coachchange/notify') { const out = await require('./lib/coachchange').setNotify(ctx.db, who, b); logger.info('coach change notices switch', { by: who.email, on: out.on }); return send(res, 200, out); }
       /* R-028 My players: the caller's own players with plan, days, sessions left and the parent to call. No money fields. */
       if (route === 'POST /coach/myplayers') return send(res, 200, await require('./lib/myplayers').list(ctx.db, who));
       if (route === 'POST /coach/roster/search') return send(res, 200, await ATTEND.search(ctx.db, who, b));
@@ -890,6 +895,8 @@ exports.rosterAlerts = onSchedule({ schedule: '*/5 6-21 * * *', timeZone: CAL.TZ
     /* 8:00 PM, once: the sessions still not marked, in one message for Admin */
     const end = await ATTEND.dayEnd(db, Date.now(), { tellDesk: (lines) => NOTIFY.slack(db, 'desk', '*Attendance* — not marked today', lines, { team: 'attendance' }) });
     if (end.sent) logger.info('rosterDayEnd', { date: end.date, sessions: end.sessions.length });
+    /* R-027: ten minutes after a coach change that still stands, the family is told once (only when an owner has switched it on) */
+    try { const cc = await require('./lib/coachchange').sweep(db, Date.now(), { tellFamily: async (email, m) => { try { await PUSH.send(db, [email], m.push); } catch (e) { /* no phone on */ } try { await NOTICES.personal(db, email, m.push); } catch (e) { /* the bell misses one line */ } await MAIL.send(db, { to: email, subject: m.subject, text: m.text }); } }); if (cc.told) logger.info('coach change told', { families: cc.told }); } catch (e) { logger.error('coach change sweep failed', { message: e.message }); }
     /* R-025, 9:00 AM once a day: new players with no coach for 48 hours, in one message for Admin */
     try { const un = await require('./lib/unassigned').sweep(db, Date.now(), { tellDesk: (lines) => NOTIFY.slack(db, 'desk', '*No coach after 48 hours* — give them one on the Coach Board', lines) }); if (un.sent) logger.info('coachless', { date: un.date, players: un.players.length }); } catch (e) { logger.error('coachless failed', { message: e.message }); }
     if (out.alerted.length) logger.info('rosterAlerts', { date: out.date, sessions: out.alerted.map((a) => a.session + ' ' + a.from), told: out.alerted.reduce((n, a) => n + a.told.length, 0) }); }
