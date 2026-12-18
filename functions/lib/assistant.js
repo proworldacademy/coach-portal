@@ -173,20 +173,54 @@ async function ask(db, who, body, players) {
 
 /* An owner asks for a first draft of an answer to a question the assistants could not answer (Dec 16, 2026: "Generate answer… then we
    tweak it, edit it, or leave it how it is"). Nothing is saved here: the draft goes back to the owner's box, and only Approve teaches it. */
+/* An answer never runs past what the assistants read (owner, Dec 18, 2026: "cut it off when the character count is over"). A text
+   that is too long is cut at the end of its last whole sentence, never in the middle of a word. */
+function fit(a, n) {
+  a = String(a || '').replace(/\s+/g, ' ').trim(); if (a.length <= n) return a;
+  const cut = a.slice(0, n); const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+  if (end > n * 0.4) return cut.slice(0, end + 1);
+  const sp = cut.lastIndexOf(' '); return (sp > 0 ? cut.slice(0, sp) : cut).replace(/[,;:]$/, '');
+}
+/* Clean up (owner, Dec 18, 2026: "if I'm just dictating and blabbing on… there should be a button that fixes the answer and cleans
+   it up"). The owner's own words, dictated or typed, rewritten as the proper answer: the same facts, nothing added, nothing taught
+   until Approve. */
+async function cleanAnswer(db, q, a) {
+  q = clip(q, 240); a = String(a || '').replace(/\s+/g, ' ').trim().slice(0, 4000);
+  if (a.length < 3) throw S.err(400, 'what', 'Type or dictate the answer first, then press Clean up.');
+  const st = await IDEAS.settings(db); const key = String(st.anthropicKey || ''); if (!poster && !/^sk-ant-/.test(key)) throw S.err(400, 'key', 'The AI key is not on file yet (Admin, Messages, Settings).');
+  const max = BRAIN.MAX_ANSWER;
+  const sys = ['You help the owners of ProWorld Academy (tennis, soccer and fitness, Delray Beach, Florida) teach their assistant. A family asked a question. An owner dictated or typed the answer quickly, in casual words. Rewrite it as the answer the assistant keeps: one to four plain sentences, warm and professional, no lists, no emoji, no em dashes, no slang, no filler, written as the academy speaking ("we").',
+    'Keep every fact, date, time, price, name and condition the owner gave, exactly as given. Add no fact, promise, price or policy the owner did not say, even if it seems likely. Drop repetition, false starts and spoken filler. Where the owner trails off or a part cannot be understood, do not guess: put what is missing in square brackets in capitals, like [OWNER: WHICH DAYS?], so the owner fills it in.',
+    'Keep it under ' + (max - 50) + ' characters. Reply with the answer only, nothing before or after it.'].join('\n\n');
+  const user = 'The question: ' + (q || '(not given)') + '\n\nWhat the owner said: ' + a;
+  let out = '';
+  if (poster) out = String(await poster({ system: sys, user, clean: true }) || '');
+  else {
+    const r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: MODEL, max_tokens: 2500, system: sys, messages: [{ role: 'user', content: user }] }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = S.err(502, 'claude', 'It could not be cleaned up just now. Try again, or fix it by hand.'); e.detail = `status ${r.status}${j && j.error && j.error.type ? ', ' + j.error.type : ''}`; throw e; }
+    if (j.stop_reason === 'max_tokens') throw S.err(502, 'claude', 'It came back cut short. Press Clean up again.');
+    out = String(((j.content || []).find((x) => x.type === 'text') || {}).text || '');
+  }
+  out = fit(out.replace(/\s*[—–]\s*/g, ', ').replace(/^["“]|["”]$/g, ''), max);
+  if (!out) throw S.err(502, 'claude', 'It came back empty. Press Clean up again, or fix it by hand.');
+  return { ok: true, clean: out, needsYou: /\[[^\]]+\]/.test(out) };
+}
+
 async function draftAnswer(db, q) {
   q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 240); if (q.length < 6) throw S.err(400, 'what', 'Which question?');
   const st = await IDEAS.settings(db); const key = String(st.anthropicKey || ''); if (!/^sk-ant-/.test(key)) throw S.err(400, 'key', 'The AI key is not on file yet (Admin, Messages, Settings).');
   const today = CAL.todayET(); const brain = await BRAIN.get(db);
-  const sys = ['You help the owners of ProWorld Academy (tennis, soccer and fitness, Delray Beach, Florida) teach their assistant. A family asked a question the assistant could not answer. Write the answer the assistant should give from now on: two to four plain sentences, warm, no lists, no emoji, no em dashes, written as the academy speaking ("we").',
+  const sys = ['You help the owners of ProWorld Academy (tennis, soccer and fitness, Delray Beach, Florida) teach their assistant. A family asked a question the assistant could not answer. Write the answer the assistant should give from now on: two to four plain sentences, warm, no lists, no emoji, no em dashes, written as the academy speaking ("we"). Keep it under ' + (BRAIN.MAX_ANSWER - 50) + ' characters: the assistant reads no more than ' + BRAIN.MAX_ANSWER + '.',
     'Use only what is in WHAT THE ACADEMY KNOWS below. Where the answer needs a fact that is not there (a date, a price, a yes or no only the owners know), do not invent it: put the missing fact in square brackets in capitals, like [OWNER: DO WE OFFER HOUSING?], so the owner fills it in. If nothing in the text helps, write the most likely shape of the answer with those brackets.',
     'Reply with the answer only, nothing before or after it.', BRAIN.text(brain, today)].join('\n\n');
   const r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: MODEL, max_tokens: 2500, system: sys, messages: [{ role: 'user', content: 'The question: ' + q }] }) });   // room to spare: the model may think before it writes, and with 400 the first live draft came back cut in the middle of a word (Dec 16, 2026)
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = S.err(502, 'claude', 'The draft could not be written just now. Try again, or type the answer.'); e.detail = `status ${r.status}${j && j.error && j.error.type ? ', ' + j.error.type : ''}`; throw e; }
-  const a = String(((j.content || []).find((x) => x.type === 'text') || {}).text || '').replace(/\s*[—–]\s*/g, ', ').replace(/\s+/g, ' ').trim().slice(0, 600);
+  const a = fit(String(((j.content || []).find((x) => x.type === 'text') || {}).text || '').replace(/\s*[—–]\s*/g, ', ').replace(/\s+/g, ' ').trim(), BRAIN.MAX_ANSWER);
   if (!a) throw S.err(502, 'claude', 'The draft came back empty. Try again, or type the answer.');
   if (j.stop_reason === 'max_tokens' || (a.match(/\[/g) || []).length !== (a.match(/\]/g) || []).length) throw S.err(502, 'claude', 'The draft came back cut short. Press Generate answer again, or type the answer.');
   return { ok: true, draft: a, needsYou: /\[[^\]]+\]/.test(a) };
 }
 
-module.exports = { draftAnswer, ask, ready, facts, parse, scrub, cardOf, prompt, recall, forget, DAILY, KEEP_DAYS, KEEP, MODEL, _useModel, _clock: (f) => { CLOCK = f || (() => Date.now()); } };
+module.exports = { draftAnswer, cleanAnswer, fit, ask, ready, facts, parse, scrub, cardOf, prompt, recall, forget, DAILY, KEEP_DAYS, KEEP, MODEL, _useModel, _clock: (f) => { CLOCK = f || (() => Date.now()); } };

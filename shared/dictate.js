@@ -55,19 +55,23 @@
     s.textContent = '#pw-mic{position:fixed;z-index:2400;width:46px;height:46px;border-radius:50%;border:0;background:#0A0A0A;color:#E2FE78;display:none;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 10px 26px -10px rgba(0,0,0,.6);-webkit-tap-highlight-color:transparent;touch-action:manipulation;font:700 13px "Aeonik Pro",system-ui,sans-serif;gap:8px;padding:0}' +
       '#pw-mic svg{width:20px;height:20px;flex:none}#pw-mic.on{background:#E2FE78;color:#0A0A0A;width:auto;min-width:104px;border-radius:23px;padding:0 16px 0 12px}#pw-mic.on i{width:10px;height:10px;border-radius:3px;background:#0A0A0A;flex:none;animation:pw-mic-p 1.2s ease-in-out infinite}#pw-mic.busy{background:#0A0A0A;color:#fff;width:auto;border-radius:23px;padding:0 16px}' +
       '#pw-mic span{font-variant-numeric:tabular-nums;white-space:nowrap}@keyframes pw-mic-p{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){#pw-mic.on i{animation:none}}#pw-mic:focus-visible{outline:2px solid #E2FE78;outline-offset:2px}' +
+      '#pw-mic.in{width:34px;height:34px;box-shadow:none}#pw-mic.in svg{width:17px;height:17px}#pw-mic.in.on,#pw-mic.in.busy{width:auto;height:34px;border-radius:17px}' +
       '#pw-mic-n{position:fixed;z-index:2400;max-width:min(300px,calc(100vw - 28px));background:#0A0A0A;color:#fff;border-radius:14px;padding:9px 13px;font:400 13px/1.35 "Aeonik Pro",system-ui,sans-serif;display:none;box-shadow:0 10px 26px -10px rgba(0,0,0,.6)}';
     document.head.appendChild(s);
   }
   const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+  const inside = (el) => !!el && el.getAttribute && el.getAttribute('data-dictate') === 'in';
   function place() {
     if (!btn || !field || btn.style.display === 'none') return; const r = field.getBoundingClientRect(); const vv = window.visualViewport; const top0 = vv ? vv.offsetTop : 0; const h = vv ? vv.height : window.innerHeight; const w = btn.offsetWidth || 46;
     let top = r.top - 54; if (top < top0 + 8) top = Math.min(r.bottom + 8, top0 + h - 54); let left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+    /* a box that keeps a strip for it (data-dictate="in", Dec 18, 2026: "the dictation button is over stuff"): the microphone sits inside the box, bottom right, over nothing */
+    if (inside(field)) { const bh = btn.offsetHeight || 34; top = Math.max(top0 + 8, Math.min(r.bottom - bh - 6, top0 + h - bh - 8)); left = Math.min(Math.max(8, r.right - w - 6), window.innerWidth - w - 8); }
     btn.style.top = Math.round(top) + 'px'; btn.style.left = Math.round(left) + 'px';
     if (note && note.style.display !== 'none') { note.style.top = Math.round(Math.max(top0 + 8, top - note.offsetHeight - 8)) + 'px'; note.style.left = Math.round(Math.max(8, Math.min(left + w - note.offsetWidth, window.innerWidth - note.offsetWidth - 8))) + 'px'; }
   }
   function say(text) { css(); if (!note) { note = document.createElement('div'); note.id = 'pw-mic-n'; note.setAttribute('role', 'status'); document.body.appendChild(note); } note.textContent = text; note.style.display = 'block'; place(); clearTimeout(noteT); noteT = setTimeout(() => { if (note) note.style.display = 'none'; }, 4200); }
   function paint() {
-    if (!btn) return; btn.className = state === 'rec' ? 'on' : state === 'busy' ? 'busy' : '';
+    if (!btn) return; btn.className = (state === 'rec' ? 'on' : state === 'busy' ? 'busy' : '') + (inside(field) ? ' in' : '');
     btn.innerHTML = state === 'rec' ? '<i></i><span>' + clock() + '</span>' : state === 'busy' ? '<span>Finishing…</span>' : MIC;
     btn.setAttribute('aria-label', state === 'rec' ? 'Stop and write what I said' : state === 'busy' ? 'Writing what you said' : 'Dictate'); btn.disabled = state === 'busy'; place();
   }
