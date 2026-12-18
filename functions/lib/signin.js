@@ -10,7 +10,7 @@
 const crypto = require('crypto');
 const S = require('./stripe');
 
-const TTL = 10 * 60 * 1000, WINDOW = 15 * 60 * 1000, MAX_SENDS = 3, MAX_TRIES = 5;
+const TTL = 10 * 60 * 1000, WINDOW = 15 * 60 * 1000, MAX_SENDS = 3, MAX_TRIES = 5, RETRY_MS = 2 * 60 * 1000;
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const norm = (e) => String(e || '').trim().toLowerCase();
 const okEmail = (e) => /^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$/.test(e) && e.length <= 160;
@@ -73,11 +73,17 @@ async function finish(db, deps, rawEmail, rawCode) {
   const now = deps.now ? deps.now() : Date.now();
   const r = ref(db, email); const snap = await r.get(); const d = snap.exists ? (snap.data() || {}) : {};
   const bad = () => S.err(403, 'code', 'That code is not right, or it has expired. Ask for a new one.');
+  /* Dec 18, 2026: a right code whose answer never reached the phone (the connection dropped) could not be typed again: it was
+     used up, and the parent was stuck with "not right". The same code from the same address signs in again for two minutes. */
+  if (d.usedHash && d.used && now - d.used <= RETRY_MS && code.length === 6) {
+    let same = false; try { same = crypto.timingSafeEqual(Buffer.from(sha(d.usedSalt + ':' + code)), Buffer.from(String(d.usedHash))); } catch (e) { same = false; }
+    if (same) return deps.login(email);
+  }
   if (!d.hash || !d.exp || now > d.exp) throw bad();
   if ((d.tries || 0) >= MAX_TRIES) throw S.err(429, 'tries', 'Too many tries. Ask for a new code.');
   const good = crypto.timingSafeEqual(Buffer.from(sha(d.salt + ':' + code)), Buffer.from(String(d.hash)));
   if (!good) { await r.set(Object.assign({}, d, { tries: (d.tries || 0) + 1 })); throw bad(); }
-  await r.set({ sends: d.sends || [], tsends: d.tsends || [], exp: 0, hash: '', tries: 0, at: now, used: now });          // once
+  await r.set({ sends: d.sends || [], tsends: d.tsends || [], exp: 0, hash: '', tries: 0, at: now, used: now, usedHash: d.hash, usedSalt: d.salt });          // once (and again within two minutes, see above)
   return deps.login(email);
 }
 

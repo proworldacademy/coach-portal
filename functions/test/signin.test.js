@@ -13,6 +13,7 @@ test('a parent on file gets a code and signs in with it, once', async () => {
   assert.deepEqual(await SIGNIN.start(w.db, w.deps, ' Maria@Example.com '), { ok: true });
   assert.equal(w.sent.length, 1); assert.equal(w.sent[0].to, 'maria@example.com'); assert.match(w.sent[0].subject, /482 913/); assert.match(w.sent[0].text, /482 913/);
   assert.deepEqual(await SIGNIN.finish(w.db, w.deps, 'maria@example.com', '482 913'), { pass: 'p-maria@example.com' });
+  w.tick(121000);   // the same code works again for two minutes (a lost answer); after that it is used up
   await assert.rejects(SIGNIN.finish(w.db, w.deps, 'maria@example.com', '482913'), (e) => e.status === 403);
 });
 
@@ -66,7 +67,7 @@ test('text code: goes to the number on file, signs in once, same answer every ti
   assert.deepEqual(await SIGNIN.startText(db, d, 'Parent@Example.com'), { ok: true });
   assert.equal(d.sent.length, 1); assert.equal(d.sent[0].to, '+15615550100'); assert.match(d.sent[0].body, /123 456/); assert.match(d.sent[0].body, /ten minutes/);
   const out = await SIGNIN.finish(db, { login: async (e) => ({ pass: 'p:' + e }), now: () => 1000500 }, 'parent@example.com', '123 456'); assert.equal(out.pass, 'p:parent@example.com');
-  await assert.rejects(() => SIGNIN.finish(db, { login: async () => ({ pass: 'x' }), now: () => 1000600 }, 'parent@example.com', '123456'), /not right|expired/);
+  await assert.rejects(() => SIGNIN.finish(db, { login: async () => ({ pass: 'x' }), now: () => 1000500 + 121000 }, 'parent@example.com', '123456'), /not right|expired/);
 });
 
 test('text code: an unknown e-mail, no number on file, or texting off all answer the same and send nothing', async () => {
@@ -94,4 +95,16 @@ test('text code: a failed text does not cancel a code already sent by e-mail', a
   await SIGNIN.start(db, { isTeam: async () => false, onFile: async () => true, mail: async () => {}, now: () => 1000000, code: () => '654321' }, 'parent@example.com');
   await SIGNIN.startText(db, textDeps({ phoneOf: async () => '' }), 'parent@example.com');
   const out = await SIGNIN.finish(db, { login: async () => ({ pass: 'ok' }), now: () => 1000300 }, 'parent@example.com', '654321'); assert.equal(out.pass, 'ok');
+});
+
+test('a right code whose answer was lost works again for two minutes, then never', async () => {
+  const db = fakeDb({}); const deps = (t) => ({ isTeam: async () => false, onFile: async () => true, mail: async () => {}, now: () => t, code: () => '246810' }); let logins = 0; const fin = (t) => ({ login: async () => { logins++; return { pass: 'p' + logins }; }, now: () => t });
+  await SIGNIN.start(db, deps(1000000), 'parent@example.com');
+  assert.equal((await SIGNIN.finish(db, fin(1000500), 'parent@example.com', '246810')).pass, 'p1');
+  assert.equal((await SIGNIN.finish(db, fin(1000500 + 60000), 'parent@example.com', '246 810')).pass, 'p2', 'the same code a minute later signs in again');
+  await assert.rejects(() => SIGNIN.finish(db, fin(1000500 + 70000), 'parent@example.com', '111111'), /not right|expired/, 'another code does not');
+  await assert.rejects(() => SIGNIN.finish(db, fin(1000500 + 121000), 'parent@example.com', '246810'), /not right|expired/, 'after two minutes it is used up');
+  await SIGNIN.start(db, Object.assign(deps(1000500 + 30000), { code: () => '135790' }), 'parent@example.com');
+  await assert.rejects(() => SIGNIN.finish(db, fin(1000500 + 40000), 'parent@example.com', '246810'), /not right|expired/, 'a new code retires the old one');
+  assert.equal(logins, 2);
 });

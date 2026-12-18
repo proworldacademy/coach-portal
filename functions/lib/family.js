@@ -49,16 +49,20 @@ async function requireFamily(req, opts) {
    Now the e-mail → players map is kept ten minutes, and an e-mail that is not in it makes the map be read again only when the map
    is older than two minutes. A child enrolled in the app is found through the payment account at once, as before; a child added to
    the roster by hand or by an import shows in the parent's app within ten minutes (it was one). */
-const PARENT_KEEP_MS = 10 * 60 * 1000, PARENT_MISS_MS = 2 * 60 * 1000;
-let parentIx = { at: 0, map: null, db: null };
+const PARENT_KEEP_MS = 10 * 60 * 1000, PARENT_MISS_MS = 2 * 60 * 1000, PARENT_OLD_MS = 60 * 60 * 1000;
+let parentIx = { at: 0, map: null, db: null }; let parentBusy = null;
+/* Dec 18, later: App Testing measured the first load after the ten minutes at 7.2 s (the re-read) and the next ones at 1.4 and 2.1 s.
+   Nobody waits for the re-read any more: a map up to an hour old answers at once and the fresh one is read meanwhile, for the next
+   load. Only a server that has no map at all (just started) waits once. */
 async function idsByParent(db, email, now) {
   now = now || Date.now();
-  const build = async (fresh) => { const feed = await FEED.roster(db, fresh ? { fresh: true } : undefined); const map = new Map(); for (const p of feed.players || []) { const e = String((p.parent && p.parent.email) || '').trim().toLowerCase(); if (!e) continue; if (!map.has(e)) map.set(e, []); map.get(e).push(p.id); } parentIx = { at: now, map, db }; };
-  if (!parentIx.map || parentIx.db !== db || now - parentIx.at > PARENT_KEEP_MS) await build(false);
-  else if (!parentIx.map.has(email) && now - parentIx.at > PARENT_MISS_MS) await build(true);
+  const build = (fresh) => { if (parentBusy) return parentBusy; const at = now; parentBusy = (async () => { try { const feed = await FEED.roster(db, fresh ? { fresh: true } : undefined); const map = new Map(); for (const p of feed.players || []) { const e = String((p.parent && p.parent.email) || '').trim().toLowerCase(); if (!e) continue; if (!map.has(e)) map.set(e, []); map.get(e).push(p.id); } parentIx = { at, map, db }; } finally { parentBusy = null; } })(); return parentBusy; };
+  const age = now - parentIx.at;
+  if (!parentIx.map || parentIx.db !== db || age > PARENT_OLD_MS) await build(false);                                  // nothing usable: wait once
+  else if (age > PARENT_KEEP_MS || (!parentIx.map.has(email) && age > PARENT_MISS_MS)) build(age <= PARENT_KEEP_MS).catch(() => {});   // answer now, refresh for the next load
   return parentIx.map.get(email) || [];
 }
-function forgetParents() { parentIx = { at: 0, map: null, db: null }; }
+function forgetParents() { parentIx = { at: 0, map: null, db: null }; parentBusy = null; }
 async function findPlayers(db, stripe, email) {
   const ids = new Set();
   const customers = [];

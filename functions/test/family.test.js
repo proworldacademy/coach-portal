@@ -730,17 +730,19 @@ test('R-015: a walk-in the coach added as a package session lowers the package c
   assert.equal((await FAMILY.packOf(db, pl, '2026-12-18')).left, 3, 'the booking alone still counts');
 });
 
-test('speed: the parent look-up reads the roster once, not on every load, and a new e-mail does not force a re-read every time', async () => {
-  const FEED = require('../lib/feed'); const real = FEED.roster; let reads = 0;
-  FEED.roster = async () => { reads++; return { players: [{ id: 'p1', parent: { email: 'Ana@Example.com' } }, { id: 'p2', parent: { email: 'ana@example.com' } }, { id: 'p3', parent: { email: '' } }] }; };
+test('speed: the parent look-up reads the roster once, answers at once from what it has, and refreshes for the next load', async () => {
+  const FEED = require('../lib/feed'); const real = FEED.roster; let reads = 0; let list = [{ id: 'p1', parent: { email: 'Ana@Example.com' } }, { id: 'p2', parent: { email: 'ana@example.com' } }, { id: 'p3', parent: { email: '' } }];
+  FEED.roster = async () => { reads++; return { players: list }; }; const settle = () => new Promise((r) => setImmediate(r));
   try {
     const db = fakeDb({}); FAMILY.forgetParents(); const t0 = 1e12;
-    assert.deepEqual(await FAMILY.idsByParent(db, 'ana@example.com', t0), ['p1', 'p2']); assert.equal(reads, 1);
-    assert.deepEqual(await FAMILY.idsByParent(db, 'ana@example.com', t0 + 5 * 60000), ['p1', 'p2']); assert.equal(reads, 1, 'kept ten minutes');
-    assert.deepEqual(await FAMILY.idsByParent(db, 'new@example.com', t0 + 60000), []); assert.equal(reads, 1, 'an unknown e-mail within two minutes: no re-read');
-    assert.deepEqual(await FAMILY.idsByParent(db, 'new@example.com', t0 + 3 * 60000), []); assert.equal(reads, 2, 'after two minutes it looks once more');
-    assert.deepEqual(await FAMILY.idsByParent(db, 'new@example.com', t0 + 4 * 60000), []); assert.equal(reads, 2, 'and not again right after');
-    await FAMILY.idsByParent(db, 'ana@example.com', t0 + 14 * 60000); assert.equal(reads, 3, 'older than ten minutes: read again');
-    FAMILY.forgetParents(); await FAMILY.idsByParent(db, 'ana@example.com', t0 + 14 * 60000 + 1); assert.equal(reads, 4, 'a change on the roster forgets it');
+    assert.deepEqual(await FAMILY.idsByParent(db, 'ana@example.com', t0), ['p1', 'p2']); assert.equal(reads, 1, 'a server with no map waits once');
+    assert.deepEqual(await FAMILY.idsByParent(db, 'ana@example.com', t0 + 5 * 60000), ['p1', 'p2']); await settle(); assert.equal(reads, 1, 'kept ten minutes');
+    assert.deepEqual(await FAMILY.idsByParent(db, 'new@example.com', t0 + 60000), []); await settle(); assert.equal(reads, 1, 'an unknown e-mail within two minutes: no re-read');
+    list = list.concat([{ id: 'p9', parent: { email: 'new@example.com' } }]);
+    assert.deepEqual(await FAMILY.idsByParent(db, 'new@example.com', t0 + 3 * 60000), [], 'answers at once from the map it has'); await settle(); assert.equal(reads, 2, 'and reads again meanwhile');
+    assert.deepEqual(await FAMILY.idsByParent(db, 'new@example.com', t0 + 3 * 60000 + 1000), ['p9'], 'the next load has it'); await settle(); assert.equal(reads, 2);
+    assert.deepEqual(await FAMILY.idsByParent(db, 'ana@example.com', t0 + 20 * 60000), ['p1', 'p2'], 'older than ten minutes: still answers at once'); await settle(); assert.equal(reads, 3, 'refreshed for the next load');
+    await FAMILY.idsByParent(db, 'ana@example.com', t0 + 3 * 3600000); assert.equal(reads, 4, 'older than an hour: waits for a fresh one');
+    FAMILY.forgetParents(); await FAMILY.idsByParent(db, 'ana@example.com', t0 + 3 * 3600000 + 1); assert.equal(reads, 5, 'a change on the roster forgets it');
   } finally { FEED.roster = real; FAMILY.forgetParents(); }
 });
