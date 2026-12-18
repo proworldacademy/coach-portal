@@ -3084,7 +3084,7 @@ const PW_CONFIG = {
     const numbers = S.ui.a2numbers === p.id ? `<div class="a2old">${checkCard(p)}</div>` : '';
     const onFile = playerAssess(p.id); const files = onFile.length ? a2sec('On file', `${onFile.filter((a) => a.status === 'final').length} final`) + `<div class="a2card a2old">${onFile.map((a) => rowAssess(a, false, true)).join('')}</div>` : '';
     return `${notice()}${a2nav(g.id ? g.label : 'Players', g.id ? { view: 'group', gid: g.id } : { view: 'home' }, w ? `<button type="button" class="a2cb" data-act="toggle-edit" aria-label="Edit player">···</button>` : '')}
-      <div class="a2head"><span class="a2ava big">${esc(initials(p.name))}</span><div><div class="a2lt s">${esc(p.name)}</div><div class="a2ls">${esc(g.id ? g.label : 'Not placed yet')}${p.tier ? ' · Tier ' + esc(p.tier) : ''}${p.coach ? ' · Coach ' + esc(p.coach) : ''}</div></div></div>
+      <div class="a2head"><span class="a2ava big">${esc(initials(p.name))}</span><div><div class="a2lt s">${esc(p.name)}</div><div class="a2ls">${esc(g.id ? g.label : 'Not placed yet')}${tierText(p) ? ' · ' + esc(tierText(p)) : ''}${p.coach ? ' · Coach ' + esc(p.coach) : ''}</div></div></div>
       <div id="editp" ${S.ui.editing ? '' : 'hidden'}>${S.ui.editing ? editPlayerPanel(p) : ''}</div>
       ${qa}${a2sec('This week')}<div class="a2card">${week}</div>${a2sec('3-month report', esc(curQ()))}<div class="a2card">${report}</div>
       ${a2sec('Family')}<div class="a2card">${famRows}</div>${numbers}${files}`;
@@ -3281,7 +3281,7 @@ const PW_CONFIG = {
       const head = `<div class="head"><div><div class="lbl">${WEB.isDirector ? 'Every group' : 'Your players'} · ${day}</div><h1 class="title">Play<em>ers.</em></h1>
         <ul class="sub lines"><li><b class="n">${WEB.isDirector ? act.length : mineP.length}</b> active ${(WEB.isDirector ? act.length : mineP.length) === 1 ? 'player' : 'players'}</li>${WEB.isDirector ? `<li><b class="n">${qd}</b> of ${qt} ${esc(q)} 3-month reports done</li>` : ''}</ul></div></div>`;
       if (EDITION === 'web' && !WEB.isDirector) {
-        const rows = mineP.filter(sexOk).sort((a, b) => a.name.localeCompare(b.name)).map((p) => `<button class="rowb" ${goAttr({ view: 'player', pid: p.id })}><div class="who"><span class="ava">${esc(initials(p.name))}</span><div style="min-width:0"><div class="nm">${esc(p.name)}</div><small>${esc(group(p.group).label)}${p.tier ? ' · Tier ' + esc(p.tier) : ''}</small></div></div><div class="chips">${contactChip(p)}${statusBubble(p)}</div></button>`).join('');
+        const rows = mineP.filter(sexOk).sort((a, b) => a.name.localeCompare(b.name)).map((p) => `<button class="rowb" ${goAttr({ view: 'player', pid: p.id })}><div class="who"><span class="ava">${esc(initials(p.name))}</span><div style="min-width:0"><div class="nm">${esc(p.name)}</div><small>${esc(group(p.group).label)}${tierText(p) ? ' · ' + esc(tierText(p)) : ''}</small></div></div><div class="chips">${contactChip(p)}${statusBubble(p)}</div></button>`).join('');
         if (MYP.data && MYP.data.players.length) return `${notice()}${head}${mypSection(true)}`;
         return `${notice()}${head}${sexBar(mineP)}${rows ? `<div class="list">${rows}</div>` : `<div class="empty">${S.loaded.players ? mineP.length ? 'Nobody under ' + (sexPick() === 'm' ? 'Boys' : 'Girls') + ' yet.' : 'No players are on your name yet. A director puts your name on a player’s record.' : 'Loading…'}</div>`}`;
       }
@@ -3554,7 +3554,7 @@ const PW_CONFIG = {
       ${web ? `<div class="field"><label for="ap_first">First name</label><input id="ap_first" name="first" type="text" required autocomplete="off"></div>
       <div class="field"><label for="ap_last">Last name</label><input id="ap_last" name="last" type="text" autocomplete="off"></div>`
     : '<div class="field"><label for="ap_name">Player name</label><input id="ap_name" name="name" type="text" required autocomplete="off" placeholder="First and last name"></div>'}
-      <div class="field"><label for="ap_tier">Tier</label><select id="ap_tier" name="tier"><option value="">—</option>${gid === 'u10' ? BALLS.map((b) => `<option value="${b}">${b} ball</option>`).join('') + '<option hidden>' : '<option>A</option><option>B</option><option>C'}</option></select></div>
+      <div class="field"><label for="ap_tier">Level</label><select id="ap_tier" name="tier"><option value="">—</option>${gid === 'u10' ? BALLS.map((b) => `<option value="${b}">${b} ball</option>`).join('') + '<option hidden>' : '<option>A</option><option>B</option><option>C'}</option></select></div>
       <div class="field"><label for="ap_coach">Primary coach</label><input id="ap_coach" name="coach" type="text" list="coachlist" autocomplete="off"></div>
       <div class="field"><label for="ap_coach2">Secondary coach</label><input id="ap_coach2" name="coach2" type="text" list="coachlist" autocomplete="off"></div>
       ${web ? '<div class="field" style="grid-column:1/-1"><label for="ap_note">Note for the front desk <span class="muted">(optional)</span></label><input id="ap_note" name="note" type="text" maxlength="400" autocomplete="off" placeholder="e.g. trial on Tuesday, sibling of…, parent asked about mornings"></div>' : ''}</div>
@@ -3572,7 +3572,7 @@ const PW_CONFIG = {
     const tabs = [['assessments', 'Assessments'], ['videos', 'Videos'], ['journal', 'Journal']].map(([k, t]) => `<button class="tab" role="tab" aria-selected="${tab === k}" ${goAttr({ view: 'player', pid, tab: k })}>${t}</button>`).join('');
     const web = EDITION === 'web'; const pOpen = web && S.ui.parentOpen === p.id;
     return `${notice()}${crumbs([{ t: 'Players', r: { view: 'players' } }, { t: g.id ? g.label : 'Not placed', r: g.id ? { view: 'group', gid: g.id } : { view: 'home' } }, { t: p.name }])}
-      <div class="head phead">${FRESH ? `<span class="fx-ava big" style="--gc:${GCOLOR[g.color] || 'var(--lime)'}">${esc(initials(p.name))}</span>` : ''}<div><div class="lbl">${esc(g.id ? g.label : 'Not placed yet')}${p.tier ? ' · Tier ' + esc(p.tier) : ''}${active(p) ? '' : ' · ' + esc(statusWord(p)) + ' · not active'}</div><h1 class="title">${emT(p.name)}</h1>
+      <div class="head phead">${FRESH ? `<span class="fx-ava big" style="--gc:${GCOLOR[g.color] || 'var(--lime)'}">${esc(initials(p.name))}</span>` : ''}<div><div class="lbl">${esc(g.id ? g.label : 'Not placed yet')}${tierText(p) ? ' · ' + esc(tierText(p)) : ''}${active(p) ? '' : ' · ' + esc(statusWord(p)) + ' · not active'}</div><h1 class="title">${emT(p.name)}</h1>
         <div class="sub">${p.coach ? 'Primary coach ' + esc(p.coach) : 'No coach assigned'}${p.coach2 ? ' · Secondary ' + esc(p.coach2) : ''}${p.coach3 ? ' · Third ' + esc(p.coach3) : ''}${p.fitness ? ' · Fitness ' + esc(p.fitness) : ''}</div>
         ${web ? mondayLine(p) : ''}</div>
         ${writable() ? `<button type="button" class="a2cb" data-act="toggle-edit" aria-label="Edit player" title="Edit player" aria-expanded="${!!S.ui.editing}">···</button>` : ''}</div>
@@ -3602,7 +3602,7 @@ const PW_CONFIG = {
       <div class="field"><label for="ep_name">Player name</label><input id="ep_name" name="name" type="text" required value="${esc(p.name)}"></div>
       <div class="field"><label for="ep_group">Group</label><select id="ep_group" name="group">${groups().some((g) => g.id === p.group) ? '' : `<option value="${esc(p.group || '')}" selected>Not placed yet</option>`}${groups().map((g) => `<option value="${esc(g.id)}" ${g.id === p.group ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}</select></div>
       <div class="field"><label for="ep_sex">Boys or girls</label><select id="ep_sex" name="sex"><option value="">Not set</option><option value="m" ${p.sex === 'm' ? 'selected' : ''}>Boys</option><option value="f" ${p.sex === 'f' ? 'selected' : ''}>Girls</option></select></div>
-      <div class="field"><label for="ep_tier">Tier</label><select id="ep_tier" name="tier"><option value="">—</option>${tiersOf(p.group).concat(p.tier && p.group !== 'u10' && !tiersOf(p.group).includes(p.tier) ? [p.tier] : []).map((t) => sel(p.tier, t)).join('')}</select></div>
+      <div class="field"><label for="ep_tier">Level</label><select id="ep_tier" name="tier"><option value="">—</option>${tiersOf(p.group).concat(p.tier && p.group !== 'u10' && !tiersOf(p.group).includes(p.tier) ? [p.tier] : []).map((t) => sel(p.tier, t)).join('')}</select></div>
       <div class="field"><label for="ep_coach">Primary coach</label><input id="ep_coach" name="coach" type="text" list="coachlist2" value="${esc(p.coach || '')}"></div>
       <div class="field"><label for="ep_coach2">Secondary coach</label><input id="ep_coach2" name="coach2" type="text" list="coachlist2" value="${esc(p.coach2 || '')}"></div>
       <div class="field"><label for="ep_coach3">Third coach <span class="muted">(optional)</span></label><input id="ep_coach3" name="coach3" type="text" list="coachlist2" value="${esc(p.coach3 || '')}"></div>
