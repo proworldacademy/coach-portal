@@ -877,6 +877,15 @@ exports.lessonReminders = onSchedule({ schedule: '*/15 * * * *', timeZone: CAL.T
     if (out.coach || out.director) logger.info('privateChase', out); }
   catch (e) { logger.error('privateChase failed', { message: e.message }); }
 });
+/* Every 5 minutes in the training day (R-016, Dec 17, 2026): a roster not marked 15 minutes after the start. The coaches of the session
+   hear it once (Team message, Slack or text, the same way as a private), their phone buzzes, and the desk channel gets one line. */
+exports.rosterAlerts = onSchedule({ schedule: '*/5 6-21 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  try { const db = DB.get(); const out = await ATTEND.sweep(db, Date.now(), {
+      tellCoach: async (name, text) => { const h = await LESSONS.tellCoach(db, name, text); try { const em = await ATTEND.staffEmailFor(db, name); if (em) await PUSH.send(db, [em], { title: 'Attendance not marked', body: text, url: '/portal#/calendar', tag: 'roster-alert' }); } catch (e) { /* no phone on */ } return h; },
+      tellDesk: (text) => NOTIFY.slack(db, 'desk', '*Attendance* — not marked', [text], { team: 'attendance' }) });
+    if (out.alerted.length) logger.info('rosterAlerts', { date: out.date, sessions: out.alerted.map((a) => a.session + ' ' + a.from), told: out.alerted.reduce((n, a) => n + a.told.length, 0) }); }
+  catch (e) { logger.error('rosterAlerts failed', { message: e.message }); }
+});
 /* Every night at 2:10 (Nov 20, 2026): the academy's courts for the next seven days, when an owner has switched the nightly plan on. */
 exports.courtPlanNightly = onSchedule({ schedule: '10 2 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 300, memory: '256MiB' }, async () => {
   try { const out = await SCHED.nightly(DB.get(), (l) => logger.info(l)); if (out.ran) logger.info('courtPlanNightly', out); }

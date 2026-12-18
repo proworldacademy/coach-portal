@@ -121,6 +121,46 @@ async function settle(db, who, body) {
   return { ok: true, id: wid, status: w.status === 'to_bill' ? 'billed' : 'taken' };
 }
 
+/* R-016 (Antonio, Dec 17, 2026): a roster nobody has touched 15 minutes after the session started is said out loud, once:
+   the coaches of that session hear it on their phone, and the Admin attendance page shows the session as not marked.
+   Quiet when: any player is marked, the session got a rain call, the Admin page already posted a list that day for one of its
+   players, or everybody told the academy they are not coming. Pure of the clock: `now` is given. deps: tellCoach(name, text), tellDesk(text). */
+const ALERT_AFTER = 0.25;      // hours after the start
+const ALERT_UNTIL = 3;         // hours after the start: later than this the day's review catches it, nobody is buzzed
+async function sweep(db, now, deps) {
+  const t = CC.nowET(now); const date = t.date; const hour = t.h; const out = { date, alerted: [], skipped: 0 };
+  if (!CAL.isTrainingDay(date)) return out;
+  const r = await SCHED.rainSessions(db, date); const byId = new Map((await CC.roster(db)).map((p) => [p.id, p]));
+  const due = r._full.filter((s) => hour >= s.start + ALERT_AFTER && hour < s.start + ALERT_UNTIL);
+  if (!due.length) return out;
+  const get = async (q) => { try { return (await q.get()).docs.map((d) => d.data() || {}); } catch (e) { return []; } };
+  const [marks, days, sheets] = await Promise.all([get(db.collection('coachMarks').where('date', '==', date)), get(db.collection('familyDays').where('date', '==', date)), get(db.collection('sheets').where('date', '==', date))]);
+  const away = new Set(days.filter((d) => d.kind === 'away').map((d) => d.player));
+  const posted = new Set(); for (const sh of sheets) { if (!sh || !sh.posted || !sh.courts) continue; for (const c of Object.keys(sh.courts)) for (const e of (sh.courts[c] || [])) if (e && e.pid) posted.add(e.pid); }
+  const called = new Set(r.sessions.filter((x) => x.called).map((x) => x.key));
+  for (const s of due) {
+    const expected = s.players.filter((p) => !away.has(p.id));
+    if (!expected.length || called.has(s.key) || marks.some((m) => m.key === s.key) || expected.some((p) => posted.has(p.id))) { out.skipped++; continue; }
+    const ref = db.doc('rosterAlerts/' + markId(date, s.key, 'x')); if ((await ref.get()).exists) { out.skipped++; continue; }
+    const coaches = [...new Set(expected.map((p) => String((byId.get(p.id) || {}).coach || '').trim()).filter(Boolean))].slice(0, 6);
+    const text = `Attendance is not marked yet: ${s.label}, ${s.from}. Open Calendar, Today's roster, and tap Present, Late or Absent.`;
+    await ref.set({ date, key: s.key, session: s.label, from: s.from, to: s.to, coaches, expected: expected.length, at: now || Date.now() });   // written first: an alert is never sent twice
+    const told = []; for (const c of coaches) { try { const h = deps && deps.tellCoach ? await deps.tellCoach(c, text) : null; if (h && h.how && h.how !== 'none') told.push(c); } catch (e) { /* next coach */ } }
+    try { if (deps && deps.tellDesk) await deps.tellDesk(`${s.label}, ${s.from}: the roster is not marked 15 minutes in` + (coaches.length ? ` (${coaches.join(', ')})` : ' (no coach on these players)') + '.'); } catch (e) { /* the page still shows it */ }
+    await ref.set({ told }, { merge: true });
+    out.alerted.push({ key: s.key, session: s.label, from: s.from, coaches, told });
+  }
+  return out;
+}
+
+/* the sign-in e-mail of the staff member a coach name on a player record means (for the phone buzz) */
+async function staffEmailFor(db, coachName) {
+  const want = CC.fold(CC.first(coachName)); if (!want) return '';
+  try { const snap = await db.collection('staff').where('active', '==', true).get();
+    for (const d of snap.docs) { const r = d.data() || {}; if ([r.coachAs, CC.first(r.name)].map(CC.fold).filter(Boolean).includes(want)) return d.id; } } catch (e) { /* none */ }
+  return '';
+}
+
 /* What the coaches marked on their phone on one day, for the Admin attendance board (handover item 1, Dec 17, 2026).
    Read only: the board shows these marks next to its own list and never writes them. No contact details, names and marks only. */
 async function marksOn(db, date) {
@@ -131,7 +171,10 @@ async function marksOn(db, date) {
     .sort((a, b) => a.at - b.at);
   let walk = []; try { walk = (await db.collection('coachWalkins').where('date', '==', d).get()).docs.map((x) => Object.assign({ id: x.id }, x.data() || {})); } catch (e) { walk = []; }
   const walkins = walk.map((w) => ({ id: w.id, player: w.pid || '', guest: w.guest === true, name: w.name || '', billing: w.billing || '', words: BILLING[w.billing] || '', status: w.status || '', session: w.session || '', from: w.from || '', to: w.to || '', by: w.byName || '', note: w.note || '', at: w.at || 0 })).sort((a, b) => a.at - b.at);
-  return { date: d, marks, walkins };
+  /* R-016: the sessions that were alerted as not marked and still have no mark */
+  let al = []; try { al = (await db.collection('rosterAlerts').where('date', '==', d).get()).docs.map((x) => x.data() || {}); } catch (e) { al = []; }
+  const alerts = al.filter((a) => a && a.key && !rows.some((m) => m.key === a.key)).map((a) => ({ key: a.key, session: a.session || '', from: a.from || '', coaches: a.coaches || [], told: a.told || [], at: a.at || 0 })).sort((a, b) => a.at - b.at);
+  return { date: d, marks, walkins, alerts };
 }
 
-module.exports = { roster, mark, marksOn, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
+module.exports = { roster, mark, marksOn, sweep, staffEmailFor, ALERT_AFTER, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
