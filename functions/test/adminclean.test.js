@@ -39,3 +39,9 @@ test('Admin clean look: tightened to the mockup (short rows, outlined row button
   assert.match(html, /\.cl-page \.cl-acts>\.btn\{border:1px solid/);
   assert.ok(html.includes("th.textContent='Actions'"));
 });
+test('Admin clean look: the player list row and the Admin menu follow the mockup; the old row is still drawn in the old look', () => {
+  assert.ok(html.includes('if(CL)return cleanListRow(p,P,att,nc);return `<tr class="click" data-pid'));
+  const fn = html.slice(html.indexOf('function cleanListRow('), html.indexOf('function renderPlayers(app){'));
+  for (const t of ['p.parent', 'p.phone', 'p.coach', 'p.level', 'planText(p)', 'pills(p)']) assert.ok(fn.includes(t), t);
+  assert.match(html, /body\.cl-on \.tabs button\[aria-current="page"\]/);
+});
