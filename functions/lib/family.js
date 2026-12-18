@@ -43,14 +43,27 @@ async function requireFamily(req, opts) {
 
 /* ── the family's players: by the parent e-mail on the roster (the cached roster feed — no index to maintain, a minute
    old at most, refreshed when it finds nobody), then by the Stripe customers with that e-mail ── */
+/* Which players carry this parent e-mail (Dec 18, 2026, speed). The roster list reads every player and every contact card (a few
+   thousand reads) and is kept one minute, so most first loads of Home paid for the whole read, and an e-mail with no player on the
+   roster (a new profile, a second parent) paid for it twice, every time: App Testing measured 8 seconds on a warm server.
+   Now the e-mail → players map is kept ten minutes, and an e-mail that is not in it makes the map be read again only when the map
+   is older than two minutes. A child enrolled in the app is found through the payment account at once, as before; a child added to
+   the roster by hand or by an import shows in the parent's app within ten minutes (it was one). */
+const PARENT_KEEP_MS = 10 * 60 * 1000, PARENT_MISS_MS = 2 * 60 * 1000;
+let parentIx = { at: 0, map: null, db: null };
+async function idsByParent(db, email, now) {
+  now = now || Date.now();
+  const build = async (fresh) => { const feed = await FEED.roster(db, fresh ? { fresh: true } : undefined); const map = new Map(); for (const p of feed.players || []) { const e = String((p.parent && p.parent.email) || '').trim().toLowerCase(); if (!e) continue; if (!map.has(e)) map.set(e, []); map.get(e).push(p.id); } parentIx = { at: now, map, db }; };
+  if (!parentIx.map || parentIx.db !== db || now - parentIx.at > PARENT_KEEP_MS) await build(false);
+  else if (!parentIx.map.has(email) && now - parentIx.at > PARENT_MISS_MS) await build(true);
+  return parentIx.map.get(email) || [];
+}
+function forgetParents() { parentIx = { at: 0, map: null, db: null }; }
 async function findPlayers(db, stripe, email) {
   const ids = new Set();
   const customers = [];
   try {
-    const same = (p) => String(p.parent.email || '').trim().toLowerCase() === email;
-    let feed = await FEED.roster(db);
-    if (!feed.players.some(same)) feed = await FEED.roster(db, { fresh: true });
-    for (const p of feed.players) if (same(p)) ids.add(p.id);
+    for (const id of await idsByParent(db, email)) ids.add(id);
   } catch (e) { /* the Stripe route below still finds enrolled families */ }
   /* Another parent the family added in its account (Nov 19, 2026): familyLogins/<e-mail> = { players: [...] }, written by the
      engine only. That e-mail signs in and sees the same players, and the bills kept under the family's main e-mail. */
@@ -770,7 +783,7 @@ async function account(db, who, body, players) {
     }
     await setLogin(email, true);
     try { await NOTIFY.slack(db, 'desk', `*A family changed its main e-mail* — ${players.map((p) => p.name).join(', ')}`, [`Changed by the family (${who.email}) in the client account. The old e-mail still signs in until they remove it.`]); } catch (e) { /* a notice only */ }
-    try { FEED.forget && FEED.forget(); } catch (e) { /* the feed refreshes within a minute */ }
+    try { FEED.forget && FEED.forget(); forgetParents(); } catch (e) { /* the feed refreshes within a minute */ }
     return { ok: true };
   }
   /* The family keeps its own profile (Nov 19, 2026 — management: "they should be able to change their profile themselves, and any
@@ -783,7 +796,7 @@ async function account(db, who, body, players) {
       else { const logins = (Array.isArray(c.logins) ? c.logins : []).map((l) => (low(l.email) === who.email ? Object.assign({}, l, { name }) : l)); patch.logins = logins; }
       await db.doc(`players/${p.id}/private/contact`).set(Object.assign(patch, { updatedAt: Date.now() }), { merge: true }); }
     try { await NOTIFY.slack(db, 'desk', `*A family changed the name on its account* — ${players.map((p) => p.name).join(', ')}`, [`Now: ${name}`, `Changed by the family (${who.email}) in the client account.`]); } catch (e) { /* a notice only */ }
-    try { FEED.forget && FEED.forget(); } catch (e) { /* refreshes within a minute */ }
+    try { FEED.forget && FEED.forget(); forgetParents(); } catch (e) { /* refreshes within a minute */ }
     return { ok: true };
   }
   if (act === 'phone-change') {
@@ -798,7 +811,7 @@ async function account(db, who, body, players) {
     if (!n) throw S.err(404, 'phone', 'That number is not on this account.');
     let told = false; try { told = await NOTIFY.text(db, next, `This number is now on file for ${short} at ProWorld Academy. The coaches may text you about training. Reply STOP if you do not want these texts.`); } catch (e) { told = false; }
     try { await NOTIFY.slack(db, 'desk', `*A family changed a phone number on its account* — ${players.map((p) => p.name).join(', ')}`, [`The number ending ${t} is now one ending ${digits.slice(-4)}.`, `Changed by the family (${who.email}) in the client account. The coaches' Contact uses the new number.`]); } catch (e) { /* a notice only */ }
-    try { FEED.forget && FEED.forget(); } catch (e) { /* refreshes within a minute */ }
+    try { FEED.forget && FEED.forget(); forgetParents(); } catch (e) { /* refreshes within a minute */ }
     return { ok: true, told };
   }
   if (act === 'phone-remove') {
@@ -967,4 +980,4 @@ async function customRequest(db, body) {
   return { ok: true, id: ref.id };
 }
 
-module.exports = { packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { idsByParent, forgetParents, packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };

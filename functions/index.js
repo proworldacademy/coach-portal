@@ -615,7 +615,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /admin/monday/import') {
         if (!who.owner) throw S.err(403, 'owner', 'Only an owner can import from Monday.');
         const out = await MONDAY.importAll(ctx.db, who.email);
-        FEED.forget();
+        FEED.forget(); FAMILY.forgetParents();
         logger.info('monday import', { by: who.email, matched: out.matched, contacts: out.contactsWritten, created: out.created, skipped: out.skipped, writes: out.writes });
         return send(res, 200, out);
       }
