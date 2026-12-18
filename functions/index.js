@@ -756,6 +756,24 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         if (!(who.owner || who.admin || who.role === 'desk' || who.billing)) throw S.err(403, 'admin', 'Admin only.');
         const ref = ctx.db.doc('familyRequests/' + S.clean(b.id, 80)); const d = await ref.get(); if (!d.exists) throw S.err(404, 'request', 'That request is not on file.');
         const r = d.data() || {}; if ((r.state || 'open') !== 'open') throw S.err(400, 'done', 'That request is already done.');
+        /* Row 267 (Dec 18, 2026): approving "Cancel the plan" ends the plan itself, at the end of the time already paid; one approval does both.
+           The plan is ended FIRST: if Stripe refuses, the request is not marked approved. Nothing is charged. */
+        if (r.kind === 'cancel') {
+          const CR = require('./lib/cancelreq');
+          const out = await CR.endPlan(stripe, ctx.db, who, Object.assign({ id: d.id }, r), { setPlan: (id, patch) => ROSTER.setPlan(ctx.db, id, patch, { log }), tell: async (p, sub, endsOn) => { const fam = await familyOfSub(stripe, sub); await ROSTER.tell(ctx.db, 'cancelled', p, { reason: 'family', by: who.name || who.email, endsOn, phone: fam.phone, player: (sub.metadata || {}).player || '' }); } });
+          const shortC = r.playerName ? ROSTER.shortName(r.playerName) : 'your player';
+          if (out.ended) {
+            const reply = out.endsOn ? `The plan ends on ${CR.nice(out.endsOn)}. Sessions go on until then and nothing is charged after it.` : 'The plan is ended. Nothing more is charged.';
+            await ref.set({ status: 'approved', approvedAt: Date.now(), approvedBy: who.email, state: 'done', reply, repliedAt: Date.now(), repliedBy: who.email, planEnded: true, endsOn: out.endsOn || null }, { merge: true });
+            if (r.email) { try { const said = `Your request to cancel the plan for ${shortC} is approved. ${reply}`; await schedDeps(ctx.db).tellFamily(r.email, { subject: 'ProWorld: your request is approved', text: `${said}\n\nProWorld Academy`, push: { title: 'Request approved', body: said.slice(0, 180), url: '/family#requests', tag: 'request' } }); } catch (e) { /* the status shows in the app */ } }
+            logger.info('family cancel request approved, plan ended', { id: d.id, by: who.email, endsOn: out.endsOn, already: !!out.already });
+            return send(res, 200, { ok: true, ended: true, endsOn: out.endsOn || null, already: !!out.already });
+          }
+          await ref.set({ status: 'approved', approvedAt: Date.now(), approvedBy: who.email, planEnded: false, planWhy: out.why }, { merge: true });
+          if (r.email) { try { const said = `Your request to cancel the plan for ${shortC} is approved. Admin makes the change and marks it done in the app.`; await schedDeps(ctx.db).tellFamily(r.email, { subject: 'ProWorld: your request is approved', text: `${said}\n\nProWorld Academy`, push: { title: 'Request approved', body: said, url: '/family#requests', tag: 'request' } }); } catch (e) { /* the status shows in the app */ } }
+          logger.info('family cancel request approved, plan NOT ended', { id: d.id, by: who.email, why: out.why });
+          return send(res, 200, { ok: true, ended: false, why: out.why, asked: out.asked || null });
+        }
         await ref.set({ status: 'approved', approvedAt: Date.now(), approvedBy: who.email }, { merge: true });
         const what = { pause: 'pause the plan', cancel: 'cancel the plan', days: 'change the training days', program: 'change the program or plan' }[r.kind] || 'make the change'; const short = r.playerName ? ROSTER.shortName(r.playerName) : 'your player';
         if (r.email) { try { const said = `Your request to ${what} for ${short} is approved. Admin makes the change and marks it done in the app.`; await schedDeps(ctx.db).tellFamily(r.email, { subject: 'ProWorld: your request is approved', text: `${said}\n\nProWorld Academy`, push: { title: 'Request approved', body: said, url: '/family#requests', tag: 'request' } }); } catch (e) { /* the status shows in the app */ } }
