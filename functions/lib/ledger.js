@@ -45,6 +45,8 @@ function monthLedger(player, month, src, today) {
   const inM = (d) => String(d || '').slice(0, 7) === month;
   const days = ((src && src.days) || []).filter((d) => d && inM(d.date));
   const marks = marksOf(((src && src.sheets) || []).filter((s) => s && inM(s.date)), pid);
+  /* the coach's marks from the phone roster (R-017, Dec 17, 2026): they fill the days the Admin page has not posted for this player */
+  for (const m of ((src && src.coach) || [])) { if (!m || m.player !== pid || !inM(m.date) || marks[m.date]) continue; if (m.mark === 'present' || m.mark === 'late') marks[m.date] = 'present'; else if (m.mark === 'absent' && m.away !== true) marks[m.date] = 'noshow'; }
   const rain = new Set(((src && src.rain) || []).filter((r) => r && inM(r.date) && r.credit !== false).map((r) => r.date));
   const away = {}; const makeup = new Set(); const booked = new Set(); const extra = new Set();   // extra: a session from a package for a child on a plan (uses no credit)
   for (const d of days) { if (d.kind === 'away') away[d.date] = d.late ? 'late' : 'credit'; else if (d.kind === 'makeup' && d.pack === true) extra.add(d.date); else if (d.kind === 'makeup') makeup.add(d.date); else if (d.kind === 'book') booked.add(d.date); }
@@ -95,13 +97,14 @@ async function forPlayer(db, pid, month, today) {
   if (!snap.exists) { const e = new Error('No such player.'); e.status = 404; e.code = 'no_player'; throw e; }
   const from = `${month}-01`, to = `${month}-31`;
   const get = async (q) => { try { return (await q.get()).docs.map((d) => d.data() || {}); } catch (e) { return []; } };
-  const [days, sheets, rain, credits] = await Promise.all([
+  const [days, sheets, rain, credits, coach] = await Promise.all([
     get(db.collection('familyDays').where('player', '==', pid)),
     get(db.collection('sheets').where('date', '>=', from).where('date', '<=', to)),
     get(db.collection('rainDays').where('date', '>=', from).where('date', '<=', to)),
-    get(db.collection('familyCredits').where('player', '==', pid))
+    get(db.collection('familyCredits').where('player', '==', pid)),
+    get(db.collection('coachMarks').where('date', '>=', from).where('date', '<=', to))
   ]);
-  return monthLedger(Object.assign({ id: pid }, snap.data()), month, { days, sheets, rain, credits }, today);
+  return monthLedger(Object.assign({ id: pid }, snap.data()), month, { days, sheets, rain, credits, coach }, today);
 }
 
 module.exports = { monthLedger, forPlayer, marksOf, packageOf };

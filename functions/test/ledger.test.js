@@ -67,3 +67,17 @@ test('a credit Admin adds by hand counts in the month; an extra session from a p
   assert.equal(withExtra.totals.creditsLeft, base.totals.creditsLeft + 1, 'the extra session does not use the credit');
   assert.equal(withExtra.totals.extra, 1); assert.ok(withExtra.lines.some((l) => l.date === '2027-01-14' && l.type === 'extra'));
 });
+
+test('R-017 the coach\'s marks from the phone roster count: Present and Late are attended, Absent is a no-show, Absent after "Not coming" changes nothing, and a list posted on the Admin page wins', () => {
+  const src = {
+    days: [{ player: 'p1', date: weds[1], kind: 'away' }],
+    sheets: [sheet(weds[0], 'p1', false, true)],
+    coach: [{ player: 'p1', date: mons[0], mark: 'present' }, { player: 'p1', date: mons[1], mark: 'late' }, { player: 'p1', date: mons[2], mark: 'absent' },
+      { player: 'p1', date: weds[1], mark: 'absent', away: true }, { player: 'p1', date: weds[0], mark: 'present' }, { player: 'other', date: weds[2], mark: 'present' }]
+  };
+  const l = LEDGER.monthLedger(player, M, src, `${M}-28`); const at = (d) => l.lines.find((x) => x.date === d && x.type === 'session');
+  assert.equal(at(mons[0]).state, 'attended'); assert.equal(at(mons[1]).state, 'attended'); assert.equal(at(mons[2]).state, 'noshow');
+  assert.equal(at(weds[1]).state, 'credit', 'the family said Not coming in time: the credit stands');
+  assert.equal(at(weds[0]).state, 'noshow', 'the posted list wins over the coach mark');
+  assert.notEqual(at(weds[2]).state, 'attended', 'another player\'s mark is not counted');
+});
