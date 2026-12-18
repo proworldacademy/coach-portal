@@ -213,6 +213,13 @@ async function packOf(db, p, today) {
   let docs = []; try { docs = (await db.collection('familyDays').where('player', '==', p.id).get()).docs.map((d) => d.data() || {}); } catch (e) { docs = []; }
   let used = docs.filter((d) => d.kind === 'book' || d.kind === 'bookx').reduce((n, d) => n + (Array.isArray(d.sessions) ? d.sessions.length : 0), 0)
     + docs.filter((d) => (d.kind === 'makeup' || d.kind === 'makeupx') && d.pack === true).length;   // an extra session a child on a plan took from the package
+  /* a walk-in the coach added as "Package session" (R-015, Dec 17, 2026; collection coachWalkins, Coaches and Admin lane) takes one
+     session from the package too. A day the family had already booked from the package is not counted twice. */
+  try {
+    const booked = new Set(docs.filter((d) => d.kind === 'book' || ((d.kind === 'makeup') && d.pack === true)).map((d) => d.date));
+    const walk = (await db.collection('coachWalkins').where('pid', '==', p.id).get()).docs.map((d) => d.data() || {});
+    used += walk.filter((w) => w.billing === 'package' && w.status !== 'declined' && !booked.has(w.date)).length;
+  } catch (e) { /* the count stays what the family booked */ }
   const usedAll = used; let left = 0, of = 0, expires = '';
   for (const k of packs) {
     const exp = CAL.addDays(CAL.dateOfUnixET(Math.floor((k.at || 0) / 1000)), PACK_DAYS); const n = Number(k.sessions);
