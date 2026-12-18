@@ -1,0 +1,89 @@
+'use strict';
+/* R-040 (Plan, Section 2; Lorenzo, Dec 16, 2026: "weekly message to each family"): the weekly note from the assigned coach.
+   Three short lines per player, once a week: what we worked on, a win, what is next.
+
+     weekNotes/<Monday>_<playerId> { player, name, week, worked, win, next, coach, by, byName, at, editedAt? }   engine only
+
+   · who writes: the assigned coach (players/<id>.coach), a second coach of the player, a director for the coaches of their group,
+     an owner or an administrator. One note per player per week; saving again in the same week replaces it.
+   · who reads: the coach's own list (mine), Admin (overview: who has written, who has not), and the family side through
+     `forPlayer(db, playerId)`: the client app shows it on the child's card (APP – Parents & Payments).
+   · telling the family: OFF until an owner switches it on (settings/weekNotes.notify). While off, a note is saved and nothing is
+     sent; the client app can still show it. Switched on, the family gets one notice with the three lines when the note is first
+     written (not again on an edit).
+   Nothing about money. No phone number, no e-mail address is returned by anything here. */
+const CAL = require('./calendar');
+const CC = require('./coachcal');
+const SCHED = require('./schedule');
+const S = require('./stripe');
+
+const MAX = 400;
+const line = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, MAX);
+const weekOf = (today) => CAL.addDays(today, -((CAL.dow(today) + 6) % 7));   // the Monday of this week
+const idOf = (week, pid) => `${week}_${pid}`;
+const first = (v) => String(v || '').trim().split(/\s+/)[0] || '';
+const shape = (x) => ({ player: x.player || '', name: x.name || '', week: x.week || '', worked: x.worked || '', win: x.win || '', next: x.next || '', coach: x.coach || '', byName: x.byName || '', at: x.at || 0, editedAt: x.editedAt || 0 });
+
+async function notifyOn(db) { try { const d = await db.doc('settings/weekNotes').get(); return !!(d.exists && (d.data() || {}).notify === true); } catch (e) { return false; } }
+async function setNotify(db, who, b) {
+  if (!who || !who.owner) throw S.err(403, 'owner', 'Only an owner switches the weekly notes to families on or off.');
+  const on = !!(b && b.on === true); await db.doc('settings/weekNotes').set({ notify: on, by: who.email || '', at: Date.now() }, { merge: true }); return { on };
+}
+async function notesOf(db, week) { const out = new Map(); try { (await db.collection('weekNotes').where('week', '==', week).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.player) out.set(x.player, shape(x)); }); } catch (e) { /* none yet */ } return out; }
+
+/* whose players may this person write for? → { all: true } or { keys: [coach keys] } */
+async function reach(db, who) { if (who.owner || who.admin) return { all: true, keys: [] }; const sc = await SCHED.scope(db, who); return { all: false, keys: sc.keys || [] }; }
+const helps = (p, keys) => keys.some((k) => CC.sameCoach(p.coach, k) || CC.sameCoach(p.coach2, k) || CC.sameCoach(p.coach3, k));
+const owns = (p, keys) => keys.some((k) => CC.sameCoach(p.coach, k));
+
+/* the coach's list for this week: the players they are the ASSIGNED coach of, each with the note if it is written */
+async function mine(db, who, today) {
+  today = today || CAL.todayET(); const week = weekOf(today); const sc = await SCHED.scope(db, who);
+  const keys = (who.owner || who.admin) ? (sc.own ? [sc.own] : []) : (sc.keys || []);
+  const list = keys.length ? (await CC.roster(db)).filter((p) => owns(p, keys)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).slice(0, 120) : [];
+  const notes = await notesOf(db, week);
+  const players = list.map((p) => ({ id: p.id, name: p.name || '', coach: first(p.coach), note: notes.get(p.id) || null }));
+  return { week, today, max: MAX, notify: await notifyOn(db), players, done: players.filter((p) => p.note).length, due: players.filter((p) => !p.note).length };
+}
+
+async function save(db, who, b, today, deps) {
+  today = today || CAL.todayET(); const week = weekOf(today); b = b || {};
+  const pid = S.clean(b.player, 80); if (!pid) throw S.err(400, 'player', 'Which player?');
+  const snap = await db.doc('players/' + pid).get(); if (!snap.exists) throw S.err(404, 'player', 'That player is not on the roster.');
+  const p = Object.assign({ id: pid }, snap.data() || {});
+  const r = await reach(db, who); if (!r.all && !helps(p, r.keys)) throw S.err(403, 'coach', 'The weekly note is written by the player\'s coach.');
+  const worked = line(b.worked), win = line(b.win), next = line(b.next);
+  if (!worked) throw S.err(400, 'worked', 'Write what you worked on this week.');
+  if (!win && !next) throw S.err(400, 'more', 'Add a win or what is next, so the family has more than one line.');
+  const ref = db.doc('weekNotes/' + idOf(week, pid)); const before = await ref.get(); const was = before.exists ? (before.data() || {}) : null; const now = (deps && deps.now) || Date.now();
+  const doc = { player: pid, name: p.name || '', week, worked, win, next, coach: first(p.coach), by: who.email || '', byName: who.name || '', at: was ? was.at || now : now };
+  if (was) doc.editedAt = now; if (was && was.toldAt) doc.toldAt = was.toldAt;
+  let told = false;
+  /* the family hears it once, when the note is first written, and only when the owners switched that on */
+  if (!(was && was.toldAt) && deps && deps.tellFamily && await notifyOn(db)) {
+    let email = ''; try { const c = await db.doc(`players/${pid}/private/contact`).get(); email = String((c.exists && (c.data() || {}).email) || '').trim().toLowerCase(); } catch (e) { email = ''; }
+    if (email) { const kid = first(p.name) || 'your player'; const by = doc.coach ? 'Coach ' + doc.coach : 'the coach';
+      const text = [`This week with ${kid}, from ${by}.`, `Worked on: ${worked}`, win ? `A win: ${win}` : '', next ? `Next: ${next}` : ''].filter(Boolean).join('\n');
+      try { await deps.tellFamily(email, { title: `${kid}'s week, from ${by}`, text }); doc.toldAt = now; told = true; } catch (e) { /* the note is kept; the app shows it */ } }
+  }
+  await ref.set(doc);
+  return { ok: true, week, note: shape(doc), told };
+}
+
+/* the newest notes of one player, newest first: for the child's card in the client app and for Admin */
+async function forPlayer(db, pid, n) {
+  const out = []; try { (await db.collection('weekNotes').where('player', '==', String(pid || '')).get()).docs.forEach((d) => out.push(shape(d.data() || {}))); } catch (e) { /* none */ }
+  return out.sort((a, b) => String(b.week).localeCompare(String(a.week))).slice(0, Math.min(Math.max(Number(n) || 8, 1), 52));
+}
+
+/* Admin and the duty board: for each coach, how many of their players have this week's note, and who is still due */
+async function overview(db, today, week) {
+  today = today || CAL.todayET(); week = /^\d{4}-\d{2}-\d{2}$/.test(String(week || '')) ? weekOf(week) : weekOf(today);
+  const roster = await CC.roster(db); const notes = await notesOf(db, week); const by = new Map(); let none = 0;
+  for (const p of roster) { const c = first(p.coach); if (!c) { none++; continue; } if (!by.has(c)) by.set(c, { coach: c, players: 0, done: 0, due: [] }); const o = by.get(c); o.players++; if (notes.has(p.id)) o.done++; else if (o.due.length < 40) o.due.push(p.name || ''); }
+  const coaches = Array.from(by.values()).sort((a, b) => (b.players - b.done) - (a.players - a.done) || a.coach.localeCompare(b.coach));
+  return { week, today, notify: await notifyOn(db), coaches, players: coaches.reduce((n, c) => n + c.players, 0), done: coaches.reduce((n, c) => n + c.done, 0), noCoach: none,
+    notes: Array.from(notes.values()).sort((a, b) => b.at - a.at).slice(0, 200) };
+}
+
+module.exports = { mine, save, forPlayer, overview, notifyOn, setNotify, weekOf, MAX };

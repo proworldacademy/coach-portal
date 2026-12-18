@@ -442,6 +442,10 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/coachchange/notify') { const out = await require('./lib/coachchange').setNotify(ctx.db, who, b); logger.info('coach change notices switch', { by: who.email, on: out.on }); return send(res, 200, out); }
       /* R-028 My players: the caller's own players with plan, days, sessions left and the parent to call. No money fields. */
       if (route === 'POST /coach/myplayers') return send(res, 200, await require('./lib/myplayers').list(ctx.db, who));
+      /* R-040: the weekly note from the assigned coach (worked on / a win / next). The family is told only once the owners switch that on. */
+      if (route === 'POST /coach/weeknotes') return send(res, 200, await require('./lib/weeknote').mine(ctx.db, who));
+      if (route === 'POST /coach/weeknotes/save') { const tf = schedDeps(ctx.db).tellFamily; const out = await require('./lib/weeknote').save(ctx.db, who, b, CAL.todayET(), { tellFamily: (email, m) => tf(email, { subject: 'ProWorld: ' + m.title, text: m.text + '\n\nProWorld Academy', push: { title: m.title, body: m.text.replace(/\n/g, ' ').slice(0, 180), url: '/family', tag: 'weeknote' } }) }); logger.info('weekly note', { by: who.email, player: out.note.player, week: out.week, told: out.told }); return send(res, 200, out); }
+      if (route === 'POST /coach/weeknotes/notify') { const out = await require('./lib/weeknote').setNotify(ctx.db, who, b); logger.info('weekly notes to families switch', { by: who.email, on: out.on }); return send(res, 200, out); }
       if (route === 'POST /coach/roster/search') return send(res, 200, await ATTEND.search(ctx.db, who, b));
       if (route === 'POST /coach/roster/walkin') { const out = await ATTEND.walkin(ctx.db, who, b); logger.info('roster walk-in', { by: who.email, player: out.player, billing: out.billing }); return send(res, 200, out); }
       if (route === 'POST /coach/roster/walkout') { const out = await ATTEND.walkout(ctx.db, who, b); logger.info('roster walk-in removed', { by: who.email, id: out.id }); return send(res, 200, out); }
@@ -498,6 +502,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       const stripe = S.stripeFor(key); const b = req.body || {};
       if (req.method === 'POST') res.__audit = (out) => AUDIT.write(ctx.db, who, route, b, out);
       /* R-029 the daily exceptions screen (read only; the money rows come from the billing data the page already holds) */
+      if (route === 'GET /admin/weeknotes') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); return send(res, 200, await require('./lib/weeknote').overview(ctx.db, CAL.todayET(), S.clean(req.query.week, 12))); }
       if (route === 'GET /admin/exceptions') return send(res, 200, await require('./lib/exceptions').day(ctx.db, S.clean(req.query.date, 12)));
       /* R-012 free / guest / tryout: asked by the desk, approved by an owner, never billed for attendance */
       if (route === 'POST /admin/comp/set') return send(res, 200, await require('./lib/comp').set(ctx.db, who, b));
