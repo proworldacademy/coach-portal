@@ -492,6 +492,7 @@ button.lhead:hover{background:rgba(0,0,0,.04)}
 .calweek{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}.calday{gap:8px}.calday.today{outline:2px solid #0A0A0A}.calday.past{opacity:.55}
 .roscard{background:#fff;border:1px solid #E3E3DE;border-radius:18px;padding:16px;margin:0 0 22px}.roshead{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}.roshead b{font-size:16px}.roshead span{font-size:12.5px;color:#6B6B66}
 .rosses{border-top:1px solid #EEEEE9}.rostop{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:12px 2px;background:none;border:0;text-align:left;font:inherit;color:#0A0A0A;cursor:pointer}.rostop span{font-size:12.5px;color:#6B6B66;white-space:nowrap}
+.roswalk{padding:10px 2px 2px;border-top:1px dashed #EEEEE9;display:flex;flex-direction:column;gap:8px}.roswalk.open{background:#FAFAF7;border-radius:12px;padding:12px;border:1px solid #E3E3DE;margin-top:8px}.rosq{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:#6B6B66}.rosq input{font:inherit;font-size:16px;padding:10px 12px;border:1px solid #CFCFCA;border-radius:12px;min-height:44px}.roshit{text-align:left;border:1px solid #E3E3DE;background:#fff;border-radius:12px;padding:10px 12px;font:inherit;font-size:14px;font-weight:700;min-height:44px;cursor:pointer}.roshit small{font-weight:400;color:#6B6B66}.rospay{display:flex;flex-wrap:wrap;gap:6px}.rospay .rosb[aria-pressed="true"]{background:#E2FE78;border-color:#0A0A0A}.rosgo{display:flex;gap:12px;align-items:center}.rosb.go{background:#0A0A0A;color:#fff;border-color:#0A0A0A}.rosb.go[disabled]{opacity:.4;cursor:default}.roswho{margin:0;font-size:14px}
 .rosrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 2px;border-top:1px dashed #EEEEE9;flex-wrap:wrap}.rosrow.away{opacity:.55}.rosrow b{font-size:14px}.rosrow small{display:block;font-size:11.5px;color:#6B6B66}
 .rosm{display:flex;gap:6px}.rosb{border:1px solid #CFCFCA;background:#fff;color:#0A0A0A;border-radius:999px;padding:9px 13px;font:inherit;font-size:13px;font-weight:700;min-height:40px;cursor:pointer}
 .rosb[aria-pressed="true"].present{background:#E2FE78;border-color:#0A0A0A}.rosb[aria-pressed="true"].late{background:#F6BE7C;border-color:#0A0A0A}.rosb[aria-pressed="true"].absent{background:#0A0A0A;color:#fff;border-color:#0A0A0A}
@@ -5022,8 +5023,25 @@ const PW_CONFIG = {
   async function calLoad() { if (CALV.busy) return; CALV.busy = true; CALV.err = ''; try { CALV.data = await api('calendar', { coach: CALV.coach, from: CALV.from }); CALV.coach = CALV.data.coach; CALV.from = CALV.data.from; } catch (e) { CALV.err = (e && e.message) || 'Could not load the calendar.'; } CALV.busy = false; if (S.route.view === 'calendar') render(); }
   /* Today's roster (Plan R-014; owners, Dec 17, 2026): the coach marks attendance on the phone. One list per session of the day,
      one tap Present / Late / Absent; "Not coming" from the family stays on the list, greyed. */
-  const ROS = { data: null, busy: false, err: '', open: '' };
+  const ROS = { data: null, busy: false, err: '', open: '', walk: null };   // walk: the walk-in form of one session { key, q, list, pick, name, billing, busy, err }
   function rosLoad() { if (ROS.busy) return; ROS.busy = true; ROS.err = ''; api('roster', {}).then((o) => { ROS.data = o; ROS.busy = false; if (S.route.view === 'calendar') render(); }, (e) => { ROS.err = (e && e.message) || 'The roster did not load.'; ROS.busy = false; if (S.route.view === 'calendar') render(); }); }
+  /* Walk-in (R-015; Antonio, Dec 17, 2026): somebody on court who is not on the list. Find them (or type the name of somebody
+     new), choose how it is paid — package, drop-in, free (an owner approves) or tryout — and they are on the list, marked Present.
+     Nothing is charged here; the front desk sees the choice. */
+  function rosWalkForm(x) {
+    const w = ROS.walk && ROS.walk.key === x.key ? ROS.walk : null;
+    if (!w) return `<div class="roswalk"><button type="button" class="rosb" data-ros="walk" data-key="${esc(x.key)}">+ Add a walk-in</button></div>`;
+    const bill = (ROS.data && ROS.data.billing) || {}; const opts = [['package', 'Package session'], ['dropin', 'Drop-in'], ['free', 'Free · needs approval'], ['tryout', 'Tryout']].filter(([k]) => bill[k] && (k !== 'package' || (w.pick && w.pick.pack)));
+    const found = w.pick ? `<p class="roswho"><b>${esc(w.pick.name)}</b>${w.pick.id ? '' : ' · new, not on the roster'} <button type="button" class="lnk" data-ros="walk-unpick">change</button></p>`
+      : `<label class="rosq"><span>Who is it?</span><input type="search" data-ros-q autocomplete="off" placeholder="Type a name" value="${esc(w.q || '')}"></label>${(w.list || []).map((p) => `<button type="button" class="roshit" data-ros="walk-pick" data-id="${esc(p.id)}">${esc(p.name)}${p.group ? ` <small>${esc(p.group)}</small>` : ''}</button>`).join('')}${(w.q || '').trim().length >= 2 && !w.busy ? `<button type="button" class="roshit" data-ros="walk-new">Not on the list: add "${esc((w.q || '').trim())}" as somebody new</button>` : ''}`;
+    const pay = w.pick ? `<div class="rospay" role="group" aria-label="How is it paid">${opts.map(([k, l]) => `<button type="button" class="rosb" data-ros="walk-bill" data-b="${k}" aria-pressed="${w.billing === k}">${l}</button>`).join('')}</div><div class="rosgo"><button type="button" class="rosb go" data-ros="walk-add"${w.billing && !w.busy ? '' : ' disabled'}>${w.busy ? 'Adding…' : 'Add to the list'}</button><button type="button" class="lnk" data-ros="walk-x">cancel</button></div>` : `<div class="rosgo"><button type="button" class="lnk" data-ros="walk-x">cancel</button></div>`;
+    return `<div class="roswalk open"><b>Walk-in</b>${found}${pay}${w.err ? `<p class="hint" role="alert">${esc(w.err)}</p>` : ''}</div>`;
+  }
+  let rosQT = 0;
+  document.addEventListener('input', (ev) => { const t = ev.target; if (!t || !t.matches || !t.matches('[data-ros-q]') || !ROS.walk) return; const w = ROS.walk; w.q = t.value; clearTimeout(rosQT);
+    rosQT = setTimeout(() => { const q = (w.q || '').trim(); if (q.length < 2) { w.list = []; rosWalkDraw(); return; } w.busy = true; api('roster/search', { q }).then((o) => { if (ROS.walk !== w || (w.q || '').trim() !== q) return; w.list = (o && o.players) || []; w.busy = false; rosWalkDraw(); }, () => { w.busy = false; rosWalkDraw(); }); }, 250); });
+  /* redraw and keep the cursor in the search box */
+  function rosWalkDraw() { if (S.route.view !== 'calendar') return; const a = document.activeElement; const had = a && a.matches && a.matches('[data-ros-q]'); const pos = had ? a.selectionStart : 0; render(); if (had) { const n = document.querySelector('[data-ros-q]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } } }
   function rosterCard() {
     if (!ROS.data && !ROS.busy && !ROS.err) rosLoad();
     const head = `<div class="roshead"><b>Today's roster</b><span>Tap Present, Late or Absent for each player.</span></div>`;
@@ -5031,8 +5049,8 @@ const PW_CONFIG = {
     const d = ROS.data; if (!d.sessions.length) return `<section class="roscard">${head}<p class="hint">No session with your players today.</p></section>`;
     const open = ROS.open || (d.sessions.find((x) => x.marked < x.expected) || d.sessions[0]).key;
     const ses = d.sessions.map((x) => { const on = x.key === open;
-      const rows = on ? x.players.map((p) => `<div class="rosrow${p.away ? ' away' : ''}"><div><b>${esc(p.name)}</b>${p.note ? `<small>${esc(p.note)}</small>` : ''}${p.mark && p.by ? `<small>Marked by ${esc(p.by)}</small>` : ''}</div><div class="rosm" role="group" aria-label="Attendance for ${esc(p.name)}">${[['present', 'Present'], ['late', 'Late'], ['absent', 'Absent']].map(([k, l]) => `<button type="button" class="rosb ${k}" data-ros="mark" data-key="${esc(x.key)}" data-p="${esc(p.id)}" data-m="${k}" aria-pressed="${p.mark === k}">${l}</button>`).join('')}</div></div>`).join('') : '';
-      return `<div class="rosses"><button type="button" class="rostop" data-ros="open" data-key="${esc(x.key)}" aria-expanded="${on}"><b>${esc(x.label)}</b><span>${esc(x.from)} to ${esc(x.to)} · ${x.marked} of ${x.expected} marked</span></button>${rows}</div>`; }).join('');
+      const rows = on ? x.players.map((p) => `<div class="rosrow${p.away ? ' away' : ''}"><div><b>${esc(p.name)}</b>${p.note ? `<small>${esc(p.note)}</small>` : ''}${p.mark && p.by ? `<small>Marked by ${esc(p.by)}</small>` : ''}${p.walkin ? `<button type="button" class="lnk" data-ros="walkout" data-id="${esc(p.walkin)}">take off the list</button>` : ''}</div><div class="rosm" role="group" aria-label="Attendance for ${esc(p.name)}">${[['present', 'Present'], ['late', 'Late'], ['absent', 'Absent']].map(([k, l]) => `<button type="button" class="rosb ${k}" data-ros="mark" data-key="${esc(x.key)}" data-p="${esc(p.id)}" data-m="${k}" aria-pressed="${p.mark === k}">${l}</button>`).join('')}</div></div>`).join('') : '';
+      return `<div class="rosses"><button type="button" class="rostop" data-ros="open" data-key="${esc(x.key)}" aria-expanded="${on}"><b>${esc(x.label)}</b><span>${esc(x.from)} to ${esc(x.to)} · ${x.marked} of ${x.expected} marked</span></button>${rows}${on ? rosWalkForm(x) : ''}</div>`; }).join('');
     return `<section class="roscard">${head}${ses}</section>`;
   }
   function viewCalendar() {
@@ -5083,7 +5101,18 @@ const PW_CONFIG = {
     else api('timeoff/ask', { coach: CALV.coach, from: f.from.value, to: f.to.value || f.from.value, note: f.note.value }).then((r) => { toast(r.status === 'approved' ? 'Days off are on the calendar.' : 'Sent to management. You will hear back.'); fresh(); }, (e) => toast((e && e.message) || 'Not sent.')); }, true);
   document.addEventListener('click', (ev) => { const t = ev.target.closest && ev.target.closest('[data-ros]'); if (!t) return; const a = t.getAttribute('data-ros');
     if (a === 'again') { ROS.err = ''; rosLoad(); render(); return; }
-    if (a === 'open') { ROS.open = t.getAttribute('data-key'); render(); return; }
+    if (a === 'open') { ROS.open = t.getAttribute('data-key'); ROS.walk = null; render(); return; }
+    if (a === 'walk') { ROS.walk = { key: t.getAttribute('data-key'), q: '', list: [], pick: null, billing: '', busy: false, err: '' }; ROS.open = ROS.walk.key; render(); const n = document.querySelector('[data-ros-q]'); if (n) n.focus(); return; }
+    if (a === 'walk-x') { ROS.walk = null; render(); return; }
+    if (ROS.walk && a === 'walk-pick') { const p = (ROS.walk.list || []).find((q) => q.id === t.getAttribute('data-id')); if (p) { ROS.walk.pick = p; ROS.walk.billing = ''; ROS.walk.err = ''; } render(); return; }
+    if (ROS.walk && a === 'walk-new') { ROS.walk.pick = { id: '', name: (ROS.walk.q || '').trim(), pack: false }; ROS.walk.billing = ''; ROS.walk.err = ''; render(); return; }
+    if (ROS.walk && a === 'walk-unpick') { ROS.walk.pick = null; ROS.walk.billing = ''; render(); return; }
+    if (ROS.walk && a === 'walk-bill') { ROS.walk.billing = t.getAttribute('data-b'); ROS.walk.err = ''; render(); return; }
+    if (ROS.walk && a === 'walk-add' && ROS.data) { const w = ROS.walk; if (!w.pick || !w.billing || w.busy) return; w.busy = true; w.err = ''; render();
+      api('roster/walkin', { date: ROS.data.date, key: w.key, player: w.pick.id, name: w.pick.name, billing: w.billing }).then((o) => { ROS.walk = null; ROS.open = w.key; toast((o && o.name ? o.name : 'Walk-in') + ' is on the list' + (o && o.status === 'needs_approval' ? ', waiting for approval.' : '.')); ROS.busy = false; rosLoad(); render(); },
+        (e) => { w.busy = false; w.err = (e && e.message) || 'Not added. Try again.'; render(); }); return; }
+    if (a === 'walkout' && ROS.data) { const id = t.getAttribute('data-id'); if (t.getAttribute('data-sure') !== '1') { t.setAttribute('data-sure', '1'); t.textContent = 'tap again to take off'; return; }
+      api('roster/walkout', { id }).then(() => { toast('Taken off the list.'); rosLoad(); }, (e) => toast((e && e.message) || 'Not taken off. Try again.')); return; }
     if (a === 'mark' && ROS.data) { const key = t.getAttribute('data-key'), pid = t.getAttribute('data-p'); let m = t.getAttribute('data-m');
       const x = ROS.data.sessions.find((q) => q.key === key); const p = x && x.players.find((q) => q.id === pid); if (!p) return; if (p.mark === m) m = '';   // a second tap takes the mark off
       const was = { mark: p.mark, by: p.by }; p.mark = m; p.by = ''; x.marked = x.players.filter((q) => q.mark).length; ROS.open = key; render();   // drawn at once, then saved

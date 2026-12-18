@@ -12,6 +12,9 @@ const CC = require('./coachcal');
 const SCHED = require('./schedule');
 
 const MARKS = { present: 'Present', late: 'Late', absent: 'Absent' };
+/* R-015 (Antonio, Dec 17, 2026: yes): a walk-in is added from search with a billing choice. Nothing is charged here: the choice is
+   written down for the Admin page, which bills a drop-in and sees what waits for approval. Free is approved by an owner (R-012). */
+const BILLING = { package: 'Package session', dropin: 'Drop-in', free: 'Free', tryout: 'Tryout' };
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
 const markId = (date, key, pid) => `${date}_${String(key).slice(0, 60)}_${pid}`.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 200);
 
@@ -21,6 +24,7 @@ async function build(db, who, date) {
   const mineIs = (p) => !!p && [p.coach, p.coach2, p.coach3].some((c) => c && sc.keys.some((k) => CC.sameCoach(k, c)));
   let days = []; try { days = (await db.collection('familyDays').where('date', '==', r.date).get()).docs.map((d) => d.data() || {}); } catch (e) { days = []; }
   let marks = []; try { marks = (await db.collection('coachMarks').where('date', '==', r.date).get()).docs.map((d) => d.data() || {}); } catch (e) { marks = []; }
+  let walk = []; try { walk = (await db.collection('coachWalkins').where('date', '==', r.date).get()).docs.map((d) => Object.assign({ wid: d.id }, d.data() || {})); } catch (e) { walk = []; }
   const away = new Map(days.filter((d) => d.kind === 'away').map((d) => [d.player, d]));
   const extra = days.filter((d) => d.kind === 'makeup');
   const all = sc.level !== 'coach';
@@ -28,12 +32,14 @@ async function build(db, who, date) {
     const players = s.players.map((p) => ({ id: p.id, name: p.name || '' }));
     /* a make-up or an extra session picked for today goes on the list of the child's own program hours */
     for (const x of extra) { const p = byId.get(x.player); if (!p || players.some((q) => q.id === p.id)) continue; const en = p.enroll || {}; const rs = CC.ranges((en.pbp && en.pbp.time) || en.time || ''); const fits = rs.length ? rs.some((t) => t[0] === s.start && t[1] === s.end) : false; if (fits) players.push({ id: p.id, name: p.name || '', extra: x.pack ? 'Extra session' : 'Make-up' }); }
+    /* walk-ins a coach added to this session (R-015): on the list with their billing choice, marked Present when added */
+    for (const w of walk) { if (w.key !== s.key || players.some((q) => q.id === w.pid)) continue; players.push({ id: w.pid, name: w.name || '', walkin: w.wid, extra: 'Walk-in · ' + (BILLING[w.billing] || w.billing) + (w.status === 'needs_approval' ? ' · waiting for approval' : w.status === 'declined' ? ' · not approved' : '') }); }
     const rows = players.map((p) => { const a = away.get(p.id); const m = marks.find((k) => k.key === s.key && k.player === p.id);
-      return { id: p.id, name: p.name, mine: mineIs(byId.get(p.id)), away: !!a, note: a ? 'Not coming (told the academy)' : p.extra || '', mark: m ? m.mark : '', by: m ? m.byName || '' : '' }; })
+      return Object.assign({ id: p.id, name: p.name, mine: mineIs(byId.get(p.id)), away: !!a, note: a ? 'Not coming (told the academy)' : p.extra || '', mark: m ? m.mark : '', by: m ? m.byName || '' : '' }, p.walkin ? { walkin: p.walkin } : {}); })
       .sort((x, y) => x.name.localeCompare(y.name));
     return { key: s.key, label: s.label, from: s.from, to: s.to, start: s.start, players: rows, marked: rows.filter((x) => x.mark).length, expected: rows.filter((x) => !x.away).length };
   }).filter((s) => all || s.players.some((p) => p.mine)).sort((a, b) => a.start - b.start);
-  return { date: r.date, today: CAL.todayET(), level: sc.level, sessions, marks: MARKS };
+  return { date: r.date, today: CAL.todayET(), level: sc.level, sessions, marks: MARKS, billing: BILLING };
 }
 
 async function roster(db, who, body) {
@@ -56,6 +62,65 @@ async function mark(db, who, body, opts) {
   return { ok: true, player: p.id, mark: m, words: MARKS[m], by: who.name || who.email || '' };   // the roster shows "Marked by" at once, not only after a reload
 }
 
+/* Walk-in, step 1: find the player. Names only; two letters at least. */
+async function search(db, who, body) {
+  const q = S.clean(body && body.q, 40).toLowerCase(); if (q.length < 2) return { players: [] };
+  const list = (await CC.roster(db)).filter((p) => String(p.name || '').toLowerCase().includes(q)).sort((a, b) => String(a.name).localeCompare(String(b.name))).slice(0, 8);
+  return { players: list.map((p) => ({ id: p.id, name: p.name || '', group: (p.enroll && p.enroll.program) || p.group || '', pack: (Array.isArray(p.purchases) ? p.purchases : []).some((x) => x && x.kind === 'pack') })) };
+}
+
+/* Walk-in, step 2: put the player on today's session with the billing choice. A player of the roster by id, or somebody new by
+   name (drop-in, free or tryout only). The player is marked Present, since a walk-in is a person standing on the court. */
+async function walkin(db, who, body, opts) {
+  const today = (opts && opts.today) || CAL.todayET(); const date = isDate(body && body.date) ? body.date : today;
+  if (date !== today && date !== CAL.addDays(today, -1)) throw S.err(400, 'date', 'A walk-in is added on the day.');
+  const billing = String((body && body.billing) || '').toLowerCase(); if (!BILLING[billing]) throw S.err(400, 'billing', 'Choose package, drop-in, free or tryout.');
+  const view = await build(db, who, date); const ses = view.sessions.find((x) => x.key === String((body && body.key) || ''));
+  if (!ses) throw S.err(404, 'session', 'That session is not on your roster.');
+  const pid = S.clean(body && body.player, 60); let name = S.clean(body && body.name, 60); let p = null;
+  if (pid) { p = (await CC.roster(db)).find((x) => x.id === pid); if (!p) throw S.err(404, 'player', 'That player is not on the roster.'); name = p.name || name; }
+  else if (name.length < 2) throw S.err(400, 'name', 'Pick a player or type the name.');
+  if (!pid && billing === 'package') throw S.err(400, 'billing', 'A package belongs to a player on the roster. Choose drop-in, free or tryout.');
+  const id = pid || ('guest-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40));
+  if (ses.players.some((x) => x.id === id)) throw S.err(409, 'on_list', name + ' is already on this session.');
+  if (billing === 'package') { let pk = null; try { pk = await require('./family').packOf(db, p, today); } catch (e) { pk = null; }
+    if (!pk || !(pk.left > 0)) throw S.err(409, 'no_package', name + ' has no package session left. Choose drop-in, or free (needs approval).'); }
+  const status = billing === 'free' ? 'needs_approval' : billing === 'dropin' ? 'to_bill' : billing === 'package' ? 'to_take' : 'ok';
+  const wid = markId(date, ses.key, id); const by = who.name || who.email || '';
+  await db.doc('coachWalkins/' + wid).set({ date, key: ses.key, session: ses.label, from: ses.from, to: ses.to, pid: id, guest: !pid, name, billing, status, note: S.clean(body && body.note, 200), by: who.email || '', byName: by, at: Date.now() });
+  await db.doc('coachMarks/' + wid).set({ date, key: ses.key, session: ses.label, from: ses.from, to: ses.to, player: id, playerName: name, mark: 'present', away: false, walkin: true, by: who.email || '', byName: by, at: Date.now() });
+  return { ok: true, id: wid, player: id, name, billing, words: BILLING[billing], status };
+}
+
+/* Taken off again, the same day, by whoever sees the session: the walk-in and its mark both go. */
+async function walkout(db, who, body, opts) {
+  const today = (opts && opts.today) || CAL.todayET(); const wid = S.clean(body && body.id, 200); if (!wid) throw S.err(400, 'id', 'Which walk-in?');
+  const snap = await db.doc('coachWalkins/' + wid).get(); if (!snap.exists) throw S.err(404, 'walkin', 'That walk-in is not there any more.');
+  const w = snap.data() || {}; if (w.date < CAL.addDays(today, -1)) throw S.err(400, 'date', 'That day is closed. Ask a director to correct it.');
+  const view = await build(db, who, w.date); if (!view.sessions.some((x) => x.key === w.key)) throw S.err(404, 'session', 'That session is not on your roster.');
+  if (w.status === 'billed') throw S.err(409, 'billed', 'This walk-in is already billed. Ask the front desk.');
+  await db.doc('coachWalkins/' + wid).delete(); await db.doc('coachMarks/' + wid).delete();
+  return { ok: true, id: wid };
+}
+
+/* Free needs an owner (R-012: approved only by an owner, never billed, still counted in attendance). */
+async function decide(db, who, body) {
+  if (!who || who.owner !== true) throw S.err(403, 'owner', 'Owners only.');
+  const wid = S.clean(body && body.id, 200); const ref = db.doc('coachWalkins/' + wid); const snap = await ref.get(); if (!wid || !snap.exists) throw S.err(404, 'walkin', 'That walk-in is not there any more.');
+  if ((snap.data() || {}).billing !== 'free') throw S.err(400, 'billing', 'Only a free walk-in waits for approval.');
+  const ok = !(body && body.ok === false);
+  await ref.set({ status: ok ? 'approved' : 'declined', decidedBy: who.email || '', decidedAt: Date.now() }, { merge: true });
+  return { ok: true, id: wid, status: ok ? 'approved' : 'declined' };
+}
+
+/* The Admin page writes down that it billed a drop-in or took the package session (it does the billing itself; nothing is charged here). */
+async function settle(db, who, body) {
+  const wid = S.clean(body && body.id, 200); const ref = db.doc('coachWalkins/' + wid); const snap = await ref.get(); if (!wid || !snap.exists) throw S.err(404, 'walkin', 'That walk-in is not there any more.');
+  const w = snap.data() || {}; if (w.status !== 'to_bill' && w.status !== 'to_take') throw S.err(400, 'status', 'Nothing to settle on this walk-in.');
+  await ref.set({ status: w.status === 'to_bill' ? 'billed' : 'taken', settledBy: who.email || '', settledAt: Date.now() }, { merge: true });
+  return { ok: true, id: wid, status: w.status === 'to_bill' ? 'billed' : 'taken' };
+}
+
 /* What the coaches marked on their phone on one day, for the Admin attendance board (handover item 1, Dec 17, 2026).
    Read only: the board shows these marks next to its own list and never writes them. No contact details, names and marks only. */
 async function marksOn(db, date) {
@@ -64,7 +129,9 @@ async function marksOn(db, date) {
   const marks = rows.filter((m) => m && m.player && MARKS[m.mark])
     .map((m) => ({ player: m.player, name: m.playerName || '', mark: m.mark, words: MARKS[m.mark], session: m.session || '', from: m.from || '', to: m.to || '', away: m.away === true, by: m.byName || '', at: m.at || 0 }))
     .sort((a, b) => a.at - b.at);
-  return { date: d, marks };
+  let walk = []; try { walk = (await db.collection('coachWalkins').where('date', '==', d).get()).docs.map((x) => Object.assign({ id: x.id }, x.data() || {})); } catch (e) { walk = []; }
+  const walkins = walk.map((w) => ({ id: w.id, player: w.pid || '', guest: w.guest === true, name: w.name || '', billing: w.billing || '', words: BILLING[w.billing] || '', status: w.status || '', session: w.session || '', from: w.from || '', to: w.to || '', by: w.byName || '', note: w.note || '', at: w.at || 0 })).sort((a, b) => a.at - b.at);
+  return { date: d, marks, walkins };
 }
 
-module.exports = { roster, mark, marksOn, MARKS, markId };
+module.exports = { roster, mark, marksOn, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
