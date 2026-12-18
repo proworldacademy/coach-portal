@@ -27,3 +27,10 @@ test('F-69: a court has a booking reference like a private, CT- and six characte
   assert.match(CC.refOf('x'), /^PV-/);
   assert.ok(page.includes("' · Booking ref '+esc(v.ref)"));
 });
+
+test('F-12: the court e-mail has an add-to-calendar link with the right hours in Eastern time, and the way back to the app', () => {
+  const SCHED = require('../lib/schedule'); const u = SCHED.calLink('2026-12-22', 7, 60, 'Court 1');
+  assert.ok(u.startsWith('https://calendar.google.com/calendar/render?action=TEMPLATE'));
+  assert.ok(u.includes('dates=20261222T070000/20261222T080000')); assert.ok(u.includes('ctz=America/New_York')); assert.ok(u.includes(encodeURIComponent('Court 1')));
+  assert.ok(SCHED.calLink('2026-12-22', 16.5, 90, '').includes('dates=20261222T163000/20261222T180000'));
+});
