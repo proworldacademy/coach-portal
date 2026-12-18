@@ -149,8 +149,8 @@ test('a free soccer session becomes a try-out for the front desk, with the famil
 });
 
 test('the late policy and the staff hold reach the player record and the people: hold → off the list, paid → back on', async (t) => {
-  /* the fee is off since Dec 18, 2026 (late_fee_usd 0); this test keeps the fee's own rules working for the day an owner turns it back on */
-  JOBS.LATE.late_fee_usd = 50; t.after(() => { JOBS.LATE.late_fee_usd = 0; });
+  /* the fee, the automatic pause and the automatic release are off since Dec 18, 2026; this test keeps their rules working for the day an owner turns it back on */
+  JOBS.LATE.late_fee_usd = 50; JOBS.LATE.auto_hold = true; JOBS.LATE.auto_release = true; t.after(() => { JOBS.LATE.late_fee_usd = 0; JOBS.LATE.auto_hold = false; JOBS.LATE.auto_release = false; });
   const mk = (id, created, extra) => Object.assign({ id, object: 'invoice', status: 'open', customer: 'cus_x', amount_due: 98000, billing_reason: 'subscription_cycle', created: CAL.unixET(created, 6, 0), hosted_invoice_url: 'https://invoice.stripe.com/i/x', parent: { subscription_details: { subscription: 'sub_x' } }, metadata: { player: 'Ava Torres' }, lines: { data: [] } }, extra || {});
   const stripe = fakeStripe({ invoices: [mk('in_nov', '2026-11-01')], subscriptions: [{ id: 'sub_x', status: 'past_due', customer: 'cus_x', metadata: { player: 'Ava Torres' }, items: { data: [] } }], customers: [{ id: 'cus_x', email: 'jane.torres@example.com', name: 'Jane Torres', phone: '+15615550101' }] });
   const db = fakeDb(Object.assign({ 'players/as-ava-t': { name: 'Ava Torres', group: 'as', status: 'active', source: 'enroll', enroll: { kind: 'monthly', programShort: 'Afterschool', subscription: 'sub_x', status: 'active', hold: false } } }, SETTINGS));
