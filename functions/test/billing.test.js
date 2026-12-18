@@ -98,7 +98,7 @@ test('monthly enrollment: the start month is a plain payment that saves the card
   assert.equal(p.customer, stripe._db.customers[0].id);
   assert.equal(stripe._db.customers[0].email, 'jane.torres@example.com');
   assert.ok(p.custom_text.submit.message.startsWith('Due today: October tuition (prorated: 19 of 31 days, from Oct 13). Then $980 on Nov 1'));
-  assert.ok(p.custom_text.submit.message.includes('$50 late fee'));
+  assert.ok(!/late fee/i.test(p.custom_text.submit.message), 'no late fee since Dec 18, 2026'); assert.ok(p.custom_text.submit.message.includes('training pauses on the 10th'));
   assert.ok(p.custom_text.submit.message.length <= 1200);
   assert.equal(call.args.opts.idempotencyKey, 'enroll_abc');
   assert.equal(out.quote.mode, 'charge'); assert.equal(out.quote.dueCents, 60065);
@@ -280,7 +280,9 @@ test('credits before the 1st (per-month rule, Dec 17): no credit for Thanksgivin
   assert.equal(CAL.dateOfUnixET(jun._db.subscriptions[0].pause_collection.resumes_at), '2027-07-01');
 });
 
-test('late policy on Tester Monthly: the real dates (fee on the 6th, hold on the 10th), with a $1 fee', async () => {
+test('late policy on Tester Monthly: the real dates (fee on the 6th, hold on the 10th), with a $1 fee', async (t) => {
+  /* the fee is off since Dec 18, 2026 (late_fee_usd 0); this test keeps the fee's own rules working for the day an owner turns it back on */
+  JOBS.LATE.late_fee_usd = 50; t.after(() => { JOBS.LATE.late_fee_usd = 0; });
   const inv = { id: 'in_m', object: 'invoice', status: 'open', customer: 'cus_m', amount_due: 100, billing_reason: 'subscription_cycle', created: CAL.unixET('2027-01-01', 6, 0), parent: { subscription_details: { subscription: 'sub_m', metadata: { program: 'tester', plan: 'mo', player: 'Mia Example' } } }, metadata: { player: 'Mia Example' }, lines: { data: [] } };
   const stripe = fakeStripe({ invoices: [inv], subscriptions: [{ id: 'sub_m', status: 'past_due', customer: 'cus_m', metadata: { program: 'tester', plan: 'mo' }, items: { data: [] } }] });
   assert.equal((await JOBS.applyLatePolicy(stripe, '2027-01-03')).lateFees.length, 0, 'day 2 is the short clock of the 3-day plan, not this one');
@@ -291,7 +293,9 @@ test('late policy on Tester Monthly: the real dates (fee on the 6th, hold on the
   assert.equal((await JOBS.applyLatePolicy(stripe, '2027-01-10')).holds.length, 1, 'on hold on the 10th');
 });
 
-test('late policy on the staff test plan: $1 fee on day 2, hold on day 3, cancelled on day 5, never $50', async () => {
+test('late policy on the staff test plan: $1 fee on day 2, hold on day 3, cancelled on day 5, never $50', async (t) => {
+  /* the fee is off since Dec 18, 2026 (late_fee_usd 0); this test keeps the fee's own rules working for the day an owner turns it back on */
+  JOBS.LATE.late_fee_usd = 50; t.after(() => { JOBS.LATE.late_fee_usd = 0; });
   const inv = { id: 'in_t', object: 'invoice', status: 'open', customer: 'cus_t', amount_due: 300, billing_reason: 'subscription_cycle', created: CAL.unixET('2026-12-01', 6, 0), parent: { subscription_details: { subscription: 'sub_t', metadata: { program: 'tester', player: 'Mia Example' } } }, metadata: { player: 'Mia Example' }, lines: { data: [] } };
   const stripe = fakeStripe({ invoices: [inv], subscriptions: [{ id: 'sub_t', status: 'past_due', customer: 'cus_t', metadata: { program: 'tester' }, items: { data: [] } }] });
   assert.equal((await JOBS.applyLatePolicy(stripe, '2026-12-02')).lateFees.length, 0, 'day 1: only the notice');
@@ -303,7 +307,9 @@ test('late policy on the staff test plan: $1 fee on day 2, hold on day 3, cancel
   const again = await JOBS.applyLatePolicy(stripe, '2026-12-07'); assert.deepEqual([again.lateFees.length, again.holds.length, again.cancelled.length], [0, 0, 0]);
 });
 
-test('late policy: $50 fee on the 6th, hold on the 10th, cancelled on the 15th — each once', async () => {
+test('late policy: $50 fee on the 6th, hold on the 10th, cancelled on the 15th — each once', async (t) => {
+  /* the fee is off since Dec 18, 2026 (late_fee_usd 0); this test keeps the fee's own rules working for the day an owner turns it back on */
+  JOBS.LATE.late_fee_usd = 50; t.after(() => { JOBS.LATE.late_fee_usd = 0; });
   const mk = (id, created, extra) => Object.assign({ id, object: 'invoice', status: 'open', customer: 'cus_x', amount_due: 98000, billing_reason: 'subscription_cycle', created: CAL.unixET(created, 6, 0), parent: { subscription_details: { subscription: 'sub_x' } }, metadata: { player: 'Ava Torres' }, lines: { data: [] } }, extra || {});
   const stripe = fakeStripe({ invoices: [mk('in_nov', '2026-11-01')], subscriptions: [{ id: 'sub_x', status: 'past_due', customer: 'cus_x', metadata: {}, items: { data: [] } }] });
   const r5 = await JOBS.applyLatePolicy(stripe, '2026-11-05');
@@ -350,7 +356,7 @@ function liveLikeProducts() {
 }
 test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by Point, the staff test with its monthly plan, the three winter camps, the six Full Time 2027 prices); the sync creates the start-month products and rewrites descriptions, never prices', async () => {
   assert.equal(SYNC.expectedProducts().length, 31);
-  assert.equal(SYNC.expectedPrices().length, 154);   // + F-104 U10 single $85, F-106 U14 three sessions $1,650, F-108 Afterschool drop-in $125, F-107 nine Spring semester prices
+  assert.equal(SYNC.expectedPrices().length, 156);   // + the two Tester plans by number of days (Dec 18, 2026)   // + F-104 U10 single $85, F-106 U14 three sessions $1,650, F-108 Afterschool drop-in $125, F-107 nine Spring semester prices
   const wi = SYNC.expectedPrices().filter((x) => /^wi26_/.test(x.lookup));
   assert.equal(wi.length, 18); assert.ok(wi.every((x) => !x.recurring && /^prod_VUk/.test(x.product)));
   assert.equal(wi.find((x) => x.lookup === 'wi26_u10_week').cents, 51500);
@@ -358,7 +364,7 @@ test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by P
   const before = await SYNC.checkCatalog(stripe);
   assert.equal(before.products.missing.length, 6); assert.ok(before.products.missing.every((m) => m.create && /^pw_firstmonth_/.test(m.id)));
   assert.equal(before.products.stale.length, 25); assert.equal(before.products.ok, 0);
-  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [154, 154, 0, 0]);
+  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [156, 156, 0, 0]);
   assert.equal(before.fixable, 31); assert.equal(before.blocking, 0); assert.equal(before.ready, false);
   const lines = [];
   const out = await SYNC.syncCatalog(stripe, (l) => lines.push(l));
@@ -368,7 +374,7 @@ test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by P
   assert.equal(made.statement_descriptor, 'PROWORLD AFTERSCHOOL'); assert.equal(made.metadata.kind, 'first_month');
   assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.description, 'Afterschool program · Aug 10 – Dec 18, 2026.');
   assert.ok(!stripe._calls.some((c) => /^prices\.(create|update)/.test(c.name)), 'prices are never written');
-  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 154);
+  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 156);
   // a second sync changes nothing
   const again = await SYNC.syncCatalog(stripe);
   assert.deepEqual([again.done.created.length, again.done.updated.length], [0, 0]);
@@ -669,7 +675,9 @@ test('card on file: a child who already has a running plan in the program is not
   assert.equal(count('subscriptions.create'), 3);
 });
 
-test('late fee once a month for a family (brief c-3, Dec 17): two children unpaid, one $50 fee; the second invoice is tied to the same fee; next month it is charged again', async () => {
+test('late fee once a month for a family (brief c-3, Dec 17): two children unpaid, one $50 fee; the second invoice is tied to the same fee; next month it is charged again', async (t) => {
+  /* the fee is off since Dec 18, 2026 (late_fee_usd 0); this test keeps the fee's own rules working for the day an owner turns it back on */
+  JOBS.LATE.late_fee_usd = 50; t.after(() => { JOBS.LATE.late_fee_usd = 0; });
   const mk = (id, sub, player, created) => ({ id, object: 'invoice', status: 'open', customer: 'cus_fam', amount_due: 98000, billing_reason: 'subscription_cycle', created: CAL.unixET(created, 6, 0), parent: { subscription_details: { subscription: sub } }, metadata: { player }, lines: { data: [] } });
   const stripe = fakeStripe({ customers: [{ id: 'cus_fam', email: 'fam@example.com', metadata: {} }], invoices: [mk('in_a', 'sub_a', 'Ava Torres', '2027-02-01'), mk('in_b', 'sub_b', 'Leo Torres', '2027-02-01')],
     subscriptions: [{ id: 'sub_a', status: 'past_due', customer: 'cus_fam', metadata: {}, items: { data: [] } }, { id: 'sub_b', status: 'past_due', customer: 'cus_fam', metadata: {}, items: { data: [] } }] });
@@ -706,4 +714,14 @@ test('the test coach price is for the exact names "Coach Test" and "Test" only, 
   for (const n of ['Coach', 'Coach T.', 'Test C.', 'Tester', 'Mauri P.', 'Eric', 'Petr P.', 'Xavier']) assert.notEqual(C.centsOf(60, n), 1000, n);
   assert.equal(C.centsOf(60, 'Mauri P.'), 12000); assert.equal(C.centsOf(60, 'Kam T.'), 10000);
   assert.equal(JSON.stringify(require('../lib/brain')).includes('Coach Test'), false);
+});
+
+test('no late fee (owners, Dec 18, 2026): nothing is added on the 6th; the notice, the hold on the 10th and the release on the 15th stay', async () => {
+  assert.equal(JOBS.LATE.late_fee_usd, 0);
+  const inv = { id: 'in_nf', object: 'invoice', status: 'open', customer: 'cus_nf', amount_due: 98000, billing_reason: 'subscription_cycle', created: CAL.unixET('2027-02-01', 6, 0), parent: { subscription_details: { subscription: 'sub_nf', metadata: {} } }, metadata: {}, lines: { data: [] } };
+  const stripe = fakeStripe({ customers: [{ id: 'cus_nf', email: 'nf@example.com', metadata: {} }], invoices: [inv], subscriptions: [{ id: 'sub_nf', status: 'past_due', customer: 'cus_nf', metadata: {}, items: { data: [] } }] });
+  const r6 = await JOBS.applyLatePolicy(stripe, '2027-02-06');
+  assert.equal(r6.lateFees.length, 0); assert.equal(r6.failed.length, 1); assert.equal(stripe._db.invoices.length, 1, 'no fee invoice is made');
+  const r10 = await JOBS.applyLatePolicy(stripe, '2027-02-10');
+  assert.equal(r10.lateFees.length, 0); assert.equal(r10.holds.length, 1);
 });

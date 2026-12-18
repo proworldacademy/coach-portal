@@ -14,12 +14,12 @@
     "due_day": 1,
     "retries": "Stripe Smart Retries plus 'update your card' emails run automatically after a failed charge.",
     "grace_until_day": 5,
-    "late_fee_usd": 50,
+    "late_fee_usd": 0,
     "late_fee_day": 6,
     "suspend_day": 10,
     "suspend": "Player cannot train until the balance is paid; attendance shows the hold.",
     "remove_day": 15,
-    "remove": "Enrollment cancelled and the spot released; returning = pay the balance including the late fee and re-enroll (prorated from the return date)."
+    "remove": "Enrollment cancelled and the spot released; returning = pay the balance and re-enroll (prorated from the return date)."
   },
   "privates": {
     "rule": "A private lesson's price per hour, by coach, as set in Play by Point (Manage Pros, read Dec 16, 2026). Shown to the parent when booking; nothing is charged at booking, the academy bills the card on file after the lesson. A coach not listed here shows hour_usd.",
@@ -99,7 +99,7 @@
   "stripe_implementation": {
     "subscription": "billing_cycle_anchor = the next 1st at 06:00 ET, proration_behavior = none; a start in the current month is charged at sign-up as a one-time payment (start-month product) computed with the formula above, and the plan is created on the saved card the moment Stripe confirms it; a start in a month still ahead is anchored to that month's 1st with nothing due today, and the nightly job credits the days before the start (and the breaks) onto that first invoice.",
     "break_month": "On the 25th a job adds a negative invoice item ('Winter break credit — Dec 21–31') to the customer's pending items so the Dec 1 invoice shows the full price and the credit; months with factor 0 get the subscription paused for collection.",
-    "late_fee": "On the 6th, if the month's invoice is still open: create and charge a one-off invoice 'Late fee — <month> tuition' ($50); on the 10th flag the player on hold; on the 15th cancel the subscription and release the spot.",
+    "late_fee": "No late fee (owners, Dec 18, 2026; late_fee_usd is 0, so nothing is added on the 6th). On the 10th flag the player on hold; on the 15th cancel the subscription and release the spot.",
     "weekly_and_one_time": "One-time prices charged via Checkout or the card on file."
   }
 }

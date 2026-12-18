@@ -103,7 +103,11 @@ const PROGRAMS = [
     /* 'mo' (Dec 16, 2026, plan row R-037): a $1 plan that behaves exactly like a real monthly plan: charged on the 1st, first month prorated
        for a late start, break credits, the real late-fee dates (with a $1 fee). It is how the monthly chain is tested without a real price. */
     plans: [{ id: '3d', label: 'Every 3 days', sub: 'Renews every 3 days · staff test', days: 5, monthly: 3, every: { interval: 'day', count: 3 }, lookup: 'tester_3day' },
-      { id: 'mo', label: 'Tester Monthly', sub: 'Charged on the 1st · staff test', days: 5, monthly: 1, lookup: 'tester_monthly' }],
+      { id: 'mo', label: 'Tester Monthly', sub: 'Charged on the 1st · staff test', days: 5, monthly: 1, lookup: 'tester_monthly' },
+      /* 'mo2' and 'mo3' (owners, Dec 18, 2026): two monthly plans told apart by the number of days, $1 and $2, so a family's own change
+         of training days (R-059, lib/daychange.js) can be tried on live Stripe under the $20 test cap, price swap included */
+      { id: 'mo2', label: 'Tester 2 days', sub: '2 days a week · charged on the 1st · staff test', days: 2, monthly: 1, lookup: 'tester_2d_monthly' },
+      { id: 'mo3', label: 'Tester 3 days', sub: '3 days a week · charged on the 1st · staff test', days: 3, monthly: 2, lookup: 'tester_3d_monthly' }],
     /* a $1 package of 4 sessions (owners, Dec 17, 2026): how the package rules (sessions left, late removal, the notices at 2 and 0) are tested without a real price */
     weekly: null, packs: [{ id: 't4', sessions: 4, label: 'Tester 4 sessions', price: 1, lookup: 'tester_pack4' }], dropin: null }
 ];
