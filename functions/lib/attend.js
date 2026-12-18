@@ -53,7 +53,7 @@ async function mark(db, who, body, opts) {
   const ref = db.doc('coachMarks/' + markId(date, ses.key, p.id));
   if (!m) { await ref.delete(); return { ok: true, player: p.id, mark: '' }; }
   await ref.set({ date, key: ses.key, session: ses.label, from: ses.from, to: ses.to, player: p.id, playerName: p.name, mark: m, away: p.away === true, by: who.email || '', byName: who.name || who.email || '', at: Date.now() });
-  return { ok: true, player: p.id, mark: m, words: MARKS[m] };
+  return { ok: true, player: p.id, mark: m, words: MARKS[m], by: who.name || who.email || '' };   // the roster shows "Marked by" at once, not only after a reload
 }
 
 /* What the coaches marked on their phone on one day, for the Admin attendance board (handover item 1, Dec 17, 2026).

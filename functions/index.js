@@ -743,6 +743,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         if (!dry) logger.info('test refunds by owner', { refunded: out.refunded.length, cents: out.cents, by: who.email });
         return send(res, 200, { emails: JOBS.TEST_EMAILS, rows: (dry ? out.found : out.refunded).map((r) => ({ cents: r.cents, description: r.description, date: CAL.dateOfUnixET(r.created) })), cents: out.cents, errors: out.errors.map((e) => e.message) });
       }
+      /* the month as the Admin page shows it: days on court per player and the package sessions left, counted by the engine (read only) */
+      if (route === 'GET /admin/monthview') return send(res, 200, await require('./lib/adminview').month(ctx.db, S.clean(req.query.month, 8), String(req.query.packs || '').split(',').slice(0, 80), CAL.todayET()));
       /* the coaches' roster marks of one day, shown on the Admin attendance board (read only; anyone who holds the Admin page) */
       if (route === 'GET /admin/coachmarks') return send(res, 200, await ATTEND.marksOn(ctx.db, S.clean(req.query.date, 12)));
       if (route === 'GET /admin/ledger') {
