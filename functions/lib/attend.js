@@ -34,7 +34,8 @@ async function build(db, who, date) {
     for (const x of extra) { const p = byId.get(x.player); if (!p || players.some((q) => q.id === p.id)) continue; const en = p.enroll || {}; const rs = CC.ranges((en.pbp && en.pbp.time) || en.time || ''); const fits = rs.length ? rs.some((t) => t[0] === s.start && t[1] === s.end) : false; if (fits) players.push({ id: p.id, name: p.name || '', extra: x.pack ? 'Extra session' : 'Make-up' }); }
     /* walk-ins a coach added to this session (R-015): on the list with their billing choice, marked Present when added */
     for (const w of walk) { if (w.key !== s.key || players.some((q) => q.id === w.pid)) continue; players.push({ id: w.pid, name: w.name || '', walkin: w.wid, extra: 'Walk-in · ' + (BILLING[w.billing] || w.billing) + (w.status === 'needs_approval' ? ' · waiting for approval' : w.status === 'declined' ? ' · not approved' : '') }); }
-    const rows = players.map((p) => { const a = away.get(p.id); const m = marks.find((k) => k.key === s.key && k.player === p.id);
+    /* App Testing, Dec 17 9:41 PM: a walk-in who had said "Not coming" for the day read "Not coming" on the roster. The walk-in is the later word: the player is here. */
+    const rows = players.map((p) => { const a = p.walkin ? null : away.get(p.id); const m = marks.find((k) => k.key === s.key && k.player === p.id);
       return Object.assign({ id: p.id, name: p.name, mine: mineIs(byId.get(p.id)), away: !!a, note: a ? 'Not coming (told the academy)' : p.extra || '', mark: m ? m.mark : '', by: m ? m.byName || '' : '' }, p.walkin ? { walkin: p.walkin } : {}); })
       .sort((x, y) => x.name.localeCompare(y.name));
     return { key: s.key, label: s.label, from: s.from, to: s.to, start: s.start, players: rows, marked: rows.filter((x) => x.mark).length, expected: rows.filter((x) => !x.away).length };
@@ -89,7 +90,7 @@ async function walkin(db, who, body, opts) {
   const wid = markId(date, ses.key, id); const by = who.name || who.email || '';
   await db.doc('coachWalkins/' + wid).set({ date, key: ses.key, session: ses.label, from: ses.from, to: ses.to, pid: id, guest: !pid, name, billing, status, note: S.clean(body && body.note, 200), by: who.email || '', byName: by, at: Date.now() });
   await db.doc('coachMarks/' + wid).set({ date, key: ses.key, session: ses.label, from: ses.from, to: ses.to, player: id, playerName: name, mark: 'present', away: false, walkin: true, by: who.email || '', byName: by, at: Date.now() });
-  return { ok: true, id: wid, player: id, name, billing, words: BILLING[billing], status };
+  return { ok: true, id: wid, player: id, name, billing, words: BILLING[billing], status, by };
 }
 
 /* Taken off again, the same day, by whoever sees the session: the walk-in and its mark both go. */
