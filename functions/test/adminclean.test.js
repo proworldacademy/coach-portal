@@ -34,3 +34,8 @@ test('Admin clean look: the page follows the mockup: tabs (Plans, Players, To ch
   assert.ok(!/\.remove\(\)/.test(fn), 'parts are moved or hidden under a tab, never removed');
   assert.match(html, /if\(cleanOn\(\)\)cleanPage\(app\);/);
 });
+test('Admin clean look: tightened to the mockup (short rows, outlined row buttons, Actions heading, title without the full stop)', () => {
+  assert.match(html, /\.cl-page \.hero h1\{font-size:clamp\(38px/);
+  assert.match(html, /\.cl-page \.cl-acts>\.btn\{border:1px solid/);
+  assert.ok(html.includes("th.textContent='Actions'"));
+});
