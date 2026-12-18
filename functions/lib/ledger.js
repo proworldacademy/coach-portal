@@ -71,6 +71,11 @@ function monthLedger(player, month, src, today) {
       else state = stateOf(date);
       lines.push({ date, type: 'session', state, credit: (state === 'credit' && !everyDay) || state === 'rain' || (state === 'noshow' && !!RULES.no_show_credit), source: state === 'attended' || state === 'noshow' ? 'coach' : state === 'rain' ? 'rain' : away[date] ? 'family' : 'package' });
     }
+    /* App Testing, Dec 17 (Leo: Home 2 credits, Admin 1): a day the family canceled in time while it WAS a training day keeps its
+       credit after the plan's days change. Home counts it; here it had no line because the day is not in today's plan. It gets its own
+       line ('away'), so it is seen and counted, and the sessions issued for the month stay what the current plan gives. */
+    for (const date of Object.keys(away)) { if (lines.some((l) => l.date === date && l.type === 'session')) continue; if (rain.has(date)) continue;
+      lines.push({ date, type: 'away', state: away[date], credit: away[date] === 'credit' && !everyDay, source: 'family', note: 'not a day of the current plan' }); }
   } else {
     for (const date of booked) lines.push({ date, type: 'booked', state: stateOf(date), credit: false, source: 'family' });
   }

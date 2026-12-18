@@ -703,4 +703,13 @@ test('R-001 one count: what Home shows a parent (make-up credits, package sessio
   const all5 = (await FAMILY.findPlayers(db, null, who.email)).players;
   await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-11-17' }, all5, { today });
   x = await both('every-day child, after her own day away');
+  /* the third case from the live app: a day canceled in time, then the plan's days change so that day is no longer a training day */
+  await db.doc('players/as-mia-r').set({ enroll: { kind: 'monthly', program: 'afterschool', days: ['Tue', 'Thu'] } }, { merge: true });
+  let two = (await FAMILY.findPlayers(db, null, who.email)).players;
+  await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-11-19' }, two, { today });                 // a Thursday, canceled in time
+  const before = (await both('Tue/Thu child, a Thursday canceled in time')).home.makeupsLeft;
+  await db.doc('players/as-mia-r').set({ enroll: { kind: 'monthly', program: 'afterschool', days: ['Mon', 'Wed'] } }, { merge: true });
+  x = await both('after the plan moved to Mon/Wed: the Thursday credit stays on both sides');
+  assert.ok(x.home.makeupsLeft >= 1); assert.ok(x.ledger.lines.some((l) => l.date === '2026-11-19' && l.type === 'away' && l.credit === true));
+  assert.ok(before >= 1);
 });
