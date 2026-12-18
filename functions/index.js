@@ -578,7 +578,20 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'GET /admin/renewals') {
         if (!seesBilling) throw S.err(403, 'admin', 'Admin only.');
         const ov = await ADMIN.overview(stripe); let reqs = []; try { reqs = (await ctx.db.collection('familyRequests').get()).docs.map((d) => Object.assign({ id: d.id }, d.data() || {})); } catch (e) { reqs = []; }
-        return send(res, 200, RENEWALS.list(ov.subscriptions, reqs, CAL.todayET(), { tests: req.query && req.query.tests === '1' }));
+        return send(res, 200, Object.assign(RENEWALS.list(ov.subscriptions, reqs, CAL.todayET(), { tests: req.query && req.query.tests === '1', approved: await RENEWALS.approvedSet(ctx.db) }), { approval: await RENEWALS.config(ctx.db) }));
+      }
+      /* The approval step (owner rule, Dec 18, 2026): a monthly plan is charged only once Admin approved it. Switched off by default.
+         approve: whoever may change money (owners, administrators, the Billing page). settings: the owners switch it on and off. */
+      if (route === 'POST /admin/renewals/approve') {
+        if (!(who.owner || who.admin || who.billing)) throw S.err(403, 'billing', 'Renewals are approved by the owners, the administrators and whoever holds the Billing page.');
+        const out = await RENEWALS.approve(stripe, ctx.db, who, b, CAL.todayET(), (l) => logger.info('billing: ' + l));
+        logger.info('renewals approved', { by: who.email, approved: out.approved.length, charged: out.charged.length, failed: out.failed.length });
+        return send(res, 200, out);
+      }
+      if (route === 'GET /admin/renewals/settings' || route === 'POST /admin/renewals/settings') {
+        if (route === 'GET /admin/renewals/settings') { if (!seesBilling) throw S.err(403, 'admin', 'Admin only.'); return send(res, 200, await RENEWALS.config(ctx.db)); }
+        if (!who.owner) throw S.err(403, 'owner', 'Only an owner switches renewal approval on or off.');
+        const cfg = await RENEWALS.setConfig(ctx.db, who, b); logger.info('renewal approval settings', { by: who.email, on: cfg.on, tests: cfg.tests }); return send(res, 200, cfg);
       }
       if (route === 'GET /admin/switch') { const ov = await ADMIN.overview(stripe); return send(res, 200, Object.assign({ mode: mode(key) }, await SWITCH.list(ov.subscriptions, ov.today))); }
       if (route === 'POST /admin/switch/update') return send(res, 200, { ok: true, row: await SWITCH.update(b.id, b, who.email) });
@@ -881,6 +894,13 @@ exports.dailyBilling = onSchedule({ schedule: '5 5 * * *', timeZone: CAL.TZ, reg
   try { const bk = await BILLING.backupSweep(stripe, log); if (bk.tried) logger.info('billing: backup cards', bk); } catch (e) { logger.error('backup cards failed', { message: e.message }); }   // before the late policy looks at what is still unpaid
   const plans = await JOBS.convertPaidEnrollments(stripe, today, log, ctx);
   const credits = await JOBS.applyBreakCredits(stripe, today, log, ctx);
+  /* the approval step (switched off by default): after the break months are settled, before the late policy looks at what is unpaid */
+  try {
+    const ren = await RENEWALS.tick(stripe, ctx.db, today, log);
+    if (ren.on || ren.tests) logger.info('billing: renewals', { on: ren.on, tests: ren.tests, held: ren.held.length, waiting: ren.waiting.length, released: ren.released.length, charged: ren.charged.length, failed: ren.failed.length, errors: ren.errors.length });
+    const words = RENEWALS.reminder(ren);
+    if (words) { try { await NOTIFY.slack(ctx.db, 'desk', '*Renewals*', [words]); } catch (e) { /* the owners below */ } try { for (const e of await ownerEmails(ctx.db)) { try { await TEAM.direct(ctx.db, e, words); } catch (x) { /* next */ } } } catch (e) { /* tomorrow again */ } }
+  } catch (e) { logger.error('renewal approval failed', { message: e.message }); }
   const late = await JOBS.applyLatePolicy(stripe, today, log, ctx);
   const holds = await JOBS.releaseHolds(stripe, today, log, ctx);
   try { const tr = await JOBS.refundTestCharges(stripe, { by: 'nightly', log }); if (tr.refunded.length || tr.errors.length) logger.info('billing: test refunds', { refunded: tr.refunded.length, cents: tr.cents, errors: tr.errors }); } catch (e) { logger.error('test refunds failed', { message: e.message }); }   // the staff test's money comes back every night
