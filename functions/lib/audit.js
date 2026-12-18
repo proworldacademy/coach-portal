@@ -44,6 +44,9 @@ function describe(route, body, out) {
 
 async function write(db, who, route, body, out, now) {
   const d = describe(route, body, out); if (!d) return null;
+  /* App Testing, Dec 18 (row 228): a line read "new-leo-m", the record's id. When the action names a player by id, the log keeps the player's name. */
+  const b = body || {}; const pid = short(b.player || b.pid || b.playerId || '', 80);
+  if (pid && d.target === pid) { try { const p = await db.doc('players/' + pid).get(); const nm = p.exists ? String((p.data() || {}).name || '') : ''; if (nm) d.target = short(nm, 80); } catch (e) { /* the id stays */ } }
   const at = now || Date.now(); const id = at + '_' + Math.random().toString(36).slice(2, 8);
   await db.doc('adminLog/' + id).set({ at, by: (who && who.email) || '', byName: (who && (who.name || who.email)) || '', key: d.key, what: d.what, target: d.target, extra: d.extra });
   return id;
