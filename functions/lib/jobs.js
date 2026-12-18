@@ -147,7 +147,7 @@ async function applyLatePolicy(stripe, today, log, ctx) {
       const P = staffTest && subMeta.plan === 'mo' ? Object.assign({ fee: 1 }, realDates) : staffTest ? { fee: 1, feeAge: 2, holdAge: 3, removeAge: 5 } : Object.assign({ fee: LATE.late_fee_usd }, realDates);
       /* Test tool (Dec 17, 2026): "the day-5 check now" / "the day-10 check now" on a Tester plan. The age is set to the step asked for, on
          staff test plans only; a real family's invoice is never touched by it. */
-      if (ctx.simStep) { if (!staffTest || !ctx.onlySub) continue; age = ctx.simStep === 'hold' ? P.holdAge : P.feeAge; }
+      if (ctx.simStep) { if (!staffTest || !ctx.onlySub) continue; age = ctx.simStep === 'hold' ? P.holdAge : ctx.simStep === 'notice' ? 1 : P.feeAge; }   // 'notice' (Dec 18, 2026): the day-after notice, right after a test renewal that stayed unpaid
       const family = ctx.db ? await phoneOf(stripe, customer) : null;
       const player = ctx.db ? await ROSTER.findBySubscription(ctx.db, subId) : null;
       const words = { phone: family ? family.phone : '', month: monthName, cents: inv.amount_due, url: inv.hosted_invoice_url || '', player: meta.player || '' };
