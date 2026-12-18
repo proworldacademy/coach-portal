@@ -517,6 +517,16 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /admin/comp/decide') return send(res, 200, await require('./lib/comp').decide(ctx.db, who, b));
       if (route === 'POST /admin/comp/clear') return send(res, 200, await require('./lib/comp').clear(ctx.db, who, b));
       if (route === 'GET /admin/comp') return send(res, 200, await require('./lib/comp').list(ctx.db));
+      /* R-013 step 1, the register of named discounts: a record only, nothing here touches Stripe or a charge. The front desk,
+         administrators, Billing and owners read it and write a line down; only an owner approves, declines or ends one. */
+      if (route === 'GET /admin/discounts' || route === 'POST /admin/discounts/add' || route === 'POST /admin/discounts/decide' || route === 'POST /admin/discounts/end') {
+        if (!(who.owner || who.admin || who.billing || who.role === 'desk')) throw S.err(403, 'desk', 'That list is for the front desk and the owners.');
+        const DISC = require('./lib/discounts');
+        if (route === 'GET /admin/discounts') return send(res, 200, await DISC.list(ctx.db, CAL.todayET(), req.query && req.query.player));
+        if (route === 'POST /admin/discounts/add') return send(res, 200, await DISC.add(ctx.db, who, b, CAL.todayET()));
+        if (route === 'POST /admin/discounts/decide') return send(res, 200, await DISC.decide(ctx.db, who, b));
+        return send(res, 200, await DISC.end(ctx.db, who, b));
+      }
       /* R-030 the activity log: anyone who holds the Admin page reads it; the page adds its own few actions */
       if (route === 'GET /admin/activity') return send(res, 200, await AUDIT.list(ctx.db, who, req.query));
       if (route === 'POST /admin/activity/note') return send(res, 200, await AUDIT.note(ctx.db, who, b));
