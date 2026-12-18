@@ -96,3 +96,20 @@ test('the pages: the form on the roster and the list on the Admin attendance pag
   const admin = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
   for (const s of ['Walk-ins added by the coaches', '/api/admin/walkin/decide', '/api/admin/walkin/settle', 'Nothing is charged from here']) assert.ok(admin.includes(s), s);
 });
+
+test('App Testing 9:41 PM: a walk-in who had said "Not coming" reads as a walk-in, not as away', async () => {
+  const d2 = fakeDb({
+    'players/a': { name: 'Ana A', status: 'active', coach: 'Kim', enroll: { program: 'afterschool', plan: '3', days: ['mon', 'wed', 'fri'], time: '4:00 PM - 6:00 PM', start: '2026-11-01' } },
+    'players/b': { name: 'Ben Pack', status: 'active' }, 'players/c': { name: 'Cy Nopack', status: 'active' },
+    'familyDays/1': { player: 'c', date: DAY, kind: 'away' }
+  });
+  const out = await AT.walkin(d2, owner, { date: DAY, key: KEY, player: 'c', billing: 'dropin' }, opts);
+  assert.equal(out.by, 'Olive Owner');
+  const row = (await AT.roster(d2, owner, { date: DAY })).sessions.find((x) => x.key === KEY).players.find((p) => p.id === 'c');
+  assert.equal(row.away, false); assert.ok(/^Walk-in · Drop-in/.test(row.note)); assert.equal(row.mark, 'present');
+});
+
+test('App Testing 9:41 PM: the roster draws the walk-in at once, before it loads again', () => {
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  assert.ok(portal.includes("x.players.push({ id: o.player, name: o.name || w.pick.name"));
+});

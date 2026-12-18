@@ -5109,7 +5109,10 @@ const PW_CONFIG = {
     if (ROS.walk && a === 'walk-unpick') { ROS.walk.pick = null; ROS.walk.billing = ''; render(); return; }
     if (ROS.walk && a === 'walk-bill') { ROS.walk.billing = t.getAttribute('data-b'); ROS.walk.err = ''; render(); return; }
     if (ROS.walk && a === 'walk-add' && ROS.data) { const w = ROS.walk; if (!w.pick || !w.billing || w.busy) return; w.busy = true; w.err = ''; render();
-      api('roster/walkin', { date: ROS.data.date, key: w.key, player: w.pick.id, name: w.pick.name, billing: w.billing }).then((o) => { ROS.walk = null; ROS.open = w.key; toast((o && o.name ? o.name : 'Walk-in') + ' is on the list' + (o && o.status === 'needs_approval' ? ', waiting for approval.' : '.')); ROS.busy = false; rosLoad(); render(); },
+      api('roster/walkin', { date: ROS.data.date, key: w.key, player: w.pick.id, name: w.pick.name, billing: w.billing }).then((o) => { ROS.walk = null; ROS.open = w.key;
+          /* App Testing, Dec 17 9:41 PM: the list waited for the roster to load again and invited a second tap. The row is drawn at once. */
+          const x = ROS.data && ROS.data.sessions.find((q) => q.key === w.key); if (x && o && o.player && !x.players.some((q) => q.id === o.player)) { x.players.push({ id: o.player, name: o.name || w.pick.name, mine: false, away: false, note: 'Walk-in · ' + (o.words || '') + (o.status === 'needs_approval' ? ' · waiting for approval' : ''), mark: 'present', by: o.by || '', walkin: o.id }); x.players.sort((p1, p2) => String(p1.name).localeCompare(String(p2.name))); x.marked = x.players.filter((q) => q.mark).length; x.expected = x.players.filter((q) => !q.away).length; }
+          toast((o && o.name ? o.name : 'Walk-in') + ' is on the list' + (o && o.status === 'needs_approval' ? ', waiting for approval.' : '.')); ROS.busy = false; rosLoad(); render(); },
         (e) => { w.busy = false; w.err = (e && e.message) || 'Not added. Try again.'; render(); }); return; }
     if (a === 'walkout' && ROS.data) { const id = t.getAttribute('data-id'); if (t.getAttribute('data-sure') !== '1') { t.setAttribute('data-sure', '1'); t.textContent = 'tap again to take off'; return; }
       api('roster/walkout', { id }).then(() => { toast('Taken off the list.'); rosLoad(); }, (e) => toast((e && e.message) || 'Not taken off. Try again.')); return; }
