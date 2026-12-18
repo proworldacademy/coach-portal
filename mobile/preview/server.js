@@ -96,6 +96,10 @@ http.createServer(async (req, res) => {
   if (p === '/api/coach/rain/sessions' || p === '/api/coach/rain/call') { let raw = ''; for await (const c of req) raw += c; let b = {}; try { b = JSON.parse(raw || '{}'); } catch (e) { b = {}; }
     try { const SC = require(REPO + '/functions/lib/schedule'); const out = p.endsWith('/call') ? await SC.rainCall(FAMDB, { email: 'owner@example.test', name: 'Olive Owner' }, b, { tellFamily: async () => {}, tellDesk: async () => {} }) : await (async () => { const r = await SC.rainSessions(FAMDB, ''); return { date: r.date, sessions: r.sessions, outcomes: SC.RAIN_OUT }; })();
       res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); } catch (e) { res.writeHead(e.status || 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.code || 'rain', message: e.message })); } return; }
+  /* the coach's roster in the test copy: the real engine on the invented players, as an owner */
+  if (p === '/api/coach/roster' || p === '/api/coach/roster/mark') { let raw = ''; for await (const c of req) raw += c; let b = {}; try { b = JSON.parse(raw || '{}'); } catch (e) { b = {}; }
+    try { const AT = require(REPO + '/functions/lib/attend'); const who = { email: 'owner@example.test', name: 'Olive Owner', owner: true, admin: true, keys: [] }; const out = p.endsWith('/mark') ? await AT.mark(FAMDB, who, b) : await AT.roster(FAMDB, who, b);
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); } catch (e) { res.writeHead(e.status || 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.code || 'roster', message: e.message })); } return; }
   if (p.startsWith('/api/coach/')) {
     let raw = ''; for await (const c of req) raw += c; let body = null; try { body = raw ? JSON.parse(raw) : null; } catch (e) { body = null; }
     const [st, j] = await H.engine(req.method, p, url.searchParams, body); res.writeHead(st, { 'content-type': 'application/json' }); res.end(JSON.stringify(j)); return;

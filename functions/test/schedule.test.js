@@ -231,3 +231,28 @@ test('F-101: the same court and hour reserved twice in a day gets its own paymen
   assert.equal((await db.doc('rentals/' + a.id).get()).data().payError, 'StripeIdempotencyError');
   assert.ok((await SCH.rentSlots(db, out, { date: d, start: 7, dur: 60 })).courts.some((c) => c.id === '1'));
 });
+
+test('R-014 the coach roster on the phone: a coach sees the sessions with their own players, a director every session; Not coming stays on the list; one tap marks, changes and clears; another day and a session that is not theirs are refused', async () => {
+  const ATT = require('../lib/attend'); const db = fresh();
+  await db.doc(`familyDays/a1_${DAY}`).set({ player: 'a1', date: DAY, kind: 'away' });
+  const mine = await ATT.roster(db, coach, { date: DAY });
+  assert.equal(mine.level, 'coach'); assert.equal(mine.sessions.length, 1, 'only the session with Nico\'s players');
+  const ses = mine.sessions[0]; assert.equal(ses.players.length, 6); assert.ok(ses.players.every((p) => p.mine));
+  const gone = ses.players.find((p) => p.id === 'a1'); assert.equal(gone.away, true); assert.match(gone.note, /Not coming/); assert.equal(ses.expected, 5);
+  const every = await ATT.roster(db, owner, { date: DAY }); assert.equal(every.sessions.length, 3);
+  const opts = { today: DAY };
+  const m = await ATT.mark(db, coach, { date: DAY, key: ses.key, player: 'a0', mark: 'present' }, opts); assert.equal(m.words, 'Present');
+  await ATT.mark(db, coach, { date: DAY, key: ses.key, player: 'a0', mark: 'late' }, opts);
+  await ATT.mark(db, coach, { date: DAY, key: ses.key, player: 'a2', mark: 'absent' }, opts);
+  let again = await ATT.roster(db, coach, { date: DAY }); let s2 = again.sessions[0];
+  assert.equal(s2.players.find((p) => p.id === 'a0').mark, 'late'); assert.equal(s2.players.find((p) => p.id === 'a2').mark, 'absent'); assert.equal(s2.marked, 2);
+  assert.equal(s2.players.find((p) => p.id === 'a0').by, 'Nico Example');
+  await ATT.mark(db, coach, { date: DAY, key: ses.key, player: 'a2', mark: '' }, opts);
+  again = await ATT.roster(db, coach, { date: DAY }); assert.equal(again.sessions[0].marked, 1);
+  const other = every.sessions.find((s) => s.key !== ses.key);
+  await assert.rejects(() => ATT.mark(db, coach, { date: DAY, key: other.key, player: other.players[0].id, mark: 'present' }, opts), /not on your roster/);
+  await assert.rejects(() => ATT.mark(db, coach, { date: DAY, key: ses.key, player: 'h0', mark: 'present' }, opts), /not on this session/);
+  await assert.rejects(() => ATT.mark(db, coach, { date: DAY, key: ses.key, player: 'a0', mark: 'maybe' }, opts), /Present, Late or Absent/);
+  await assert.rejects(() => ATT.mark(db, coach, { date: '2027-03-02', key: ses.key, player: 'a0', mark: 'present' }, opts), /on the day/);
+  await assert.rejects(() => ATT.mark(db, coach, { date: '2027-02-22', key: ses.key, player: 'a0', mark: 'present' }, opts), /closed/);
+});
