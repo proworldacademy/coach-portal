@@ -5087,7 +5087,7 @@ const PW_CONFIG = {
     if (a === 'mark' && ROS.data) { const key = t.getAttribute('data-key'), pid = t.getAttribute('data-p'); let m = t.getAttribute('data-m');
       const x = ROS.data.sessions.find((q) => q.key === key); const p = x && x.players.find((q) => q.id === pid); if (!p) return; if (p.mark === m) m = '';   // a second tap takes the mark off
       const was = { mark: p.mark, by: p.by }; p.mark = m; p.by = ''; x.marked = x.players.filter((q) => q.mark).length; ROS.open = key; render();   // drawn at once, then saved
-      api('roster/mark', { date: ROS.data.date, key, player: pid, mark: m }).then(() => {}, (e) => { p.mark = was.mark; p.by = was.by; x.marked = x.players.filter((q) => q.mark).length; render(); toast((e && e.message) || 'Not saved. Try again.'); }); } });
+      api('roster/mark', { date: ROS.data.date, key, player: pid, mark: m }).then((o) => { if (p.mark === m && m) { p.by = (o && o.by) || ''; if (S.route.view === 'calendar') render(); } }, (e) => { p.mark = was.mark; p.by = was.by; x.marked = x.players.filter((q) => q.mark).length; render(); toast((e && e.message) || 'Not saved. Try again.'); }); } });
   document.addEventListener('click', (ev) => { const t = ev.target.closest && ev.target.closest('[data-cal]'); if (!t || t.tagName === 'SELECT') return; const a = t.getAttribute('data-cal');
     const shift = (n) => { const x = new Date(CALV.from + 'T12:00:00'); x.setDate(x.getDate() + n); CALV.from = isoOf(x); CALV.data = null; render(); };
     if (a === 'prev') shift(-7); else if (a === 'next') shift(7); else if (a === 'now') { CALV.from = ''; CALV.data = null; render(); }
