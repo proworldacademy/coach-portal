@@ -22,9 +22,12 @@ async function signup(db, body, deps) {
   if (!okEmail(email)) throw S.err(400, 'email', 'That e-mail does not look right.');
   if (name.length < 2) throw S.err(400, 'name', 'Add your name.');
   if (!okPhone(phone)) throw S.err(400, 'phone', 'Add a phone number we can reach you on.');
-  if (deps && deps.isTeam && await deps.isTeam(email)) throw S.err(409, 'team', 'This e-mail is a team login. Sign in on the team side.');
-  const ref = db.doc('clients/' + email); const was = await ref.get();
-  if (!was.exists && !(deps && deps.onFile && await deps.onFile(email))) { await ref.set({ name, phone, people: [], at: CLOCK(), src: 'signup' }); try { if (deps && deps.tellDesk) await deps.tellDesk(`New profile in the app: ${name}.`); } catch (e) { /* nicety */ } }
+  // F-06: the three look-ups run side by side (the Stripe one is the slow one; it used to wait for the other two)
+  const ref = db.doc('clients/' + email);
+  const [team, was, filed] = await Promise.all([deps && deps.isTeam ? deps.isTeam(email) : false, ref.get(), deps && deps.onFile ? Promise.resolve().then(() => deps.onFile(email)).then((v) => ({ v }), (e) => ({ e })) : { v: false }]);
+  if (team) throw S.err(409, 'team', 'This e-mail is a team login. Sign in on the team side.');
+  if (!was.exists && filed.e) throw filed.e;
+  if (!was.exists && !filed.v) { await ref.set({ name, phone, people: [], at: CLOCK(), src: 'signup' }); try { if (deps && deps.tellDesk) await deps.tellDesk(`New profile in the app: ${name}.`); } catch (e) { /* nicety */ } }
   return { ok: true };
 }
 /* Signed in: the name and the phone on the profile. A family that never made one gets it here the first time they add a person. */

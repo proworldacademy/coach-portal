@@ -332,7 +332,7 @@ function gate(state,extra){
     </div></div>${footer()}`;
   if(!INAPP)document.getElementById('google').onclick=async()=>{const prov=new firebase.auth.GoogleAuthProvider();prov.setCustomParameters({prompt:'select_account'});try{if(touch()){await auth.signInWithRedirect(prov);return}await auth.signInWithPopup(prov)}catch(x){gate('in',{err:cleanErr(x)})}};
   const su=document.getElementById('signup');if(su)su.onsubmit=async(e)=>{e.preventDefault();const email=document.getElementById('su-email').value.trim().toLowerCase();const btn=document.getElementById('su-go');btn.disabled=true;btn.textContent='Creating your profile…';
-    try{await pub('family/signup',{email,name:document.getElementById('su-name').value,phone:document.getElementById('su-phone').value});await pub('family/code',{email});localStorage.setItem(EMAIL_KEY,email);gate('code',{email,fresh:true})}catch(x){gate('in',{email,signup:true,err:x.message})}};
+    try{await pub('family/signup',{email,name:document.getElementById('su-name').value,phone:document.getElementById('su-phone').value});btn.textContent='Sending your code…';await pub('family/code',{email});localStorage.setItem(EMAIL_KEY,email);gate('code',{email,fresh:true})}catch(x){gate('in',{email,signup:true,err:x.message})}};
   document.getElementById('link').onsubmit=async(e)=>{e.preventDefault();const email=document.getElementById('email').value.trim().toLowerCase();if(!email)return;const btn=document.getElementById('codebtn');btn.disabled=true;btn.textContent='Sending…';
     try{await pub('family/code',{email});localStorage.setItem(EMAIL_KEY,email);gate('code',{email})}
     catch(x){
@@ -355,7 +355,9 @@ async function api(path,body){
   return j;
 }
 async function load(){
-  app.innerHTML=`<div class="gate"><div class="card"><p class="hint"><span class="spin"></span>&nbsp; Loading your family…</p></div></div>`;
+  app.innerHTML=`<div class="gate"><div class="card"><p class="hint"><span class="spin"></span>&nbsp; <span id="ld-w">Loading your family…</span></p></div></div>`;
+  /* F-06: a long first load says what it is doing instead of one still line */
+  [[2500,'Getting the schedule…'],[5500,'Getting sessions and billing…'],[9000,'Almost there…']].forEach(([ms,w])=>setTimeout(()=>{const e=document.getElementById('ld-w');if(e)e.textContent=w},ms));
   try{if(!VIEW&&localStorage.getItem('pw-team')!=='1')localStorage.setItem('pw-side','family')}catch(e){}   // not on a device the team signs in on (pw-team, set by shared/pwauth.js): its Dashboard stays the Dashboard
   try{me=await api('me');render();courtReturn();ntLoad();blReturn()}catch(e){app.innerHTML=`<div class="gate">${title('One','moment.')}<p class="lead">${esc(e.message)}</p><div class="rowx"><button class="btn" id="retry">Try again</button><button class="btn ghost" id="out">Sign out</button></div></div>${footer()}`;document.getElementById('retry').onclick=load;document.getElementById('out').onclick=()=>auth.signOut()}
 }
