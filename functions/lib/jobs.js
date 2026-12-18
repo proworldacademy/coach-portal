@@ -144,7 +144,7 @@ async function applyLatePolicy(stripe, today, log, ctx) {
       const staffTest = subMeta.program === 'tester' || ((inv.lines || {}).data || []).some((l) => /Tester Program/i.test(String(l.description || '')));
       /* Tester Monthly (plan 'mo', Dec 16, 2026) is tested as a real monthly plan: the real dates, and only the fee stays at $1. */
       const realDates = { feeAge: LATE.late_fee_day - 1, holdAge: LATE.suspend_day - 1, removeAge: LATE.remove_day - 1 };
-      const P = staffTest && subMeta.plan === 'mo' ? Object.assign({ fee: 1 }, realDates) : staffTest ? { fee: 1, feeAge: 2, holdAge: 3, removeAge: 5 } : Object.assign({ fee: LATE.late_fee_usd }, realDates);
+      const P = staffTest && /^mo/.test(String(subMeta.plan || '')) ? Object.assign({ fee: 1 }, realDates) : staffTest ? { fee: 1, feeAge: 2, holdAge: 3, removeAge: 5 } : Object.assign({ fee: LATE.late_fee_usd }, realDates);
       /* Test tool (Dec 17, 2026): "the day-5 check now" / "the day-10 check now" on a Tester plan. The age is set to the step asked for, on
          staff test plans only; a real family's invoice is never touched by it. */
       if (ctx.simStep) { if (!staffTest || !ctx.onlySub) continue; age = ctx.simStep === 'hold' ? P.holdAge : ctx.simStep === 'notice' ? 1 : P.feeAge; }   // 'notice' (Dec 18, 2026): the day-after notice, right after a test renewal that stayed unpaid
@@ -158,11 +158,13 @@ async function applyLatePolicy(stripe, today, log, ctx) {
         report.failed.push({ invoice: inv.id, customer });
         log(`payment failed notice ${inv.id} (${monthName})`);
       }
-      if (age >= P.feeAge && !meta.late_fee) {
+      /* No late fee (owners, Dec 18, 2026: "Remove the 5-day late fee completely"): with late_fee_usd at 0 nothing is added on the 6th,
+         for a family or for a test plan. The notice, the hold on the 10th and the release on the 15th stay. */
+      if (LATE.late_fee_usd > 0 && age >= P.feeAge && !meta.late_fee) {
         /* One late fee a month for a family (brief c-3, Dec 17, 2026): with two children unpaid, the fee is charged once. The family's
            Stripe customer remembers the month's fee; the second unpaid invoice is tied to the same fee and nothing more is charged.
            The 3-day staff test plan keeps one fee per invoice, so the chain can be tested again and again. */
-        const once = !(staffTest && subMeta.plan !== 'mo'); const feeKey = 'late_fee_' + created.slice(0, 7).replace('-', '_');
+        const once = !(staffTest && !/^mo/.test(String(subMeta.plan || ''))); const feeKey = 'late_fee_' + created.slice(0, 7).replace('-', '_');
         let had = '';
         if (once) { try { const c = await stripe.customers.retrieve(customer); had = String(((c && c.metadata) || {})[feeKey] || ''); } catch (e) { had = ''; } }
         if (had) {
@@ -265,4 +267,4 @@ async function refundTestCharges(stripe, opts) {
   return out;
 }
 
-module.exports = { refundTestCharges, TEST_EMAILS, convertPaidEnrollments, applyBreakCredits, applyLatePolicy, releaseHolds, breakMonthNotice, daysBetween };
+module.exports = { LATE, refundTestCharges, TEST_EMAILS, convertPaidEnrollments, applyBreakCredits, applyLatePolicy, releaseHolds, breakMonthNotice, daysBetween };

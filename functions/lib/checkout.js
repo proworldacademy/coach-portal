@@ -145,7 +145,7 @@ async function monthlyPrep(stripe, body, opts) {
   if (sibMissed) meta.needs_review = sibMissed;
   const description = `${prog.short} · ${plan.label}${sched.length && plan.days < prog.days.length ? ' · ' + sched.join('/') : ''} · ${playerName}`;
   const rules = CAL.RULES.late_policy;
-  const late = q.mode === 'cycle' ? '' : ` If a payment is not received by the ${rules.grace_until_day}th, a $${rules.late_fee_usd} late fee applies; training pauses on the ${rules.suspend_day}th and the spot is released on the ${rules.remove_day}th if still unpaid.`;
+  const late = q.mode === 'cycle' ? '' : ` If a payment is not received, training pauses on the ${rules.suspend_day}th and the spot is released on the ${rules.remove_day}th if still unpaid.`;
   const submit = `${q.dueCents > 0 ? 'Due today: ' + q.lines[0].label : q.lines[0].label}. ${q.then}${sib ? ` ${sibLabel}: every charge of this plan is ${sib}% lower than the price shown.` : ''}${late}`.slice(0, 1190);
   return { parent, playerName, prog, plan, price, q, customer, sib, coupon, sibLabel, off, meta, description, submit };
 }
