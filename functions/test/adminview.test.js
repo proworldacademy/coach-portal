@@ -69,4 +69,8 @@ test('the Admin page: a Sessions button for every player, the package line, and 
   assert.ok(html.includes("k.of+'-session pack · '+k.left+' of '+k.of+' left'"));
   assert.ok(html.includes('/api/admin/monthview?month='));
   assert.ok(html.includes('if(MV.attended&&MV.month===iso(TODAY).slice(0,7))return MV.attended[pid]||0'));
+  /* App Testing, 9:37 PM: the list stayed stale after a reload. The load waits for the sign-in and the roster and asks again by itself. */
+  assert.ok(html.includes("if(!ready){if(MV.tries<40&&!MV.timer)"));
+  assert.ok(html.includes("if(p.packTotal>0)mvOne(pid,mvRedraw(app))"));
+  assert.ok(html.includes('Marked by the coaches, not on a list above'));
 });
