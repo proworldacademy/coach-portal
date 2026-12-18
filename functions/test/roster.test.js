@@ -316,3 +316,15 @@ test('F-35: an enrollment sends the academy\'s own e-mail: child, program, days,
     const rec2 = await ROSTER.record(db2, st2, s2, await CHECKOUT.ensureEnrollment(st2, s2), { mode: 'test' }); assert.equal(rec2.told.mail, false); assert.ok(rec2.player);
   } finally { MAIL._useTransport(null); }
 });
+
+test('F-24 emergency contact and note from the enrollment form: optional, kept under the payment id until the enrollment is recorded, then on the player\'s private details; nothing empty is kept', async () => {
+  const CARE = require('../lib/care'); const { fakeDb } = require('./fake-db'); const db = fakeDb({});
+  assert.equal(CARE.clean({ name: ' ', phone: '', notes: '' }), null);
+  assert.equal(await CARE.stash(db, 'cs_test_1', { name: '', phone: '', notes: '' }), false);
+  assert.equal(await CARE.stash(db, 'cs_test_1', { name: 'Ana Example', phone: '(561) 555-0100', notes: 'Peanut allergy.' }), true);
+  assert.ok(db._docs.get('enrollCare/cs_test_1'));
+  assert.equal(await CARE.claim(db, 'cs_other', 'p1'), false);
+  assert.equal(await CARE.claim(db, 'cs_test_1', 'p1'), true);
+  const kept = db._docs.get('players/p1/private/care'); assert.equal(kept.emergencyName, 'Ana Example'); assert.equal(kept.notes, 'Peanut allergy.'); assert.equal(kept.source, 'enrollment');
+  assert.equal(db._docs.get('enrollCare/cs_test_1'), undefined, 'the waiting copy is removed');
+});

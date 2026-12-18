@@ -75,6 +75,7 @@ const TEAM = require('./lib/team');
 const COACHCAL = require('./lib/coachcal');
 const COURTS = require('./lib/courts');
 const SCHED = require('./lib/schedule');
+const CARE = require('./lib/care');
 const ATTEND = require('./lib/attend');
 const PAYROLL = require('./lib/payroll');
 const CLIENT = require('./lib/client');
@@ -154,6 +155,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       const stripe = S.stripeFor(key); const b = req.body || {};
       const out = b.kind === 'monthly' ? await CHECKOUT.createMonthlySession(stripe, b, await siblingOpts(ctx.db)) : await CHECKOUT.createOneTimeSession(stripe, b, await siblingOpts(ctx.db));
       logger.info('checkout session', { id: out.id, kind: b.kind, program: b.program, by: b.by || 'enroll' });
+      try { if (out.id) await CARE.stash(ctx.db, out.id, b.care); } catch (e) { logger.error('care note not kept', { id: out.id }); }   // F-24: waits for the payment, then goes on the player
       if (out.trial) {                                                          // a free session: no Stripe session to come back for — the try-out is filed now
         try { out.tryout = (await ROSTER.recordTrial(ctx.db, out.trial, { log, mode: ctx.mode })).tryout; } catch (e) { logger.error('trial not filed', { message: e.message }); }
         delete out.trial;
@@ -232,6 +234,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         const out = body.kind === 'items' ? await CHECKOUT.payOneTimeOnFile(stripe, body, card) : await CHECKOUT.payMonthlyOnFile(stripe, body, await siblingOpts(ctx.db), card);
         logger.info('enroll paid with the card on file', { id: out.id, program: S.clean(b.program, 40), by: who.email, cents: out.paid });
         const ans = { ok: true, status: 'complete', paid: out.paid, player: out.player, enrollment: out.enrollment || null, what: out.what || '', lines: body.kind === 'items' ? out.quote.lines : undefined, card: out.card, quote: out.quote };
+        try { await CARE.stash(ctx.db, out.session.id, b.care); } catch (e) { logger.error('care note not kept', { id: out.id }); }
         try { const rec = await ROSTER.record(ctx.db, stripe, out.session, out.sub, { log, mode: ctx.mode }); if (rec) ans.roster = { player: rec.player || null, created: !!rec.created }; await SMS.consentFromSession(ctx.db, out.session, rec); }
         catch (e) { ans.rosterError = e.message; logger.error('enroll on file: roster not filed', { id: out.id, message: e.message }); }
         return send(res, 200, ans);
