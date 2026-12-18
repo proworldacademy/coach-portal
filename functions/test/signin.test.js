@@ -57,3 +57,41 @@ test('mail: not set up is a clear 503; set up sends through the mailbox', async 
   await MAIL.send(fakeDb({ 'settings/mail': { user: 'desk@example.com', pass: 'abcd efgh ijkl mnop' } }), { to: 'a@example.com', subject: 's', text: 't' });
   assert.equal(out[0].cfg.pass, 'abcdefghijklmnop'); assert.equal(out[0].m.from, 'ProWorld Academy <desk@example.com>'); MAIL._useTransport(null);
 });
+
+/* ---- the code by text message (Dec 18, 2026) ---- */
+const textDeps = (o) => { const sent = []; return Object.assign({ sent, isTeam: async () => false, onFile: async () => true, phoneOf: async () => '+15615550100', text: async (to, body) => { sent.push({ to, body }); return true; }, now: () => 1000000, code: () => '123456' }, o || {}); };
+
+test('text code: goes to the number on file, signs in once, same answer every time', async () => {
+  const db = fakeDb({}); const d = textDeps();
+  assert.deepEqual(await SIGNIN.startText(db, d, 'Parent@Example.com'), { ok: true });
+  assert.equal(d.sent.length, 1); assert.equal(d.sent[0].to, '+15615550100'); assert.match(d.sent[0].body, /123 456/); assert.match(d.sent[0].body, /ten minutes/);
+  const out = await SIGNIN.finish(db, { login: async (e) => ({ pass: 'p:' + e }), now: () => 1000500 }, 'parent@example.com', '123 456'); assert.equal(out.pass, 'p:parent@example.com');
+  await assert.rejects(() => SIGNIN.finish(db, { login: async () => ({ pass: 'x' }), now: () => 1000600 }, 'parent@example.com', '123456'), /not right|expired/);
+});
+
+test('text code: an unknown e-mail, no number on file, or texting off all answer the same and send nothing', async () => {
+  for (const o of [{ onFile: async () => false }, { phoneOf: async () => '' }, { phoneOf: async () => { throw new Error('x'); } }, { text: async () => false }, { text: async () => { throw new Error('down'); } }]) {
+    const db = fakeDb({}); const d = textDeps(o); const sentBefore = d.sent.length;
+    assert.deepEqual(await SIGNIN.startText(db, d, 'parent@example.com'), { ok: true });
+    if (!o.text) assert.equal(d.sent.length, sentBefore, 'nothing sent');
+    await assert.rejects(() => SIGNIN.finish(db, { login: async () => ({ pass: 'x' }), now: () => 1000100 }, 'parent@example.com', '123456'), /not right|expired/, 'no code is left behind');
+  }
+});
+
+test('text code: a team login is refused, and e-mail and text share the three-codes limit', async () => {
+  await assert.rejects(() => SIGNIN.startText(fakeDb({}), textDeps({ isTeam: async () => true }), 'coach@example.com'), /team login/);
+  const db = fakeDb({}); const d = textDeps(); const mails = [];
+  await SIGNIN.startText(db, d, 'parent@example.com');
+  await SIGNIN.start(db, { isTeam: async () => false, onFile: async () => true, mail: async (m) => mails.push(m), now: () => 1000100, code: () => '654321' }, 'parent@example.com');
+  await SIGNIN.startText(db, d, 'parent@example.com');
+  await assert.rejects(() => SIGNIN.startText(db, d, 'parent@example.com'), /just sent/);
+  await assert.rejects(() => SIGNIN.start(db, { isTeam: async () => false, onFile: async () => true, mail: async () => {}, now: () => 1000200 }, 'parent@example.com'), /just sent/);
+  assert.equal(d.sent.length, 2); assert.equal(mails.length, 1);
+});
+
+test('text code: a failed text does not cancel a code already sent by e-mail', async () => {
+  const db = fakeDb({});
+  await SIGNIN.start(db, { isTeam: async () => false, onFile: async () => true, mail: async () => {}, now: () => 1000000, code: () => '654321' }, 'parent@example.com');
+  await SIGNIN.startText(db, textDeps({ phoneOf: async () => '' }), 'parent@example.com');
+  const out = await SIGNIN.finish(db, { login: async () => ({ pass: 'ok' }), now: () => 1000300 }, 'parent@example.com', '654321'); assert.equal(out.pass, 'ok');
+});

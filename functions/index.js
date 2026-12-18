@@ -147,6 +147,20 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
     }
     if (route === 'POST /family/code' || route === 'POST /family/code/verify') {
       const b = req.body || {}; const db = ctx.db;
+      /* by text (Dec 18, 2026): only to the mobile number on file for that e-mail: the profile's own, the contact card of a child whose
+         parent e-mail is this one, or the payment account's. Never a second parent's login to the first parent's phone. */
+      if (route === 'POST /family/code' && b.by === 'text') {
+        const stripeC = S.stripeFor(key); let found = null; const look = async (e) => (found = found || await FAMILY.findPlayers(db, stripeC, e));
+        const out = await SIGNIN.startText(db, {
+          isTeam: async (e) => (await db.collection('staff').doc(e).get()).exists,
+          onFile: async (e) => { if (await CLIENT.get(db, e)) return true; const f = await look(e); return !!(f && ((f.players && f.players.length) || (f.customers && f.customers.length))); },
+          phoneOf: async (e) => { const cl = await CLIENT.get(db, e); if (cl && cl.phone) return cl.phone; const f = await look(e);
+            for (const p of (f && f.players) || []) { try { const c = await db.doc(`players/${p.id}/private/contact`).get(); const d = c.exists ? (c.data() || {}) : {}; if (String(d.email || '').trim().toLowerCase() === e && d.phone) return d.phone; } catch (x) { /* next */ } }
+            const cu = ((f && f.customers) || []).find((x) => x && x.phone && String(x.email || '').trim().toLowerCase() === e); return cu ? cu.phone : ''; },
+          text: (to, body) => NOTIFY.text(db, to, body)
+        }, b.email);
+        log('signin: code asked by text'); return send(res, 200, out);
+      }
       if (route === 'POST /family/code') {
         const out = await SIGNIN.start(db, {
           isTeam: async (e) => (await db.collection('staff').doc(e).get()).exists,

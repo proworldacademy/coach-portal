@@ -40,10 +40,34 @@ async function start(db, deps, rawEmail) {
   return { ok: true };
 }
 
+/* The same code by text message (owner decision, Dec 18, 2026: "Sign in by text message code, yes").
+   The text goes only to the mobile number already on file for that e-mail, never to a number typed at sign-in, and the answer is
+   always { ok: true }: it never says whether the address is known, whether a number is on file, or whether the text went. Same six
+   digits, ten minutes, five tries, and the same three codes per fifteen minutes (e-mail and text count together).
+   deps: { onFile(email) → bool, isTeam(email) → bool, phoneOf(email) → number or '', text(to, body) → bool, now?, code? } */
+const textOf = (code) => `Your ProWorld Academy code is ${code.slice(0, 3)} ${code.slice(3)}. It works once, for ten minutes.`;
+async function startText(db, deps, rawEmail) {
+  const email = norm(rawEmail); if (!okEmail(email)) throw S.err(400, 'email', 'That e-mail does not look right.');
+  const now = deps.now ? deps.now() : Date.now();
+  if (await deps.isTeam(email)) throw S.err(409, 'team', 'This e-mail is a team login. Sign in on the team side with your password.');
+  const r = ref(db, email); const snap = await r.get(); const d = snap.exists ? (snap.data() || {}) : {};
+  const sends = (Array.isArray(d.sends) ? d.sends : []).filter((t) => now - t < WINDOW);
+  if (sends.length >= MAX_SENDS) throw S.err(429, 'slow', 'A code was just sent. Wait for it, or try again in a few minutes.');
+  const blank = async () => { await r.set(Object.assign({}, d, { sends: sends.concat(now), at: now })); return { ok: true }; };   // same answer; a code already out by e-mail stays good
+  if (!(await deps.onFile(email))) return blank();
+  let to = ''; try { to = String((await deps.phoneOf(email)) || '').trim(); } catch (e) { to = ''; }
+  if (!to) return blank();
+  const code = deps.code ? deps.code() : String(crypto.randomInt(0, 1000000)).padStart(6, '0'); const salt = crypto.randomBytes(8).toString('hex');
+  let sent = false; try { sent = (await deps.text(to, textOf(code))) === true; } catch (e) { sent = false; }
+  if (!sent) return blank();                                               // texting is off or the send failed: no code is left behind
+  await r.set({ sends: sends.concat(now), exp: now + TTL, hash: sha(salt + ':' + code), salt, tries: 0, at: now, via: 'text' });
+  return { ok: true };
+}
+
 /* deps: { login(email) → { pass }, now? } */
 async function finish(db, deps, rawEmail, rawCode) {
   const email = norm(rawEmail); const code = String(rawCode || '').replace(/\D/g, '');
-  if (!okEmail(email) || code.length !== 6) throw S.err(400, 'code', 'Type the six digits from the e-mail.');
+  if (!okEmail(email) || code.length !== 6) throw S.err(400, 'code', 'Type the six digits we sent you.');
   const now = deps.now ? deps.now() : Date.now();
   const r = ref(db, email); const snap = await r.get(); const d = snap.exists ? (snap.data() || {}) : {};
   const bad = () => S.err(403, 'code', 'That code is not right, or it has expired. Ask for a new one.');
@@ -62,4 +86,4 @@ async function firebaseLogin(email) {
   if (u) await auth.updateUser(u.uid, { password: pass, emailVerified: true }); else await auth.createUser({ email, password: pass, emailVerified: true });
   return { pass };
 }
-module.exports = { start, finish, firebaseLogin, letter, TTL, MAX_SENDS, MAX_TRIES };
+module.exports = { start, finish, firebaseLogin, letter, TTL, MAX_SENDS, MAX_TRIES, startText, textOf };
