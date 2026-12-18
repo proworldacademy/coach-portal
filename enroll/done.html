@@ -52,6 +52,8 @@ const s=q.get('s');
 /* paid in the app with the card on file (Dec 17, 2026): the answer came with the charge and is kept for this tab */
 if(q.get('a')){let st=null;try{st=JSON.parse(sessionStorage.getItem('pw-enroll-done')||'null')}catch(x){st=null}
   if(st&&st.status==='complete'){paint(st);return}
+  /* the answer to the charge was lost on the way back and the second ask found it done (Dec 18, 2026) */
+  if(st&&st.recovered){app.innerHTML=`<h1>You're <em>in.</em></h1><p class="lead">The payment went through. The plan and the receipt are in your account, under Billing.</p><div class="actions"><a class="btn lime" href="/family">Open your account</a></div>${footer()}`;return}
   app.innerHTML=`<h1>Enroll.</h1><p class="lead">Nothing to confirm here. If you just paid, your plan is in your account.</p><div class="actions"><a class="btn lime" href="/family">Open your account</a></div>${footer()}`;return}
 if(!s){app.innerHTML=`<h1>Enroll.</h1><p class="lead">Nothing to confirm here — start from the enrollment page.</p><div class="actions"><a class="btn lime" href="/enroll">Go to enrollment</a></div>${footer()}`;return}
 function paint(st){

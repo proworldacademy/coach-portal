@@ -700,9 +700,15 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         if (!['active', 'past_due', 'trialing'].includes(sub0.status)) throw S.err(400, 'not_running', 'That test plan is not running.');
         const cust = S.customerId(sub0.customer);
         if (route === 'POST /admin/test/renew') {
-          await stripe.subscriptions.update(id, { billing_cycle_anchor: 'now', proration_behavior: 'none' });
-          logger.info('test renew', { id, by: who.email });
-          return send(res, 200, { ok: true, did: 'renew' });
+          /* With no card left on the family (after "Make the next renewal fail") Stripe refuses the renewal outright instead of
+             making an unpaid invoice (Dec 18, 2026, R-006). Asked again as "leave it unpaid", the invoice is made and stays open,
+             which is what a real failed renewal leaves behind: the late-fee and pause steps then have something to work on. */
+          let unpaid = false;
+          try { await stripe.subscriptions.update(id, { billing_cycle_anchor: 'now', proration_behavior: 'none' }); }
+          catch (e) { if (!/no attached payment source|default payment method/i.test(String(e && e.message))) throw e;
+            await stripe.subscriptions.update(id, { billing_cycle_anchor: 'now', proration_behavior: 'none', payment_behavior: 'default_incomplete' }); unpaid = true; }
+          logger.info('test renew', { id, by: who.email, unpaid });
+          return send(res, 200, { ok: true, did: 'renew', unpaid });
         }
         const pms = await stripe.paymentMethods.list({ customer: cust, type: 'card', limit: 20 }); let removed = 0;
         for (const pm of (pms.data || [])) { await stripe.paymentMethods.detach(pm.id); removed++; }
