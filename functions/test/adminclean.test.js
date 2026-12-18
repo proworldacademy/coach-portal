@@ -1,0 +1,26 @@
+'use strict';
+const test = require('node:test'); const assert = require('node:assert/strict');
+const fs = require('fs'); const path = require('path');
+const html = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
+
+/* Row 281 (owner, Dec 18, 2026): the clean look of Admin, approved from the mockup. Beside the old look, with a switch; nothing removed. */
+test('Admin clean look: a switch, on by default, and the old look is still all there', () => {
+  assert.match(html, /function cleanOn\(\)\{try\{return localStorage\.getItem\(CLEAN_KEY\)!=='0'/); assert.match(html, /id="cl-switch"/); assert.match(html, /Switch to the old look/);
+  for (const old of ['data-live="portal"', 'data-live="credit"', 'data-live="test-renew"', 'data-live="test-step"', 'data-live="hold"', 'data-live="cancel"', 'data-live="resume"', 'id="m-buy"', 'id="m-hold"', 'id="m-ledger"', 'id="pd-comp-yes"', 'id="pd-comp-no"', '>History</p>']) assert.ok(html.includes(old), 'the old look still draws ' + old);
+});
+test('Admin clean look: the player list opens on All with an empty search the browser does not fill, and the filters carry counts', () => {
+  assert.match(html, /if\(cleanOn\(\)\)\{state\.playersFilter='all';state\.playersQ=''\}/);
+  assert.match(html, /type="search" name="pw-find-player" autocomplete="off"/); assert.match(html, /\$\{CL\?' · '\+state\.players\.filter\(p=>pfIs\(p,k\)\)\.length:''\}/);
+});
+test('Admin clean look: the plan rows regroup the same buttons (Player, Sessions, More, Test tools), Cancel at month end last', () => {
+  const fn = html.slice(html.indexOf('function cleanRows(body){'), html.indexOf('function cleanCard(pid,p){'));
+  assert.match(fn, /mkMenu\('Test tools','test','Test tools',tests\)/); assert.match(fn, /\/\^test-\//); assert.match(fn, /cancel\.classList\.add\('danger'\);rest\.push\(cancel\)/); assert.match(fn, /'More actions'/);
+  assert.ok(!/innerHTML\s*=\s*`[^`]*data-live/.test(fn), 'it moves the buttons the old look drew; it draws no action button of its own');
+  assert.match(html, /if\(cleanOn\(\)\)cleanRows\(body\);\n  body\.querySelectorAll\('\[data-open\]'\)/);
+});
+test('Admin clean look: the player card has a decision box with real buttons, then Plan, Contact, Money, and History folded', () => {
+  const fn = html.slice(html.indexOf('function cleanCard(pid,p){'), html.indexOf('function slugId(s){'));
+  const order = ['Needs a decision', 'Plan and sessions', 'Contact and texts', "sec('Money')", 'History · '].map((t) => fn.indexOf(t)); assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), 'in that order');
+  assert.match(fn, /c\.status==='needs_approval'/); assert.match(fn, /yes\.className='btn sm'/); assert.match(fn, /mk\('details'\)/); assert.match(fn, /hold\.classList\.add\('pc-hold'\)/);
+  assert.match(html, /if\(cleanOn\(\)\)cleanCard\(pid,p\);\n  smsPlayerBlock\(pid\);/);
+});

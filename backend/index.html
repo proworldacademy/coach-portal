@@ -215,6 +215,40 @@ table.grid td.half{border-right:1px dashed var(--line)}
 .sheet .lines li.tot{border-top:1px solid var(--line-2);padding-top:8px;margin-top:4px;font-weight:700;font-size:16px}
 .sheet .policy{font-size:12.5px;color:var(--muted);margin-top:14px;line-height:1.45}
 .sheet .actions{margin-top:20px}
+/* The clean look of Admin (owner, Dec 18, 2026, row 281: "these views are very messy"; mockup approved the same day). Drawn beside the old look, with a switch; nothing is removed. */
+.cl-acts{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:nowrap;position:relative}
+.cl-acts>.btn,.cl-more{height:40px;min-height:40px;padding:0 16px;border-radius:20px;border:1px solid var(--line-2);background:var(--pw-sf,#fff);color:var(--ink);font-family:var(--body);font-style:normal;font-weight:700;font-size:13.5px;text-transform:none;letter-spacing:0;white-space:nowrap;display:inline-flex;align-items:center;cursor:pointer}
+.cl-acts>.btn,.cl-more{flex:none;width:auto;box-shadow:none}
+.cl-more[aria-expanded="true"]{background:var(--ink);color:var(--pw-sf,#fff);border-color:var(--ink)}
+.cl-more.dots{padding:0 12px}.cl-more.test{border-style:dashed}
+.cl-menu{position:fixed;z-index:60;width:250px;background:var(--pw-sf,#fff);color:var(--ink);border-radius:16px;box-shadow:0 18px 48px -12px rgba(0,0,0,.28),0 0 0 1px var(--line);padding:8px;display:none;max-height:70vh;overflow:auto}
+.cl-menu.open{display:block}
+.cl-menu .cl-cap{padding:6px 12px 2px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.cl-menu .btn{display:flex;align-items:center;width:100%;min-height:44px;height:auto;text-align:left;justify-content:flex-start;padding:6px 12px;border:0;background:none;border-radius:10px;font-family:var(--body);font-style:normal;font-weight:400;font-size:14px;text-transform:none;letter-spacing:0;color:var(--ink);line-height:1.25;white-space:normal;box-shadow:none}
+.cl-menu .btn:hover,.cl-menu .btn:focus-visible{background:rgba(0,0,0,.06)}
+.cl-menu .btn.danger{color:#B42318;border-top:1px solid var(--line-2);border-radius:0 0 10px 10px;margin-top:6px}
+.cl-switch{background:none;border:0;padding:0;font:inherit;font-size:13px;font-weight:700;color:var(--muted);text-decoration:underline;cursor:pointer;min-height:44px}
+.pcard .pc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.pcard .pc-x{flex:none;width:44px;height:44px;border-radius:22px;border:1px solid var(--line-2);background:none;color:var(--ink);font-size:16px;cursor:pointer}
+.pcard .pc-need{margin:14px 0 4px;padding:14px 16px;border-radius:18px;background:#F6FFD2;color:#0A0A0A;box-shadow:inset 0 0 0 1px rgba(10,10,10,.14)}
+.pcard .pc-need .pc-row{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.pcard .pc-h{margin:0 0 8px;font-family:var(--body);font-style:normal;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);line-height:1.3}
+.pcard .pc-need .pc-h{color:#0A0A0A}
+.pcard .pc-sec{padding:16px 0;border-top:1px solid var(--line-2)}
+.pcard .pc-sec.first{border-top:0}
+.pcard .pc-sec .lines{margin-top:0}
+.pcard .pc-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.pcard .pc-acts:empty{display:none}
+.pcard .pc-acts .btn,.pcard .pc-foot .btn{flex:none;width:auto;height:44px;min-height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line-2);background:var(--pw-sf,#fff);color:var(--ink);font-family:var(--body);font-style:normal;font-weight:700;font-size:14px;text-transform:none;letter-spacing:0;white-space:nowrap;display:inline-flex;align-items:center;box-shadow:none;text-decoration:none}
+.pcard .pc-acts #m-buy{background:#E2FE78;color:#0A0A0A;border-color:#0A0A0A}
+.pcard .pc-need .pc-acts .btn:first-child{background:#0A0A0A;color:#fff;border-color:#0A0A0A}
+.pcard .pc-need .pc-acts .btn{background:#fff;color:#0A0A0A;border-color:rgba(10,10,10,.3)}
+.pcard .pc-acts .btn.pc-hold{color:#B42318;border-color:rgba(180,35,24,.45)}
+.pcard .pc-acts .grow{flex:1}
+.pcard .pc-hold{color:#B42318;border-color:rgba(180,35,24,.45)}
+.pcard .pc-sec .form{margin-top:12px}
+.pcard details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.pcard .pc-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line-2)}
 .sheet textarea{width:100%;min-height:260px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;border:1px solid var(--line-2);border-radius:12px;padding:12px}
 @media (max-width:640px){.scrim{align-items:flex-end;padding:0}.sheet{border-radius:18px 18px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom,0px));width:100%;max-height:92vh}}
 
@@ -609,6 +643,12 @@ function freshState(){return {view:'desk',role:'owner',nextId:1,players:[],booki
   enroll:emptyEnroll(),courtsDate:iso(TODAY),attDate:iso(TODAY),attSession:'as',courtsMode:'staff',courtsFilter:'all',member:false,summaryOpen:false,accountPid:null,playersFilter:'all',playersQ:''}}
 function load(){const s=freshState();try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o&&typeof o==='object')for(const k of PREFS)if(o[k]!==undefined)s[k]=o[k]}catch(e){}if(!s.enroll||!s.enroll.player)s.enroll=emptyEnroll();return s}
 state=load();
+/* The clean look (row 281): on unless this browser switched it off. With it on, the player list opens on All with an empty search every time
+   (a filter kept from an earlier visit made the list look empty). The old look keeps its filter, as before. */
+const CLEAN_KEY='pw-admin-clean';
+function cleanOn(){try{return localStorage.getItem(CLEAN_KEY)!=='0'}catch(e){return true}}
+function cleanSet(on){try{localStorage.setItem(CLEAN_KEY,on?'1':'0')}catch(e){}}
+if(cleanOn()){state.playersFilter='all';state.playersQ=''}
 if(parse(state.courtsDate)<TODAY)state.courtsDate=iso(TODAY);
 if(parse(state.attDate)<addDays(TODAY,-14))state.attDate=iso(TODAY);
 
@@ -987,15 +1027,16 @@ function pills(p){let h=compPill(p);if(p.status==='tryout')h+=' <span class="pil
 function nextChargeOf(p){if(p.plan!=='monthly')return null;if(p.hold&&p.holdReason==='unpaid')return {label:'On hold · unpaid',sub:''};if(p.endsOn)return {label:'No further charge',sub:'ends '+fmtDate(parse(p.endsOn))};if(p.next)return {label:p.next.cents===0?'No charge':money(p.next.cents/100),sub:fmtDate(parse(p.next.date))+(p.next.cents>0&&p.next.cents<p.monthly*100?' · prorated':'')};const nr=nextRenewal(TODAY);const a=monthCharge(p.monthly,nr.getFullYear(),nr.getMonth(),1);return {label:money(a),sub:MONTHS[nr.getMonth()]+' 1'+(a<p.monthly?' · prorated':'')}}
 function renderPlayers(app){
   mvLoad(mvRedraw(app));
-  const q=state.playersQ.toLowerCase();const f=state.playersFilter;
-  const list=state.players.filter(p=>(f==='all'||p.program===f||(f==='tryout'&&p.status==='tryout')||(f==='flex'&&(p.plan==='flex'||p.privPack>0))||(f==='new'&&p.isNew)||(f==='hold'&&p.hold)||(f==='online'&&p.source==='enroll'))&&(!q||p.name.toLowerCase().includes(q)||(p.parent||'').toLowerCase().includes(q)));
+  const q=state.playersQ.toLowerCase();const f=state.playersFilter;const CL=cleanOn();
+  const pfIs=(p,f)=>f==='all'||p.program===f||(f==='tryout'&&p.status==='tryout')||(f==='flex'&&(p.plan==='flex'||p.privPack>0))||(f==='new'&&p.isNew)||(f==='hold'&&p.hold)||(f==='online'&&p.source==='enroll');
+  const list=state.players.filter(p=>pfIs(p,f)&&(!q||p.name.toLowerCase().includes(q)||(p.parent||'').toLowerCase().includes(q)));
   const nr=nextRenewal(TODAY);const ny=nr.getFullYear(),nm=nr.getMonth();const due=state.charges.filter(c=>c.status==='due');const nnote=monthNote(ny,nm);
   const monthly=state.players.filter(p=>p.plan==='monthly'&&p.status==='active');const newOnes=state.players.filter(p=>p.isNew);const onHold=state.players.filter(p=>p.hold);
   const rows=list.map(p=>{const P=p.program?PROG(p.program):null;const att=attendedThisMonth(p.id);const nc=nextChargeOf(p);return `<tr class="click" data-pid="${esc(p.id)}"><td><b>${esc(p.name)}</b>${pills(p)}<div class="m">${P?esc(P.short):'No program yet'}${p.level?' · '+esc(p.level):''} · ${p.days.length?p.days.join('/'):(p.plan==='flex'?'books sessions':p.status==='tryout'?(p.tryDate?'try-out '+esc(fmtDate(parse(p.tryDate)))+(p.tryTime?' '+esc(p.tryTime):''):'try-out to schedule'):'—')}${p.coach?' · Coach '+esc(p.coach):''}${p.source==='enroll'?' · enrolled online':p.source==='monday'?' · from Monday':p.source==='coach'||p.source==='backend'?' · added by the team':''}</div></td><td><span class="pill ${p.plan==='flex'?((MV.packs[p.id]?MV.packs[p.id].left:p.packLeft)<=2?'warn':'info'):p.plan==='tryout'?'lime':p.plan==='roster'?'':'ok'}">${PLAN_LABEL[p.plan]||p.plan}</span><div class="m">${esc(planText(p))}</div></td><td>${att} this month</td><td>${nc?nc.label+'<div class="m">'+esc(nc.sub)+'</div>':p.plan==='weekly'?money(p.monthly)+'<div class="m">per week booked</div>':'<span class="muted">—</span>'}</td></tr>`}).join('');
-  app.innerHTML=`<section class="hero"><h1>Players & billing.</h1><p>Every player on the roster, what they have, and what happens on the 1st. A family that enrolls online is here the same minute — and in the Coach Portal, on the attendance list and on Monday with the morning sync. The coaches are told; the front desk is told.</p></section>
+  app.innerHTML=`<section class="hero"><h1>Players & billing.</h1><p style="margin:0 0 4px"><button type="button" class="cl-switch" id="cl-switch">${CL?'Switch to the old look':'Switch to the new, cleaner look'}</button></p><p>Every player on the roster, what they have, and what happens on the 1st. A family that enrolls online is here the same minute — and in the Coach Portal, on the attendance list and on Monday with the morning sync. The coaches are told; the front desk is told.</p></section>
   <div class="stats"><div class="stat"><b>${state.players.filter(p=>p.status==='active').length}</b><span>active players · ${state.players.filter(p=>p.source==='enroll').length} enrolled online</span></div><div class="stat ${newOnes.length?'warn':''}"><b>${newOnes.length}</b><span>new, no coach yet</span></div><div class="stat ${onHold.length?'warn':''}"><b>${onHold.length}</b><span>on hold</span></div><div class="stat ${due.length?'warn':''}"><b>${money(due.reduce((n,c)=>n+c.amount,0))}</b><span>to charge now · ${due.length} item${due.length===1?'':'s'}</span></div><div class="stat"><b>${monthly.length}</b><span>monthly plans · ${MONTHS[nm]} 1${nnote?' · '+esc(nnote):''}</span></div></div>
   ${due.length?`<section class="section"><h2>Charge now</h2><ul class="todo">${due.map(c=>{const p=c.pid?playerById(c.pid):null;return `<li><span class="k"></span><span><b>${esc(p?p.name:c.guest||'Guest')}</b> · ${esc(c.item)}<div class="m muted">${money(c.amount)} · from ${esc(c.source)} · ${esc(c.t||'')}${p&&!p.customer?' · no card on file':''}</div></span><span class="acts">${p&&p.customer?`<button class="btn xs" data-charge="${c.id}">Charge ${money(c.amount)}</button>`:''}<button class="btn xs ghost" data-manual="${c.id}">Paid cash/other</button>${c.source==='attendance'?`<button class="btn xs ghost" data-void="${c.id}">Approve as swap</button>`:''}</span></li>`}).join('')}</ul></section>`:''}
-  <section class="section"><div class="search"><input id="pq" placeholder="Search player or parent" value="${esc(state.playersQ)}"><div class="seg">${[['all','All'],['new','New'],['online','Enrolled online'],['hold','On hold'],...PROGRAMS.filter(p=>!p.hidden).map(p=>[p.id,p.short]),['flex','On packs'],['tryout','Tryouts']].map(([k,l])=>`<button data-pf="${k}" aria-pressed="${f===k}">${l}</button>`).join('')}</div><button class="btn sm" id="add-player" style="margin-left:auto">Add player</button></div>
+  <section class="section"><div class="search"><input id="pq" ${CL?'type="search" name="pw-find-player" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" aria-label="Search player or parent"':''} placeholder="Search player or parent" value="${esc(state.playersQ)}"><div class="seg">${[['all','All'],['new','New'],['online','Enrolled online'],['hold','On hold'],...PROGRAMS.filter(p=>!p.hidden).map(p=>[p.id,p.short]),['flex','On packs'],['tryout','Tryouts']].map(([k,l])=>`<button data-pf="${k}" aria-pressed="${f===k}">${l}${CL?' · '+state.players.filter(p=>pfIs(p,k)).length:''}</button>`).join('')}</div><button class="btn sm" id="add-player" style="margin-left:auto">Add player</button></div>
   <table class="tablelist" style="margin-top:14px"><thead><tr><th>Player</th><th>Plan</th><th>Attended</th><th>Next charge</th></tr></thead><tbody>${rows||`<tr><td colspan="4" class="muted">${DB.ready?'No players match.':'Loading the roster…'}</td></tr>`}</tbody></table></section>
   <section class="section" id="live-stripe"><h2>Live · Stripe</h2><p class="muted mini" id="live-note">Loading the families on file…</p><div id="live-body"></div></section>
   ${renderEngineRecords()}
@@ -1003,6 +1044,7 @@ function renderPlayers(app){
   ${renderBillingRules()}
   ${DB.ctx&&DB.ctx.owner?renderNotifyPanel():''}
   <p class="note">The card is never typed by staff: the front desk sends the family the enrollment link, the parent enters the card once on Stripe (kept on file), and every renewal, pack, private and drop-in after that charges it. The billing engine runs every morning at 5:05: paid checkouts are put on the roster, break-month credits go on the week before the 1st, the $50 late fee on the 6th, hold on the 10th, spot released on the 15th — and the family, the coaches and the front desk are told at each step.</p>`;
+  {const cs=$('#cl-switch');if(cs)cs.onclick=()=>{cleanSet(!cleanOn());closeModal();renderPlayers(app);toast(cleanOn()?'The new look is on. The old one is one tap away.':'The old look is back.')}}
   $('#pq').oninput=()=>{state.playersQ=$('#pq').value;save();renderPlayers(app);const i=$('#pq');i.focus();i.setSelectionRange(i.value.length,i.value.length)};
   app.querySelectorAll('[data-pf]').forEach(b=>b.onclick=()=>{state.playersFilter=b.dataset.pf;save();renderPlayers(app)});
   app.querySelectorAll('tr[data-pid]').forEach(tr=>tr.onclick=()=>playerSheet(app,tr.dataset.pid));
@@ -1188,6 +1230,7 @@ async function renderLive(app){
   const ib=note.querySelector('#ia-open');if(ib)ib.onclick=inAppModal;
   const cp=note.querySelector('#cp-open');if(cp)cp.onclick=customPlanModal;
   const tr=note.querySelector('#tr-open');if(tr)tr.onclick=testRefundModal;
+  if(cleanOn())cleanRows(body);
   body.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>playerSheet(app,b.dataset.open));
   body.querySelectorAll('[data-live]').forEach(b=>b.onclick=async()=>{const act=b.dataset.live,id=b.dataset.id;b.disabled=true;try{
     if(act==='portal'){const r=await liveApi('/api/admin/portal',{customer:id});openModal(`<h3 style="font-size:28px">Account link</h3><p class="muted mini" style="margin-top:6px">Text or email this to the family. It opens their account on Stripe: update the card, see invoices, cancel at month end. The link works for a short while — send a new one whenever asked.</p><div class="field" style="margin-top:12px"><input id="m-link" value="${esc(r.url)}" readonly></div><div class="actions"><button class="btn lime" id="m-copy">Copy link</button><a class="btn ghost" href="${esc(r.url)}" target="_blank" rel="noopener">Open</a><button class="btn ghost" id="m-close">Close</button></div>`);$('#m-copy').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(r.url);toast('Link copied.')}}
@@ -1334,7 +1377,78 @@ function playerSheet(app,pid){const p=playerById(pid);if(!p)return;if(!p.contact
   const h=$('#m-hold');if(h)h.onclick=async()=>{if(p.subscription&&LIVE&&LIVE.billing){try{await liveApi('/api/admin/hold',{subscription:p.subscription,hold:!p.hold});closeModal();toast(p.hold?'Hold released — back on the list.':'On hold — off the list; the coaches were told.')}catch(e){toast(e.message)}}else{ov(pid).hold=!p.hold;p.hold=!p.hold;closeModal();save();renderPlayers(app);notify('Slack','#coaches',(p.hold?'Off the list: ':'Back on the list: ')+p.name+(p.hold?' — hold by the front desk':''));toast(p.hold?'Off the attendance list.':'Back on the list.')}};
   const cv=$('#m-conv');if(cv)cv.onclick=()=>{closeModal();state.enroll=emptyEnroll();state.enroll.program=p.program;const [f,...l]=p.name.split(' ');state.enroll.player={first:f,last:l.join(' '),dob:'',parent:p.parent,email:p.email,phone:p.phone};save();setView('enroll')};
   const lk=$('#m-link');if(lk)lk.onclick=()=>{closeModal();state.enroll=emptyEnroll();state.enroll.program=p.program;const [f,...l]=p.name.split(' ');state.enroll.player={first:f,last:l.join(' '),dob:'',parent:p.parent,email:p.email,phone:p.phone};save();setView('enroll')};
+  if(cleanOn())cleanCard(pid,p);
   smsPlayerBlock(pid);
+}
+/* The clean look, plan rows (row 281): the same buttons, regrouped. On the row: Player, Sessions and one More button; the staff-test buttons
+   under one "Test tools" button, which only a test plan has; everything else under More, with Cancel at month end last. The buttons are the
+   ones the old look draws, moved, so each does exactly what it did. */
+const CL_DOTS='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+function cleanMenusClose(){document.querySelectorAll('.cl-menu.open').forEach(m=>{m.classList.remove('open');const b=m._btn;if(b)b.setAttribute('aria-expanded','false')})}
+document.addEventListener('click',ev=>{if(!(ev.target.closest&&(ev.target.closest('.cl-more')||ev.target.closest('.cl-menu .cl-cap'))))cleanMenusClose()});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape')cleanMenusClose()});
+window.addEventListener('scroll',cleanMenusClose,true);window.addEventListener('resize',cleanMenusClose);
+function cleanRows(body){
+  body.querySelectorAll('table.tablelist td>span.acts').forEach(box=>{
+    if(box.dataset.clean)return;const kids=[...box.children];if(!kids.some(k=>k.dataset&&k.dataset.live||k.tagName==='A'))return;box.dataset.clean='1';
+    const is=(k,l)=>k.dataset&&k.dataset.live===l;const player=kids.find(k=>k.dataset&&k.dataset.open);const sessions=kids.find(k=>is(k,'ledger'));
+    const tests=kids.filter(k=>k.dataset&&/^test-/.test(k.dataset.live||''));const cancel=kids.find(k=>is(k,'cancel'));
+    const rest=kids.filter(k=>k!==player&&k!==sessions&&!tests.includes(k)&&k!==cancel);
+    box.className='cl-acts';box.removeAttribute('style');box.textContent='';
+    const mkMenu=(label,cls,cap,items,aria)=>{if(!items.length)return;const b=document.createElement('button');b.type='button';b.className='cl-more '+cls;b.innerHTML=label;b.setAttribute('aria-haspopup','true');b.setAttribute('aria-expanded','false');if(aria)b.setAttribute('aria-label',aria);
+      const m=document.createElement('div');m.className='cl-menu';m.setAttribute('role','group');m._btn=b;if(cap){const c=document.createElement('div');c.className='cl-cap';c.textContent=cap;m.appendChild(c)}
+      items.forEach(k=>{if(k.tagName==='A'&&/dashboard\.stripe\.com/.test(k.href||''))k.textContent='Open in Stripe';m.appendChild(k)});
+      b.onclick=()=>{const open=m.classList.contains('open');cleanMenusClose();if(open)return;const r=b.getBoundingClientRect();m.classList.add('open');b.setAttribute('aria-expanded','true');const mh=m.offsetHeight,mw=m.offsetWidth;m.style.left=Math.max(8,Math.min(r.right-mw,window.innerWidth-mw-8))+'px';m.style.top=(r.bottom+8+mh>window.innerHeight&&r.top-8-mh>0?r.top-8-mh:r.bottom+8)+'px';const f=m.querySelector('.btn');if(f)f.focus()};
+      box.appendChild(b);box.appendChild(m)};
+    mkMenu('Test tools','test','Test tools',tests);
+    if(player)box.appendChild(player);if(sessions)box.appendChild(sessions);
+    if(cancel){cancel.classList.add('danger');rest.push(cancel)}
+    mkMenu(CL_DOTS,'dots','',rest,'More actions');
+  });
+}
+/* The clean look, the player card (row 281): the same card in sections. What needs an owner's decision sits on top with real buttons; then Plan
+   and sessions, Contact and texts, Money (the charge apart from Hold); History folded. Every control is the one the old card draws, moved. */
+function cleanCard(pid,p){
+  const sh=$('#modal').querySelector('[data-sheet]');if(!sh||sh.dataset.clean)return;sh.dataset.clean='1';sh.classList.add('pcard');
+  const mk=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e};
+  const h3=sh.querySelector('h3'),sub=sh.querySelector('p.sub'),lines=sh.querySelector('ul.lines'),sms=sh.querySelector('#ps-sms'),form=sh.querySelector('.form'),acts=sh.querySelector('.actions');
+  if(!h3||!lines||!acts)return;
+  const li={};[...lines.children].forEach(x=>{li[(x.firstElementChild?x.firstElementChild.textContent:'').trim()]=x});
+  const take=k=>{const x=li[k];delete li[k];return x||null};
+  const histP=[...sh.querySelectorAll('p.subhead')].find(x=>/History/.test(x.textContent));const histUl=histP?histP.nextElementSibling:null;
+  const by=id=>sh.querySelector('#'+id);const buy=by('m-buy'),hold=by('m-hold'),conv=by('m-conv'),link=by('m-link'),ledger=by('m-ledger'),close=by('m-close'),refund=acts.querySelector('[data-rf]'),portal=acts.querySelector('a[href^="/portal#/p/"]');
+  const daysF=by('pd-days')?by('pd-days').closest('.field'):null,groupF=by('pd-group')?by('pd-group').closest('.field'):null,itemF=by('item')?by('item').closest('.field'):null;
+  const sec=(title,first)=>{const s=mk('section','pc-sec'+(first?' first':''));s.appendChild(mk('h4','pc-h',title));const ul=mk('ul','lines');s.appendChild(ul);const row=mk('div','pc-acts');s._ul=ul;s._row=row;return s};
+  const out=document.createDocumentFragment();
+  /* the name, and a close button where the hand looks for it */
+  const top=mk('div','pc-top');const tl=mk('div');tl.appendChild(h3);if(sub){sub.innerHTML=sub.innerHTML.split(/<br\s*\/?>/i)[0];sub.style.marginBottom='0';tl.appendChild(sub)}top.appendChild(tl);
+  const x=mk('button','pc-x','✕');x.type='button';x.setAttribute('aria-label','Close');x.onclick=closeModal;top.appendChild(x);out.appendChild(top);
+  /* needs a decision: a free, guest or tryout flag that waits for an owner */
+  const c=p.comp;const compLi=take('Free / guest / tryout');
+  if(c&&c.status==='needs_approval'&&compLi){const need=mk('div','pc-need');need.appendChild(mk('h4','pc-h','Needs a decision'));const row=mk('div','pc-row');
+    row.appendChild(mk('div','',`<b>${esc(COMP_W[c.kind]||'Free')} player</b><div class="mini">Asked by ${esc(c.askedByName||'the desk')}${c.note?' · '+esc(c.note):''}. ${by('pd-comp-yes')?'Waiting for your answer.':'Waiting for an owner.'}</div>`));
+    const bs=mk('div','pc-acts');bs.style.marginTop='0';const yes=by('pd-comp-yes'),no=by('pd-comp-no'),off=by('pd-comp-off');
+    if(yes){yes.className='btn sm';bs.appendChild(yes)}if(no){no.className='btn ghost sm';bs.appendChild(no)}if(off){off.className='btn ghost sm';bs.appendChild(off)}
+    row.appendChild(bs);need.appendChild(row);out.appendChild(need);compLi.hidden=true}
+  /* plan and sessions */
+  const money=['Next charge','Card on file'].map(take);const where=take('Where');
+  const plan=sec('Plan and sessions',true);Object.keys(li).forEach(k=>{plan._ul.appendChild(li[k])});if(compLi&&!compLi.hidden)plan._ul.appendChild(compLi);if(where)plan._ul.appendChild(where);
+  if(daysF||groupF){const f=mk('div','form');if(daysF)f.appendChild(daysF);if(groupF)f.appendChild(groupF);plan.appendChild(f)}
+  if(ledger)plan._row.appendChild(ledger);if(conv)plan._row.appendChild(conv);plan.appendChild(plan._row);out.appendChild(plan);
+  /* contact and texts */
+  const con=sec('Contact and texts');const cl=(k,v)=>con._ul.appendChild(mk('li','',`<span>${k}</span><span>${v}</span>`));
+  if(p.contactLoaded){cl('Parent',p.parent?esc(p.parent):'<span class="muted">not on file</span>');cl('Phone',p.phone?`<a href="tel:${esc(String(p.phone).replace(/[^+\d]/g,''))}">${esc(phoneFmt(p.phone))}</a>`:'<span class="muted">not on file</span>');cl('E-mail',p.email?esc(p.email):'<span class="muted">not on file</span>')}else cl('Parent','<span class="muted">Loading…</span>');
+  if(sms){sms.style.marginTop='6px';con.appendChild(sms)}if(link)con._row.appendChild(link);con.appendChild(con._row);out.appendChild(con);
+  /* money: the charge and the refund on the left, Hold apart on the right */
+  const mon=sec('Money');money.forEach(m=>{if(m)mon._ul.appendChild(m)});if(itemF){const f=mk('div','form');f.appendChild(itemF);mon.appendChild(f)}
+  if(buy)mon._row.appendChild(buy);if(refund)mon._row.appendChild(refund);if(hold){mon._row.appendChild(mk('span','grow'));hold.classList.add('pc-hold');mon._row.appendChild(hold)}mon.appendChild(mon._row);out.appendChild(mon);
+  /* history, folded; the way to the Coach Portal; Close */
+  const foot=mk('div','pc-foot');
+  if(histUl){const d=mk('details');d.appendChild(mk('summary','',`History · ${histUl.children.length} line${histUl.children.length===1?'':'s'}`));d.appendChild(histUl);d.style.flex='1 1 100%';foot.appendChild(d);histP.remove()}
+  if(portal){portal.textContent='Open in the Coach Portal';foot.appendChild(portal)}if(close)foot.appendChild(close);out.appendChild(foot);
+  [...acts.children].forEach(k=>foot.appendChild(k));   // anything the card gains later is kept, at the bottom
+  if(form&&!form.children.length)form.remove();acts.remove();if(!lines.children.length)lines.remove();
+  sh.insertBefore(out,sh.firstChild);
 }
 function slugId(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'player'}
 const GROUP_OF={fulltime:'ft',itf:'ft',afterschool:'as',u10adv:'u10',u10path:'u10',tots:'u10',soccer:'',fitness:''};
