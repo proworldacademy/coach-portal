@@ -51,7 +51,12 @@ function monthLedger(player, month, src, today) {
   const away = {}; const makeup = new Set(); const booked = new Set(); const extra = new Set();   // extra: a session from a package for a child on a plan (uses no credit)
   for (const d of days) { if (d.kind === 'away') away[d.date] = d.late ? 'late' : 'credit'; else if (d.kind === 'makeup' && d.pack === true) extra.add(d.date); else if (d.kind === 'makeup') makeup.add(d.date); else if (d.kind === 'book') booked.add(d.date); }
   /* credits the academy gave by hand (Admin, Add a credit): they count in their month like a credit from a canceled session. A rain credit is already counted from the rain day. */
-  const granted = ((src && src.credits) || []).filter((c) => c && inM(c.date) && (c.source || 'admin') !== 'rain').length;
+  /* App Testing, Dec 17 (Home said 2 credits, Admin said 1): a credit from a coach's rain call is kept with the hand-added credits
+     (source 'rain'); the rain days list this ledger also reads was never filled by the rain call, so those credits were missing here.
+     They count now, unless the same day is already a rain day in that list (never twice). */
+  const granted = ((src && src.credits) || []).filter((c) => c && inM(c.date) && ((c.source || 'admin') !== 'rain' || !rain.has(c.date))).length;
+  /* a player who trains every day the program runs earns no make-up from a day of their own (the same rule Home uses) */
+  let everyDay = false; try { everyDay = require('./family').everyDay(p); } catch (e) { everyDay = false; }
   const pk = packageOf(p); const lines = [];
   const stateOf = (date) => (marks[date] === 'present' ? 'attended' : marks[date] === 'noshow' ? 'noshow' : date >= today ? 'upcoming' : 'unmarked');
   if (!pk.bySession) {
@@ -64,7 +69,7 @@ function monthLedger(player, month, src, today) {
       else if (rain.has(date)) state = 'rain';
       else if (away[date]) state = away[date];
       else state = stateOf(date);
-      lines.push({ date, type: 'session', state, credit: state === 'credit' || state === 'rain' || (state === 'noshow' && !!RULES.no_show_credit), source: state === 'attended' || state === 'noshow' ? 'coach' : state === 'rain' ? 'rain' : away[date] ? 'family' : 'package' });
+      lines.push({ date, type: 'session', state, credit: (state === 'credit' && !everyDay) || state === 'rain' || (state === 'noshow' && !!RULES.no_show_credit), source: state === 'attended' || state === 'noshow' ? 'coach' : state === 'rain' ? 'rain' : away[date] ? 'family' : 'package' });
     }
   } else {
     for (const date of booked) lines.push({ date, type: 'booked', state: stateOf(date), credit: false, source: 'family' });
