@@ -270,6 +270,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* the schedule and the messages of the client account (Nov 17, 2026): days away and make-up days; a chat with the player's
          coaches or with Admin */
       if (route === 'POST /family/account') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const out = await FAMILY.account(ctx.db, who, b, players); logger.info('family account', { by: who.email, action: S.clean(b.action, 20) }); return send(res, 200, out); }
+      // F-24, Dec 17: the parent reads and changes the emergency contact and the note of a child of theirs. Nothing of it is logged.
+      if (route === 'POST /family/care') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const pl = (players || []).find((x) => x.id === S.clean(b.player, 60)); if (!pl) return send(res, 404, { error: 'player', message: 'Which player?' }); if (b.save === true) { const c = await CARE.save(ctx.db, pl.id, b.care); logger.info('family care saved', { by: who.email, player: pl.id }); return send(res, 200, { ok: true, care: c }); } return send(res, 200, { ok: true, care: await CARE.read(ctx.db, pl.id) }); }
       if (route === 'POST /family/people') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const out = await FAMILY.people(ctx.db, who, b, players); logger.info('family people', { by: who.email, player: S.clean(b.player, 60), n: out.people.length }); return send(res, 200, out); }
       if (route === 'POST /family/days' || route === 'POST /family/chat' || route === 'POST /family/message') {
         /* F-84: the Admin chat needs no player, so it does not wait for the family's players to be looked up (the blank spinner) */

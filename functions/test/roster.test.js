@@ -328,3 +328,13 @@ test('F-24 emergency contact and note from the enrollment form: optional, kept u
   const kept = db._docs.get('players/p1/private/care'); assert.equal(kept.emergencyName, 'Ana Example'); assert.equal(kept.notes, 'Peanut allergy.'); assert.equal(kept.source, 'enrollment');
   assert.equal(db._docs.get('enrollCare/cs_test_1'), undefined, 'the waiting copy is removed');
 });
+
+test('F-24: a parent reads and changes the emergency contact and the note; an empty form clears it', async () => {
+  const CARE = require('../lib/care'); const { fakeDb } = require('./fake-db'); const db = fakeDb({});
+  assert.deepEqual(await CARE.read(db, 'p9'), { name: '', phone: '', notes: '' });
+  await CARE.save(db, 'p9', { name: 'Ana Example', phone: '555 0100', notes: 'Peanut allergy.' });
+  assert.deepEqual(await CARE.read(db, 'p9'), { name: 'Ana Example', phone: '555 0100', notes: 'Peanut allergy.' });
+  assert.equal(db._docs.get('players/p9/private/care').source, 'family');
+  await CARE.save(db, 'p9', {});
+  assert.deepEqual(await CARE.read(db, 'p9'), { name: '', phone: '', notes: '' });
+});
