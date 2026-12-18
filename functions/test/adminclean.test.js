@@ -6,7 +6,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.
 /* Row 281 (owner, Dec 18, 2026): the clean look of Admin, approved from the mockup. Beside the old look, with a switch; nothing removed. */
 test('Admin clean look: a switch, on by default, and the old look is still all there', () => {
   assert.match(html, /function cleanOn\(\)\{try\{return localStorage\.getItem\(CLEAN_KEY\)!=='0'/); assert.match(html, /id="cl-switch"/); assert.match(html, /Switch to the old look/);
-  for (const old of ['data-live="portal"', 'data-live="credit"', 'data-live="test-renew"', 'data-live="test-step"', 'data-live="hold"', 'data-live="cancel"', 'data-live="resume"', 'id="m-buy"', 'id="m-hold"', 'id="m-ledger"', 'id="pd-comp-yes"', 'id="pd-comp-no"', '>History</p>']) assert.ok(html.includes(old), 'the old look still draws ' + old);
+  for (const old of ['data-live="portal"', 'data-live="credit"', 'data-live="test-renew"', 'data-live="test-remind"', 'data-live="hold"', 'data-live="cancel"', 'data-live="resume"', 'id="m-buy"', 'id="m-hold"', 'id="m-ledger"', 'id="pd-comp-yes"', 'id="pd-comp-no"', '>History</p>']) assert.ok(html.includes(old), 'the old look still draws ' + old);
 });
 test('Admin clean look: the player list opens on All with an empty search the browser does not fill, and the filters carry counts', () => {
   assert.match(html, /if\(cleanOn\(\)\)\{state\.playersFilter='all';state\.playersQ=''\}/);
