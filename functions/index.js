@@ -707,8 +707,10 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
           try { await stripe.subscriptions.update(id, { billing_cycle_anchor: 'now', proration_behavior: 'none' }); }
           catch (e) { if (!/no attached payment source|default payment method/i.test(String(e && e.message))) throw e;
             await stripe.subscriptions.update(id, { billing_cycle_anchor: 'now', proration_behavior: 'none', payment_behavior: 'default_incomplete' }); unpaid = true; }
-          logger.info('test renew', { id, by: who.email, unpaid });
-          return send(res, 200, { ok: true, did: 'renew', unpaid });
+          /* a real family hears about a failed renewal the day after; on the test plan the same notice goes at once, so the chain can be read in one sitting (R-006) */
+          let notices = 0; if (unpaid) { try { const rep = await JOBS.applyLatePolicy(stripe, CAL.todayET(), log, { db: ctx.db, mode: ctx.mode, onlySub: id, simStep: 'notice' }); notices = rep.failed.length; } catch (e) { logger.error('test renew notice', { id, error: String(e && e.message) }); } }
+          logger.info('test renew', { id, by: who.email, unpaid, notices });
+          return send(res, 200, { ok: true, did: 'renew', unpaid, notices });
         }
         const pms = await stripe.paymentMethods.list({ customer: cust, type: 'card', limit: 20 }); let removed = 0;
         for (const pm of (pms.data || [])) { await stripe.paymentMethods.detach(pm.id); removed++; }
