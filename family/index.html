@@ -925,9 +925,11 @@ function askPaint(){
   document.documentElement.style.overflow='hidden';const pl=(me.players||[]).concat(me.people||[]).find(x=>x.id===ASK.player)||{};const nm=esc(pl.shortName||String(pl.name||'').split(' ')[0]);
   const keep=(document.getElementById('ask-t')||{}).value||'';
   el.innerHTML=`<header><button type="button" id="ask-x" aria-label="Back">${ico('arrow')}</button><div><h2>Ask ProWorld</h2><p>About ${nm}</p></div></header>
+    ${(()=>{const all=(me.players||[]).filter(x=>x.status!=='finished').concat(me.people||[]);return all.length>1?`<div class="ask-who" role="group" aria-label="Who is the question about" style="display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px 0">${all.map(x=>`<button type="button" class="ch-sm" data-ask-who="${esc(x.id)}" aria-pressed="${x.id===ASK.player}" style="${x.id===ASK.player?'background:#0A0A0A;color:#fff;border-color:#0A0A0A':''}">${esc(x.shortName||String(x.name||'').split(' ')[0])}</button>`).join('')}</div>`:''})()}
     <div class="ch-lines" id="ask-l" aria-live="polite">${ASK.lines.length?ASK.lines.map((l,i)=>(l.text?`<div class="ch-b ${l.me?'me':''}">${esc(l.text)}</div>`:'')+askCard(l.card,i)).join(''):`<p class="n">Ask about ${nm}'s schedule, a camp, a policy, or ask to book a private.</p>`}${ASK.busy?'<div class="ak-dots" aria-label="Thinking"><i></i><i></i><i></i></div>':''}</div>
     <div class="ch-send"><form id="ask-f" class="ak-send" style="display:flex;gap:10px;align-items:center;width:100%;max-width:680px;margin:0 auto"><input id="ask-t" type="text" maxlength="300" placeholder="Ask anything" aria-label="Your question" autocomplete="off" enterkeyhint="send"><button type="submit" class="ak-go" aria-label="Send" ${ASK.busy?'disabled':''}>${ico('arrow')}</button></form></div>`;
   const L=document.getElementById('ask-l');L.scrollTop=L.scrollHeight;const T=document.getElementById('ask-t');T.value=keep;
+  el.querySelectorAll('[data-ask-who]').forEach(b=>b.onclick=()=>{ASK.player=b.dataset.askWho;askPaint()});
   document.getElementById('ask-x').onclick=()=>{ASK=null;askPaint()};
   document.getElementById('ask-f').onsubmit=(e)=>{e.preventDefault();const q=T.value.trim();if(!q||ASK.busy)return;T.value='';askSend(q)};
   const card=(b)=>ASK.lines[Number(b.dataset.ak)].card;
