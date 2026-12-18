@@ -134,3 +134,11 @@ test('assistant: a private rate is told with the coach names the app shows (F-93
   const none = A.prompt('2026-12-16', { h: 17 }, { name: 'Ada Example' }, { name: 'Ada' }, { tennis: [], fitness: [], mental: [] });
   assert.doesNotMatch(none, /PRIVATE RATES AS THE APP SHOWS THEM/);
 });
+
+/* F-94 (Dec 18, 2026): every assistant knows the academy's tagline, in the academy's exact words, and never the retired one */
+test('one brain: the tagline is a fact every assistant is told', () => {
+  const B = require('../lib/brain'); const t = B.text({}, '2026-12-18');
+  assert.match(t, /Individually built\. Fully connected\./);
+  assert.doesNotMatch(t, /Where Champions Are Made/i);
+  assert.match(B.text({ notes: 'x', learned: [{ q: 'q', a: 'a' }] }, '2026-12-18'), /Individually built\. Fully connected\./);
+});

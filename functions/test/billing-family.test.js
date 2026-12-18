@@ -105,3 +105,15 @@ test('billing history (brief c-3, Dec 17): each line has its card, receipt numbe
   assert.equal(a.items.some((x) => x.id === 'ch_other'), false); assert.equal(a.items.length, 5);
   assert.equal(a.items.find((x) => x.label === 'Full Time, November tuition').status, 'Paid');
 });
+
+/* F-28 (Dec 18, 2026): a plan that renews every few days is named by the days it covers; a monthly plan keeps "<Month> tuition" */
+test('billing: a 3-day plan line reads its covered days, a monthly one its month', async () => {
+  const sd = seed(); sd.sessions = []; sd.charges = [];
+  sd.invoices = [
+    { id: 'in_3d', status: 'paid', created: U('2026-12-15'), amount_paid: 300, lines: { data: [{ period: { start: U('2026-12-15'), end: U('2026-12-18') } }] }, parent: { subscription_details: { subscription: 'sub_t', metadata: { player: 'Mia Rivera', program_name: 'Tester Program' } } } },
+    { id: 'in_3e', status: 'paid', created: U('2026-12-30'), amount_paid: 300, lines: { data: [{ period: { start: U('2026-12-30'), end: U('2027-01-02') } }] }, parent: { subscription_details: { subscription: 'sub_t', metadata: { player: 'Mia Rivera', program_name: 'Tester Program' } } } },
+    { id: 'in_mo', status: 'paid', created: U('2026-12-01'), amount_paid: 189000, lines: { data: [{ period: { start: U('2026-12-01'), end: U('2027-01-01') } }] }, parent: { subscription_details: { subscription: 'sub_1', metadata: { player: 'Liam Rivera', program_name: 'Full Time' } } } }];
+  const a = await B.activity(stripeStub(sd), CUS, { today: '2026-12-31' });
+  assert.deepEqual(a.items.map((x) => x.label).sort(), ['Full Time, December tuition', 'Tester Program, Dec 15 to 17', 'Tester Program, Dec 30 to Jan 1']);
+  assert.ok(a.items.every((x) => x.cat === 'tuition'));
+});

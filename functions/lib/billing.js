@@ -20,6 +20,10 @@ const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 const first = (s) => String(s || '').split(' · ')[0].trim();
 const money = (c) => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const catOf = (kind, label, sub) => sub ? 'tuition' : /private|lesson/i.test(String(kind) + ' ' + String(label)) ? 'private' : 'extra';
+/* the days a short billing period covers: "Dec 15 to 17", "Dec 30 to Jan 1"; '' for a period of 20 days or more (a month), or with no dates */
+const shortSpan = (per) => { const a = Number(per && per.start), b = Number(per && per.end); if (!(a > 0) || !(b > a) || b - a >= 20 * 86400) return '';
+  const d1 = CAL.dateOfUnixET(a), d2 = CAL.dateOfUnixET(b - 86400); /* the period ends at the hour it began: the last day covered is the day before */ const mo = (iso) => CAL.MONTHS[Number(iso.slice(5, 7)) - 1], dd = (iso) => Number(iso.slice(8, 10));
+  return d1 === d2 ? `${mo(d1)} ${dd(d1)}` : d1.slice(0, 7) === d2.slice(0, 7) ? `${mo(d1)} ${dd(d1)} to ${dd(d2)}` : `${mo(d1)} ${dd(d1)} to ${mo(d2)} ${dd(d2)}`; };
 const monthOf = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
 
 /* what a line says about itself (brief c-3: every charge with its status) */
@@ -44,7 +48,9 @@ async function activity(stripe, customers, opts) {
         if (n++ > 300) break; if (!(inv.amount_paid > 0)) continue;
         const sub = S.invoiceSubscription(inv); const sm = (inv.parent && inv.parent.subscription_details && inv.parent.subscription_details.metadata) || (inv.subscription_details && inv.subscription_details.metadata) || {}; const m = inv.metadata || {};
         const date = CAL.dateOfUnixET(inv.created); const line = inv.lines && inv.lines.data && inv.lines.data[0];
-        const label = sub ? (sm.program_name || first(inv.description) || 'Tuition') + ', ' + monthOf(date) + ' tuition'
+        /* F-28 (Dec 18, 2026): a plan that renews faster than monthly (the staff test plan, every 3 days) is named by the days it covers, not "December tuition" */
+        const span = sub ? shortSpan(line && line.period) : '';
+        const label = sub ? (sm.program_name || first(inv.description) || 'Tuition') + ', ' + (span || monthOf(date) + ' tuition')
           : m.kind === 'late_fee' ? 'Late fee' : first(inv.description) || first(line && line.description) || 'Payment';
         let pi = ''; try { const p = inv.payments && inv.payments.data && inv.payments.data.find((x) => x.payment && x.payment.payment_intent); pi = p ? (typeof p.payment.payment_intent === 'string' ? p.payment.payment_intent : p.payment.payment_intent.id) : (typeof inv.payment_intent === 'string' ? inv.payment_intent : ''); } catch (e) { pi = ''; }
         const r = byPi[pi] || {}; if (pi) usedPi.add(pi);
