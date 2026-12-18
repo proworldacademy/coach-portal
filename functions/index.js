@@ -96,6 +96,7 @@ const NOTICES = require('./lib/notices');
 const AUDIT = require('./lib/audit');
 const BILLING = require('./lib/billing');
 const REFUNDS = require('./lib/refunds');
+const RENEWALS = require('./lib/renewals');
 
 const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
 const REGION = 'us-central1';
@@ -565,6 +566,13 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         return send(res, 200, Object.assign({ mode: mode(key), log: lines }, out));
       }
       // Moving the families over from Play by Point: the list with who has enrolled, the front desk's edits, the one-time import.
+      /* R-022 (Dec 18, 2026): the renewal list. Read-only: what each monthly plan will be charged next and when, what is on hold,
+         paused, ending or unpaid, and the families' open requests beside it. Seen by the same people who see billing. */
+      if (route === 'GET /admin/renewals') {
+        if (!seesBilling) throw S.err(403, 'admin', 'Admin only.');
+        const ov = await ADMIN.overview(stripe); let reqs = []; try { reqs = (await ctx.db.collection('familyRequests').get()).docs.map((d) => Object.assign({ id: d.id }, d.data() || {})); } catch (e) { reqs = []; }
+        return send(res, 200, RENEWALS.list(ov.subscriptions, reqs, CAL.todayET(), { tests: req.query && req.query.tests === '1' }));
+      }
       if (route === 'GET /admin/switch') { const ov = await ADMIN.overview(stripe); return send(res, 200, Object.assign({ mode: mode(key) }, await SWITCH.list(ov.subscriptions, ov.today))); }
       if (route === 'POST /admin/switch/update') return send(res, 200, { ok: true, row: await SWITCH.update(b.id, b, who.email) });
       if (route === 'POST /admin/switch/import') { if (!who.owner) throw S.err(403, 'owner', 'Only an owner can import the roster.'); const out = await SWITCH.importRows(Array.isArray(b.rows) ? b.rows.slice(0, 400) : [], who.email); logger.info('switch import', Object.assign({ by: who.email }, out)); return send(res, 200, out); }
