@@ -338,3 +338,17 @@ test('F-24: a parent reads and changes the emergency contact and the note; an em
   await CARE.save(db, 'p9', {});
   assert.deepEqual(await CARE.read(db, 'p9'), { name: '', phone: '', notes: '' });
 });
+
+test('mail: the line to the mail server is kept between e-mails, and a stale one is replaced once', async () => {
+  const MAIL = require('../lib/mail'); const { fakeDb } = require('./fake-db');
+  const db = fakeDb({ 'settings/mail': { user: 'desk@example.com', pass: 'abcd efgh' } });
+  let made = 0, sent = 0, failNext = false;
+  MAIL._useTransport(() => { made++; return { sendMail: async () => { if (failNext) { failNext = false; throw new Error('stale'); } sent++; }, close() {} }; });
+  await MAIL.send(db, { to: 'a@example.com', subject: 's', text: 't' }); await MAIL.send(db, { to: 'b@example.com', subject: 's', text: 't' });
+  assert.equal(made, 1, 'one line for two e-mails'); assert.equal(sent, 2);
+  failNext = true; await MAIL.send(db, { to: 'c@example.com', subject: 's', text: 't' });
+  assert.equal(made, 2, 'a stale line is replaced'); assert.equal(sent, 3, 'and the e-mail still goes');
+  MAIL._useTransport(() => ({ sendMail: async () => { throw new Error('down'); }, close() {} }));
+  await assert.rejects(() => MAIL.send(db, { to: 'd@example.com', subject: 's', text: 't' }), /could not be sent/);
+  MAIL._useTransport(null);
+});

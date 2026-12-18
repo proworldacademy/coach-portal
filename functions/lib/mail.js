@@ -4,7 +4,8 @@
 'use strict';
 const S = require('./stripe');
 let transportFactory = null;                         // the tests swap the network out
-function _useTransport(fn) { transportFactory = fn; }
+let kept = null;
+function _useTransport(fn) { transportFactory = fn; kept = null; }
 
 async function config(db) {
   const snap = await db.doc('settings/mail').get(); const d = snap.exists ? (snap.data() || {}) : {};
@@ -16,9 +17,15 @@ async function ready(db) { try { await config(db); return true; } catch (e) { re
 
 async function send(db, msg) {
   const c = await config(db);
-  const make = transportFactory || ((cfg) => require('nodemailer').createTransport({ host: cfg.host, port: cfg.port, secure: cfg.port === 465, auth: { user: cfg.user, pass: cfg.pass } }));
-  try { await make(c).sendMail({ from: c.from, to: msg.to, subject: msg.subject, text: msg.text, html: msg.html }); }
-  catch (e) { console.error('mail: send failed', (e && e.code) || '', (e && e.responseCode) || ''); throw S.err(502, 'mail', 'The e-mail could not be sent. Try again in a minute.'); }
+  /* Dec 18, 2026: one open line to the mail server is kept and used again while this server instance lives. Before, every e-mail
+     opened a new line and logged in again, and a sign-in code took about 11 seconds. A line that went stale is replaced and the
+     e-mail is tried once more. */
+  const make = transportFactory || ((cfg) => require('nodemailer').createTransport({ host: cfg.host, port: cfg.port, secure: cfg.port === 465, pool: true, maxConnections: 2, auth: { user: cfg.user, pass: cfg.pass } }));
+  const key = [c.host, c.port, c.user, c.pass.length, c.pass.slice(-2)].join('|');
+  const letter = { from: c.from, to: msg.to, subject: msg.subject, text: msg.text, html: msg.html };
+  const line = (fresh) => { if (fresh || !kept || kept.key !== key || kept.make !== make) { try { if (kept && kept.t && kept.t.close) kept.t.close(); } catch (e) { /* already closed */ } kept = { key, make, t: make(c) }; } return kept.t; };
+  try { const reused = !!(kept && kept.key === key && kept.make === make); try { await line(false).sendMail(letter); } catch (e) { if (!reused) throw e; await line(true).sendMail(letter); } }
+  catch (e) { kept = null; console.error('mail: send failed', (e && e.code) || '', (e && e.responseCode) || ''); throw S.err(502, 'mail', 'The e-mail could not be sent. Try again in a minute.'); }
   return { sent: true };
 }
 module.exports = { send, ready, _useTransport };
