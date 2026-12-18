@@ -104,7 +104,11 @@ async function forPlayer(db, pid, month, today) {
     get(db.collection('familyCredits').where('player', '==', pid)),
     get(db.collection('coachMarks').where('date', '>=', from).where('date', '<=', to))
   ]);
-  return monthLedger(Object.assign({ id: pid }, snap.data()), month, { days, sheets, rain, credits, coach }, today);
+  const out = monthLedger(Object.assign({ id: pid }, snap.data()), month, { days, sheets, rain, credits, coach }, today);
+  /* R-001, one count (Dec 17, 2026): the package sessions left come from the same function the family's Home uses, so Admin and the
+     parent can never see two different numbers. null when the player has no package. */
+  try { const pk = await require('./family').packOf(db, Object.assign({ id: pid }, snap.data()), today || CAL.todayET()); out.pack = pk ? { left: pk.left, of: pk.of, expires: pk.expires || '', addOn: pk.addOn === true } : null; } catch (e) { out.pack = null; }
+  return out;
 }
 
 module.exports = { monthLedger, forPlayer, marksOf, packageOf };
