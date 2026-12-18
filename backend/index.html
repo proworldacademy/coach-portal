@@ -245,6 +245,22 @@ table.grid td.half{border-right:1px dashed var(--line)}
 .cl-page .search .seg{background:none;border:0;padding:0;gap:8px;backdrop-filter:none}
 .cl-page .search .seg button{height:40px;padding:0 16px;border:1px solid var(--line-2);background:var(--pw-sf,#fff);color:var(--ink);font-size:14px}
 .cl-page .search .seg button[aria-pressed="true"]{background:var(--ink);color:var(--pw-sf,#fff);border-color:var(--ink)}
+/* the clean page, tightened to the mockup (owner, Dec 18, 6:14 PM, two screenshots side by side: "do these look the same to you?"): smaller title, short rows, outlined buttons, green status */
+.cl-page .hero{padding:8px 0 0}.cl-page .hero h1{font-size:clamp(38px,4.4vw,60px)!important;line-height:.95;margin:0}
+.cl-page .cl-tabs{margin:14px 0 14px;gap:6px}.cl-page .cl-tabs button{height:36px;padding:0 14px;font-size:13px}
+.cl-page .cl-bar{margin:0 0 10px;font-size:13.5px}
+.cl-page table.tablelist{font-size:14px;border-radius:16px}
+.cl-page table.tablelist th{padding:10px 20px}
+.cl-page table.tablelist td{padding:10px 20px;line-height:1.3}
+.cl-page table.tablelist td:first-child{white-space:nowrap}
+.cl-page table.tablelist td .m{font-size:12.5px;font-weight:400}
+.cl-page #live-stripe table.tablelist td:nth-child(3){font-weight:700}
+.cl-page .cl-acts{gap:6px}
+.cl-page .cl-acts>.btn,.cl-page .cl-more{height:36px;min-height:36px;padding:0 14px;font-size:13px}
+.cl-page .cl-acts>.btn{border:1px solid var(--line-2)!important;background:var(--pw-sf,#fff)!important;color:var(--ink)!important}
+.cl-page .cl-more.dots{padding:0 11px}
+.cl-page .pill{font-size:11.5px;letter-spacing:0;text-transform:none;padding:2px 9px}
+.cl-page .pill.ok{background:#A9F5C0!important}
 .cl-switch{background:none;border:0;padding:0;font:inherit;font-size:13px;font-weight:700;color:var(--muted);text-decoration:underline;cursor:pointer;min-height:44px}
 .pcard .pc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
 .pcard .pc-x{flex:none;width:44px;height:44px;border-radius:22px;border:1px solid var(--line-2);background:none;color:var(--ink);font-size:16px;cursor:pointer}
@@ -1432,7 +1448,7 @@ function cleanPage(app){
   const tabs=document.createElement('div');tabs.className='cl-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Players and billing');
   const show=()=>{kids.forEach(k=>{k.style.display=k.dataset.clTab===CL_TAB?'':'none'});tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.t===CL_TAB)))};
   [['plans','Plans'],['players','Players · '+state.players.filter(p=>p.status==='active').length],...(due?[['charge','To charge <span class="n">'+due+'</span>']]:[]),['more','More']].forEach(([t,l])=>{const b=document.createElement('button');b.type='button';b.dataset.t=t;b.innerHTML=l;b.onclick=()=>{CL_TAB=t;show();cleanMenusClose()};tabs.appendChild(b)});
-  if(hero){const sw=hero.querySelector('#cl-switch');const h1=hero.querySelector('h1');const top=document.createElement('div');top.className='cl-top';if(h1){hero.insertBefore(top,h1);top.appendChild(h1)}if(sw){sw.parentNode.classList.add('cl-keep');sw.parentNode.style.margin='0';top.appendChild(sw.parentNode)}hero.after(tabs)}else w.insertBefore(tabs,w.firstChild);
+  if(hero){const sw=hero.querySelector('#cl-switch');const h1=hero.querySelector('h1');if(h1&&/\.\s*$/.test(h1.textContent))h1.textContent=h1.textContent.replace(/\.\s*$/,'');const top=document.createElement('div');top.className='cl-top';if(h1){hero.insertBefore(top,h1);top.appendChild(h1)}if(sw){sw.parentNode.classList.add('cl-keep');sw.parentNode.style.margin='0';top.appendChild(sw.parentNode)}hero.after(tabs)}else w.insertBefore(tabs,w.firstChild);
   /* the player list: the programs under one menu, as on the mockup */
   const seg=w.querySelector('[data-cl-tab="players"] .search .seg');
   if(seg){const keep=['all','new','online','hold'];const rest=[...seg.querySelectorAll('[data-pf]')].filter(b=>!keep.includes(b.dataset.pf));const cur=rest.find(b=>b.getAttribute('aria-pressed')==='true');const holder=document.createElement('span');holder.className='cl-acts';seg.after(holder);const mb=clMenu(holder,cur?esc(cur.textContent):'Program ▾','','Program or kind',rest,'Filter by program');if(mb&&cur)mb.setAttribute('aria-expanded','false'),mb.style.background='var(--ink)',mb.style.color='var(--pw-sf,#fff)'}
@@ -1448,6 +1464,7 @@ function cleanLive(note,body){
     page.querySelectorAll('.cl-tabs button').forEach(b=>{const prev=b.onclick;b.onclick=()=>{prev();tiles.style.display=CL_TAB==='more'?'':'none'}})}
 }
 function cleanRows(body){
+  body.querySelectorAll('table.tablelist').forEach(t=>{if(!t.querySelector('td>span.acts'))return;const th=t.querySelector('thead th:last-child');if(th&&!th.textContent.trim())th.textContent='Actions'});
   body.querySelectorAll('table.tablelist td>span.acts').forEach(box=>{
     if(box.dataset.clean)return;const kids=[...box.children];if(!kids.some(k=>k.dataset&&k.dataset.live||k.tagName==='A'))return;box.dataset.clean='1';
     const is=(k,l)=>k.dataset&&k.dataset.live===l;const player=kids.find(k=>k.dataset&&k.dataset.open);const sessions=kids.find(k=>is(k,'ledger'));
