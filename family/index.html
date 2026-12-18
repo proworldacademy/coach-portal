@@ -16,6 +16,8 @@
    A parent sees their own players, attendance, the coaches' reports, bills and a line to the front desk — nothing of the team's. */
 .gate{max-width:560px}
 #app{max-width:760px;margin-left:auto;margin-right:auto}
+/* F-87 (App Testing): on a desktop Billing used a narrow column in an empty page. From 1100px it takes the width: the plan and the invoice on the left, everything charged on the right. */
+@media (min-width:1100px){#app.pg-billing{max-width:1120px}#app.pg-billing #bl{max-width:none;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:16px;align-items:start}#app.pg-billing #bl>*{grid-column:1;margin:0}#app.pg-billing #bl>.bl-list{grid-column:2;grid-row:1/span 8}}
 .gate .card{margin-top:22px;padding:22px}
 .gate .btn{width:100%}
 .gate .or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px;letter-spacing:1.4px;text-transform:uppercase;font-weight:700;margin:16px 0}
@@ -410,7 +412,7 @@ function blInner(){
   const cycles=[...new Set(subs.filter(s=>s.status!=='canceled').map(s=>s.cycle||'a month'))];const onCycle=cycles.length===1&&cycles[0]!=='a month'?cycles[0]:null;   // the staff test renews every 3 days, not on the 1st
   const open=inv.length?`<section class="bl-c"><h3>To pay</h3>${inv.map(i=>`<div class="bl-r"><div><b>${esc(i.description)}</b><span>${esc(nice(i.created))}</span></div><em>${cents(i.amountDue)}${i.url?`<a class="bl-pay" href="${esc(i.url)}" target="_blank" rel="noopener">Pay</a>`:''}</em></div>`).join('')}</section>`:'';
   let mid;
-  if(!BILL)mid=`<section class="bl-c"><h3>Everything charged</h3><p class="bl-p">${BLERR?esc(BLERR)+' <button type="button" class="bl-a" data-bl="retry">Try again</button>':'<span class="spin"></span>&nbsp; Loading your charges… '+(BLSLOW?'This is taking longer than usual. <button type="button" class="bl-a" data-bl="retry">Try again</button>':'')}</p></section>`;
+  if(!BILL)mid=`<section class="bl-c bl-list"><h3>Everything charged</h3><p class="bl-p">${BLERR?esc(BLERR)+' <button type="button" class="bl-a" data-bl="retry">Try again</button>':'<span class="spin"></span>&nbsp; Loading your charges… '+(BLSLOW?'This is taking longer than usual. <button type="button" class="bl-a" data-bl="retry">Try again</button>':'')}</p></section>`;
   else{
     const[f,t]=blRange();const got=blPicked();const paid=got.reduce((n,x)=>n+x.cents-(x.refunded||0),0);const names=[...new Set(BILL.items.map(x=>x.player).filter(Boolean))];
     const invoice=`<section class="bl-c"><h3>Get an invoice</h3>
@@ -421,7 +423,7 @@ function blInner(){
       <p class="bl-s">${got.length?got.length+(got.length===1?' item':' items')+' · '+blMoney(paid)+' paid · ':'Nothing paid · '}${esc(blDay(f))} to ${esc(blDay(t))}</p>
       <button type="button" class="bl-go" data-bl="pdf" ${got.length?'':'disabled'}>Download PDF</button></section>`;
     const rows=BLMORE?BILL.items:BILL.items.slice(0,10);let last='';
-    const list=`<section class="bl-c"><h3>Everything charged</h3>${BILL.items.length?rows.map(x=>{const m=x.date.slice(0,7);let head='';if(m!==last){last=m;const tot=BILL.items.filter(y=>y.date.slice(0,7)===m).reduce((n,y)=>n+y.cents-(y.refunded||0),0);head=`<div class="bl-m"><span>${esc(new Date(m+'-01T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'}))}</span><span>${blMoney(tot)}</span></div>`}
+    const list=`<section class="bl-c bl-list"><h3>Everything charged</h3>${BILL.items.length?rows.map(x=>{const m=x.date.slice(0,7);let head='';if(m!==last){last=m;const tot=BILL.items.filter(y=>y.date.slice(0,7)===m).reduce((n,y)=>n+y.cents-(y.refunded||0),0);head=`<div class="bl-m"><span>${esc(new Date(m+'-01T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'}))}</span><span>${blMoney(tot)}</span></div>`}
       const left=x.cents-(x.refunded||0);const inner=`<div><b>${esc(x.label)}</b><span>${esc(blDay(x.date))}${x.player?' · '+esc(x.player.split(' ')[0]+(x.player.split(' ')[1]?' '+x.player.split(' ')[1][0]+'.':'')):''}</span></div><em>${x.refunded&&left<=0?blMoney(x.refunded):blMoney(left)}<small>${x.refunded?(left<=0?'Refunded':'Refunded '+blMoney(x.refunded)+' of '+blMoney(x.cents)):(x.status||'Paid')}</small></em>`.replace('</span></div><em>',`${x.card?' · '+esc(x.card):''}${x.number?' · No. '+esc(x.number):''}</span></div><em>`);
       return head+(x.receipt?`<a class="bl-r" href="${esc(x.receipt)}" target="_blank" rel="noopener">${inner}</a>`:`<div class="bl-r">${inner}</div>`)}).join('')+(BILL.items.length>rows.length?`<button type="button" class="bl-a" data-bl="more">Show all ${BILL.items.length}</button>`:''):`<p class="bl-p">Nothing has been charged through the app yet.</p>`}</section>`;
     const cd=(BILL.cards||[])[0];
