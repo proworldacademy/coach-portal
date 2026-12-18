@@ -213,10 +213,10 @@ function plan(programId, planId) { const p = program(programId); return p ? p.pl
 /* The names a family reads (Antonio, Dec 16, 2026: "match the website"; plan R-002): no term label, and the young groups under
    the website's names: Tots (ages 2 to 4), U10 Pathway (5 to 10), U10 Advanced (7 to 10). The catalog `name` stays as it is:
    it is the Stripe product name and the key the Play by Point import matches on. */
-/* F-104 (owners, Dec 17, 2026): only U8 and U10 remain. U8 (ages 2 to 8) is the program sold until now as U10 Pathway, at the same
+/* F-104 (owners, Dec 17, 2026): only U8 and U10 remain. U8 (ages 2 to 8 then; ages 5 to 8 since U4 came back on Dec 18) is the program sold until now as U10 Pathway, at the same
    prices; U10 (ages 7 to 10) is the one sold as U10 Advanced. Tots is not sold any more: its families move to U8 from January, by
    Admin. The program ids and the Stripe prices stay, so plans already running are untouched. */
-const DISPLAY = { u10adv: { name: 'U10', short: 'U10', ages: 'Ages 7–10' }, u10path: { name: 'U8', short: 'U8', ages: 'Ages 2–8' }, tots: { name: 'U4', short: 'U4', ages: 'Ages 2–4' } };   // Dec 18, 2026 (owner): Tots is back and is called U4; everything else is as Tots had it
+const DISPLAY = { u10adv: { name: 'U10', short: 'U10', ages: 'Ages 7–10' }, u10path: { name: 'U8', short: 'U8', ages: 'Ages 5–8' }, tots: { name: 'U4', short: 'U4', ages: 'Ages 2–4' } };   // Dec 18, 2026 (owner): Tots is back and is called U4; everything else is as Tots had it
 /* soccer (owner decision, Dec 18, 2026, 8:49 AM: "Remove the soccer plans from the app, the old ones"): soccer is being redesigned
    (private lessons and small clinics, prices to come). The old monthly plans are not offered; a plan already running keeps working. */
 /* tots came off this list on Dec 18, 2026: "the Tots program comes back under 10 & Under, but named U4, not Tots"; same ages, days, time and prices */
