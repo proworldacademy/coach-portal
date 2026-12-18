@@ -8,16 +8,17 @@ const path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
 const engine = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
 
-const OWNER_TOOLS = [['test-step', '/admin/test/step'], ['test-remind', '/admin/test/credit-reminder'], ['test-days', '/admin/test/days']];
+/* Dec 18, 2026 (owners, rows 293 and 296): no late fee and no automatic hold, so the day-5 and day-10 buttons are gone from the page; the reminder and the days switch stay for owners. */
+const OWNER_TOOLS = [['test-remind', '/admin/test/credit-reminder'], ['test-days', '/admin/test/days']];
 const DESK_TOOLS = [['test-renew', '/admin/test/renew'], ['test-fail', '/admin/test/fail']];
-const gate = html.indexOf('${LIVE.owner?`<button class="btn xs ghost" data-live="test-step"');
+const gate = html.indexOf('${LIVE.owner?`<button class="btn xs ghost" data-live="test-remind"');
 const gated = html.slice(gate, html.indexOf("`:''}", gate));
 
 test('the owners-only test tools are drawn only for an owner', () => {
   assert.ok(gate > 0);
   for (const [btn] of OWNER_TOOLS) {
     assert.ok(gated.includes(`data-live="${btn}"`), btn);
-    assert.equal(html.split(`data-live="${btn}"`).length - 1, 1, btn);   // the day-5 late-fee button went with the late fee (owners, Dec 18, 2026, row 293): one test-step button is left, the day-10 pause
+    assert.equal(html.split(`data-live="${btn}"`).length - 1, 1, btn);
   }
 });
 
