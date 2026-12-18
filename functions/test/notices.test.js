@@ -58,7 +58,7 @@ test('notices: weather goes to the phones now, a text to the families without th
 
 test('notices: a parent who switched a kind off does not get it; no texting permission, no text', async () => {
   const { db, pushes, texts } = await setup('2026-12-01T15:00:00Z');
-  assert.deepEqual((await N.setPrefs(db, 'pat@example.test', { weather: false, junk: true })).prefs, { weather: false, events: true, camps: true, text: true });
+  assert.deepEqual((await N.setPrefs(db, 'pat@example.test', { weather: false, junk: true })).prefs, { weather: false, events: true, camps: true, text: true, notes: true });
   await N.setPrefs(db, 'lee@example.test', { text: false });
   const out = await N.create(db, { email: 'dir@example.test', name: 'Director', director: true }, { kind: 'weather', title: 'Courts closed today', body: 'Sessions are off.', text: true }, fast);
   assert.equal(pushes.length, 0); assert.equal(texts.length, 0); assert.equal(out.stats.families, 3);

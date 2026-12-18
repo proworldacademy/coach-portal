@@ -304,12 +304,12 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         if (acting) return send(res, 403, { error: 'viewing', message: 'Only the family changes its days here.' });
         const tf = schedDeps(ctx.db).tellFamily; const out = await DAYCHANGE.change(stripe, ctx.db, who, pl, b, CAL.todayET(), Object.assign(dd, { tellFamily: (title, text) => tf(who.email, { push: { title, body: text.slice(0, 180), url: '/family', tag: 'plan' }, subject: 'ProWorld: ' + title, text: text + '\n\nProWorld Academy' }), tellDesk: (text) => NOTIFY.slack(ctx.db, 'desk', '*Training days changed by the family*', [text]) }));
         FEED.forget(); FAMILY.forgetParents(); logger.info('family day change', { by: who.email, player: pl.id, days: (out.days || []).join(','), back: !!out.back }); return send(res, 200, out); }
-      /* R-040 / R-042 / R-049 (Dec 18, 2026): what the coach wrote, for the child's card on Home. The weekly notes show to a family only
-         once an owner has switched on telling families about them (Admin, Weekly notes), so notes written while the coaches try the tool
-         stay with the team. A report card shows only once Admin released it. Read only. */
+      /* R-040 / R-042 / R-049 (Dec 18, 2026): what the coach wrote, for the child's card on Home. A weekly note shows as soon as the coach
+         saved it (owner, Dec 18: "show the notes on the app only, and only when the coach hits submit"). A report card shows only once
+         Admin released it. Read only. */
       if (route === 'POST /family/progress') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const pl = (players || []).find((x) => x.id === S.clean(b.player, 60)); if (!pl) return send(res, 404, { error: 'player', message: 'Which player?' });
-        const WN = require('./lib/weeknote'); const RC = require('./lib/reportcard'); const [on, cards] = await Promise.all([WN.notifyOn(ctx.db), RC.forPlayer(ctx.db, pl.id)]);
-        const notes = on ? (await WN.forPlayer(ctx.db, pl.id, 6)).map((n) => ({ week: n.week, worked: n.worked, win: n.win, next: n.next, coach: String(n.coach || n.byName || '').trim().split(/\s+/)[0] || '' })) : [];
+        const WN = require('./lib/weeknote'); const RC = require('./lib/reportcard'); const cards = await RC.forPlayer(ctx.db, pl.id);
+        const notes = (await WN.forPlayer(ctx.db, pl.id, 6)).map((n) => ({ at: n.at || 0, week: n.week, worked: n.worked, win: n.win, next: n.next, coach: String(n.coach || n.byName || '').trim().split(/\s+/)[0] || '' }));
         return send(res, 200, { notes, cards: cards.slice(0, 4).map((c) => ({ term: c.termLabel || c.term, scores: c.scores, comment: c.comment, goal: c.goal, coach: String(c.coach || c.byName || '').trim().split(/\s+/)[0] || '' })), areas: RC.AREAS, areaWords: RC.AREA_W || {} }); }
       /* R-049: the faces of the coaches a family's page shows, and a child's attendance in an earlier month (read only) */
       if (route === 'POST /family/coaches') return send(res, 200, await require('./lib/coachface').faces(ctx.db, b.names));
@@ -451,7 +451,10 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/myplayers') return send(res, 200, await require('./lib/myplayers').list(ctx.db, who));
       /* R-040: the weekly note from the assigned coach (worked on / a win / next). The family is told only once the owners switch that on. */
       if (route === 'POST /coach/weeknotes') return send(res, 200, await require('./lib/weeknote').mine(ctx.db, who));
-      if (route === 'POST /coach/weeknotes/save') { const tf = schedDeps(ctx.db).tellFamily; const out = await require('./lib/weeknote').save(ctx.db, who, b, CAL.todayET(), { tellFamily: (email, m) => tf(email, { subject: 'ProWorld: ' + m.title, text: m.text + '\n\nProWorld Academy', push: { title: m.title, body: m.text.replace(/\n/g, ' ').slice(0, 180), url: '/family', tag: 'weeknote' } }) }); logger.info('weekly note', { by: who.email, player: out.note.player, week: out.week, told: out.told }); return send(res, 200, out); }
+      /* Owner, Dec 18, 2026 (Parents chat, with a word to Coaches and Admin in the Changelog): a weekly note NEVER e-mails the family. It is kept behind the
+         bell in the app, and the phone is buzzed only for a family that left "Coach notes" on in its notification settings. */
+      if (route === 'POST /coach/weeknotes/save') { const tf = async (email, m) => { try { await NOTICES.personal(ctx.db, email, m.push); } catch (e) { /* Home still shows the note */ } let want = true; try { const fp = await ctx.db.doc('familyPrefs/' + String(email).toLowerCase()).get(); want = NOTICES.prefsOf(fp.exists ? fp.data() : {}).notes; } catch (e) { want = true; } if (want) { try { await PUSH.send(ctx.db, [email], m.push); } catch (e) { /* no phone on */ } } };
+        const out = await require('./lib/weeknote').save(ctx.db, who, b, CAL.todayET(), { tellFamily: (email, m) => tf(email, { push: { title: m.title, body: m.text.replace(/\n/g, ' ').slice(0, 180), url: '/family', tag: 'weeknote' } }) }); logger.info('weekly note', { by: who.email, player: out.note.player, week: out.week, told: out.told }); return send(res, 200, out); }
       /* R-042: the end-of-semester report card, written by the coach here; Admin releases it to the parent (POST /admin/reportcard/release) */
       if (route === 'POST /coach/reportcards') return send(res, 200, await require('./lib/reportcard').mine(ctx.db, who));
       if (route === 'POST /coach/reportcards/save') { const out = await require('./lib/reportcard').save(ctx.db, who, b, CAL.todayET()); logger.info('report card written', { by: who.email, player: out.card.player, term: out.card.term }); return send(res, 200, out); }
