@@ -750,6 +750,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* the month as the Admin page shows it: days on court per player and the package sessions left, counted by the engine (read only) */
       if (route === 'GET /admin/monthview') return send(res, 200, await require('./lib/adminview').month(ctx.db, S.clean(req.query.month, 8), String(req.query.packs || '').split(',').slice(0, 80), CAL.todayET()));
       /* a coach's walk-in on the Admin page: an owner approves a free one; the desk writes down a drop-in billed or a package session taken */
+      /* R-016: an owner switches the 15-minute roster alert on or off */
+      if (route === 'POST /admin/attendance/alerts') { const out = await ATTEND.setAlerts(ctx.db, who, b); logger.info('roster alerts switch', { by: who.email, on: out.on }); return send(res, 200, out); }
       if (route === 'POST /admin/walkin/decide') { const out = await ATTEND.decide(ctx.db, who, b); logger.info('walk-in decided', { by: who.email, id: out.id, status: out.status }); return send(res, 200, out); }
       if (route === 'POST /admin/walkin/settle') { const out = await ATTEND.settle(ctx.db, who, b); logger.info('walk-in settled', { by: who.email, id: out.id, status: out.status }); return send(res, 200, out); }
       /* the coaches' roster marks of one day, shown on the Admin attendance board (read only; anyone who holds the Admin page) */

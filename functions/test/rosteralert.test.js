@@ -9,7 +9,8 @@ const at = (hm) => Date.parse(`${DAY}T${hm}:00-05:00`);   // Eastern, winter
 const seed = () => ({
   'players/a': { name: 'Ana A', status: 'active', coach: 'Kim', enroll: { program: 'afterschool', plan: '3', days: ['mon', 'wed', 'fri'], time: '4:00 PM - 6:00 PM', start: '2026-11-01' } },
   'players/b': { name: 'Ben B', status: 'active', coach: 'Lee', enroll: { program: 'afterschool', plan: '3', days: ['mon', 'wed', 'fri'], time: '4:00 PM - 6:00 PM', start: '2026-11-01' } },
-  'staff/kim@x.test': { name: 'Kim Coach', active: true, coachAs: 'Kim' }
+  'staff/kim@x.test': { name: 'Kim Coach', active: true, coachAs: 'Kim' },
+  'settings/attendance': { alerts: true }
 });
 const deps = (log) => ({ tellCoach: async (name, text) => { log.push(['coach', name, text]); return { how: 'team' }; }, tellDesk: async (text) => { log.push(['desk', text]); } });
 const owner = { email: 'o@x.test', name: 'Olive Owner', owner: true, admin: true, keys: [] };
@@ -60,4 +61,16 @@ test('the phone buzz finds the coach by the name on the player record', async ()
   const db = fakeDb(seed());
   assert.equal(await AT.staffEmailFor(db, 'Kim'), 'kim@x.test');
   assert.equal(await AT.staffEmailFor(db, 'Nobody'), '');
+});
+
+test('OFF until an owner switches it on: nothing is sent, and only an owner holds the switch', async () => {
+  const d = seed(); delete d['settings/attendance']; const db = fakeDb(d); const log = [];
+  const off = await AT.sweep(db, at('16:20'), deps(log));
+  assert.equal(off.on, false); assert.equal(off.alerted.length, 0); assert.equal(log.length, 0);
+  assert.equal((await AT.marksOn(db, DAY)).alertsOn, false);
+  await assert.rejects(AT.setAlerts(db, { email: 'd@x.test', admin: true }, { on: true }), (e) => e.code === 'owner');
+  assert.equal((await AT.setAlerts(db, owner, { on: true })).on, true);
+  assert.equal((await AT.sweep(db, at('16:20'), deps(log))).alerted.length, 1);
+  assert.equal((await AT.setAlerts(db, owner, { on: false })).on, false);
+  assert.equal((await AT.marksOn(db, DAY)).alertsOn, false);
 });

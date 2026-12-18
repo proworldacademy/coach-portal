@@ -127,8 +127,18 @@ async function settle(db, who, body) {
    players, or everybody told the academy they are not coming. Pure of the clock: `now` is given. deps: tellCoach(name, text), tellDesk(text). */
 const ALERT_AFTER = 0.25;      // hours after the start
 const ALERT_UNTIL = 3;         // hours after the start: later than this the day's review catches it, nobody is buzzed
+/* The alert is OFF until an owner switches it on (settings/attendance.alerts): it messages real coaches, so it starts the day the
+   owners have told the coaches that attendance is marked on the phone. */
+async function alertsOn(db) { try { const s = await db.doc('settings/attendance').get(); return s.exists && (s.data() || {}).alerts === true; } catch (e) { return false; } }
+async function setAlerts(db, who, body) {
+  if (!who || who.owner !== true) throw S.err(403, 'owner', 'Owners only.');
+  const on = !!(body && body.on === true);
+  await db.doc('settings/attendance').set({ alerts: on, alertsBy: who.email || '', alertsAt: Date.now() }, { merge: true });
+  return { ok: true, on };
+}
 async function sweep(db, now, deps) {
-  const t = CC.nowET(now); const date = t.date; const hour = t.h; const out = { date, alerted: [], skipped: 0 };
+  const t = CC.nowET(now); const date = t.date; const hour = t.h; const out = { date, alerted: [], skipped: 0, on: true };
+  if (!(await alertsOn(db))) { out.on = false; return out; }
   if (!CAL.isTrainingDay(date)) return out;
   const r = await SCHED.rainSessions(db, date); const byId = new Map((await CC.roster(db)).map((p) => [p.id, p]));
   const due = r._full.filter((s) => hour >= s.start + ALERT_AFTER && hour < s.start + ALERT_UNTIL);
@@ -174,7 +184,7 @@ async function marksOn(db, date) {
   /* R-016: the sessions that were alerted as not marked and still have no mark */
   let al = []; try { al = (await db.collection('rosterAlerts').where('date', '==', d).get()).docs.map((x) => x.data() || {}); } catch (e) { al = []; }
   const alerts = al.filter((a) => a && a.key && !rows.some((m) => m.key === a.key)).map((a) => ({ key: a.key, session: a.session || '', from: a.from || '', coaches: a.coaches || [], told: a.told || [], at: a.at || 0 })).sort((a, b) => a.at - b.at);
-  return { date: d, marks, walkins, alerts };
+  return { date: d, marks, walkins, alerts, alertsOn: await alertsOn(db) };
 }
 
-module.exports = { roster, mark, marksOn, sweep, staffEmailFor, ALERT_AFTER, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
+module.exports = { roster, mark, marksOn, sweep, alertsOn, setAlerts, staffEmailFor, ALERT_AFTER, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
