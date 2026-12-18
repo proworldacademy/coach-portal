@@ -108,3 +108,13 @@ test('a right code whose answer was lost works again for two minutes, then never
   await assert.rejects(() => SIGNIN.finish(db, fin(1000500 + 40000), 'parent@example.com', '246810'), /not right|expired/, 'a new code retires the old one');
   assert.equal(logins, 2);
 });
+
+test('the sign-in form: a line about one e-mail goes away when another e-mail is typed (App Testing, Dec 18)', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'family', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="gate-err"'), 'the line on the sign-in form has a handle');
+  const at = html.indexOf("eb.addEventListener('input'");
+  assert.ok(at > 0, 'the e-mail box is watched');
+  const fn = html.slice(at, at + 220);
+  assert.ok(fn.includes("document.getElementById('gate-err')") && fn.includes('ge.remove()'));
+  assert.ok(fn.includes('!==first.trim().toLowerCase()'), 'only when the e-mail is a different one');
+});
