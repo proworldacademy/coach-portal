@@ -183,14 +183,16 @@ async function applyLatePolicy(stripe, today, log, ctx) {
           if (once) { try { await stripe.customers.update(customer, { metadata: { [feeKey]: fee.id } }); } catch (e) { log(`late fee month mark failed for ${customer}: ${e.message}`); } }
         }
       }
-      if (age >= P.holdAge && !meta.hold) {
+      /* No automatic pause and no automatic release (owners, Dec 18, 2026): the family and the front desk are told that the payment did not
+         go through, and a person takes it from there. Both steps stay in the code behind auto_hold / auto_release in the rule file. */
+      if (LATE.auto_hold === true && age >= P.holdAge && !meta.hold) {
         await stripe.subscriptions.update(subId, { metadata: { hold: 'true', hold_since: today, hold_invoice: inv.id } });
         await stripe.invoices.update(inv.id, { metadata: { hold: today } });
         report.holds.push({ invoice: inv.id, subscription: subId });
         log(`hold ${subId} (${inv.id} unpaid since ${created})`);
         if (ctx.db) { const p = await ROSTER.setPlan(ctx.db, subId, { hold: true, holdReason: 'unpaid', holdSince: today, holdInvoice: inv.id, invoiceUrl: inv.hosted_invoice_url || '' }, { log }); await ROSTER.tell(ctx.db, 'hold', p || player, Object.assign({ reason: 'unpaid' }, words)); }
       }
-      if (age >= P.removeAge && !meta.cancelled) {
+      if (LATE.auto_release === true && age >= P.removeAge && !meta.cancelled) {
         await stripe.subscriptions.cancel(subId, { cancellation_details: { comment: `Unpaid ${monthName} tuition after the ${LATE.remove_day}th — spot released.` } });
         await stripe.invoices.update(inv.id, { metadata: { cancelled: today } });
         report.cancelled.push({ invoice: inv.id, subscription: subId });

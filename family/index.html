@@ -476,7 +476,7 @@ function blInner(){
         :cd&&cd.main?`<button type="button" class="bl-gh" data-bl="back">Add a backup card</button>`:''}
       <p class="bl-f">A backup card is only used when the main card does not go through.</p></section>`;
     mid=invoice+list+cards}
-  return `${open}<section class="bl-c"><h3>Your plan</h3>${plan}${subs.length?`<p class="bl-f">${onCycle?'This plan renews '+esc(onCycle)+' on the card on file until it is cancelled.':'Tuition bills on the 1st of each month. If a month is still unpaid on the 10th, the spot goes on hold.'} <a href="/enroll/agreement">Program policies</a>.</p>`:''}</section>${mid}
+  return `${open}<section class="bl-c"><h3>Your plan</h3>${plan}${subs.length?`<p class="bl-f">${onCycle?'This plan renews '+esc(onCycle)+' on the card on file until it is cancelled.':'Tuition bills on the 1st of each month. If a payment does not go through, we contact you.'} <a href="/enroll/agreement">Program policies</a>.</p>`:''}</section>${mid}
     ${me.ask?`<form class="ch-askl" id="bl-ask"><input id="bl-q" type="text" placeholder="Ask about a charge" aria-label="Ask about a charge" autocomplete="off" enterkeyhint="send" maxlength="300"><button type="submit" aria-label="Ask">${ico('arrow')}</button></form>`:`<p class="bl-f" style="text-align:center">A question about a charge? <a href="#messages">Write to Admin</a>.</p>`}`;
 }
 function billingBlock(){return `<section class="sec pg" id="billing"><div class="sec-h"><h2>Billing</h2><small>${me.billing.openInvoices.length?me.billing.openInvoices.length+' to pay':''}</small></div><div class="bl" id="bl">${blInner()}</div></section>`}
