@@ -94,6 +94,7 @@ function schedDeps(db) { const many = async (emails, title, text, url) => { for 
 const NEWS = require('./lib/news');
 const NOTICES = require('./lib/notices');
 const BILLING = require('./lib/billing');
+const REFUNDS = require('./lib/refunds');
 
 const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
 const REGION = 'us-central1';
@@ -243,7 +244,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* billing a family reads by itself (Nov 22, 2026): every payment line by line, an invoice as a PDF, and a backup card */
       if (route === 'GET /family/billing' || route === 'POST /family/billing/invoice' || route.startsWith('POST /family/card/backup')) {
         const found = await FAMILY.findPlayers(ctx.db, stripe, who.email); const names = {}; (found.players || []).forEach((p) => { names[p.id] = p.name; });
-        if (route === 'GET /family/billing') { const act = await BILLING.activity(stripe, found.customers, { names }); return send(res, 200, Object.assign(act, { cards: await BILLING.cards(stripe, found.customers), cats: BILLING.CATS })); }
+        if (route === 'GET /family/billing') { const act = await BILLING.activity(stripe, found.customers, { names }); const why = await REFUNDS.reasons(ctx.db, who.email); (act.items || []).forEach((x) => { if (x.refunded && why[x.id]) x.why = why[x.id].map((w) => w.reason).filter(Boolean).join(' · ').slice(0, 400); }); return send(res, 200, Object.assign(act, { cards: await BILLING.cards(stripe, found.customers), cats: BILLING.CATS })); }
         if (route === 'POST /family/billing/invoice') return send(res, 200, await BILLING.link(ctx.db, { email: who.email, name: BILLING.payerName(await CLIENT.get(ctx.db, who.email), who, found.customers) }, b, CAL.todayET()));   // F-79: the parent's own name, not the name on the card
         const fn = route.split('/').pop();
         const out = fn === 'backup' ? await BILLING.backupStart(stripe, found.customers, b, ROSTER.SITE) : fn === 'confirm' ? await BILLING.backupConfirm(stripe, found.customers, b) : fn === 'remove' ? await BILLING.backupRemove(stripe, found.customers, b) : fn === 'swap' ? await BILLING.backupSwap(stripe, found.customers, b) : null;
@@ -745,6 +746,18 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         /* the coupon the discount needs: made now if it is missing, so a refusal by Stripe is seen here and not by a family at checkout */
         let coupon = pct > 0 ? 'ready' : 'off'; if (pct > 0) { try { await CHECKOUT.siblingCoupon(stripe, pct); } catch (e) { coupon = 'Stripe did not accept the coupon: ' + String(e.message || e.type || '').slice(0, 240); logger.error('sibling coupon refused', { type: e.type, message: e.message }); } }
         return send(res, 200, { percent: pct, standard: base, coupon });
+      }
+      /* R-031 (Dec 18, 2026): a refund by Admin, with a reason. Owners only until the owners say who else may refund.
+         charges: one family's paid lines, to pick from. refund: ask:true shows what would go back; without it the money goes back,
+         the refund is written down and the family is e-mailed. log: every refund made here. */
+      if (route === 'POST /admin/refund/charges' || route === 'POST /admin/refund' || route === 'GET /admin/refunds') {
+        if (!who.owner) throw S.err(403, 'owner', 'Refunds are made by the owners.');
+        if (route === 'GET /admin/refunds') return send(res, 200, { rows: await REFUNDS.log(ctx.db, 200) });
+        const email = S.clean(b.email, 200).toLowerCase(); if (!email) throw S.err(400, 'family', 'Which family? Give the e-mail of the parent.');
+        if (route === 'POST /admin/refund/charges') { const found = await FAMILY.findPlayers(ctx.db, stripe, email); const names = {}; (found.players || []).forEach((p) => { names[p.id] = p.name; }); const act = await BILLING.activity(stripe, found.customers, { names }); return send(res, 200, { email, items: (act.items || []).map((x) => ({ id: x.id, date: x.date, label: x.label, player: x.player, cents: x.cents, refunded: x.refunded || 0, status: x.status })) }); }
+        const out = await REFUNDS.refund(stripe, ctx.db, who, b, { tellFamily: async (to, m) => { try { await PUSH.send(ctx.db, [to], m.push); } catch (e) { /* no phone on */ } await MAIL.send(ctx.db, { to, subject: m.subject, text: await helloName(ctx.db, to, m.text) }); } });
+        if (!out.ask) logger.info('admin refund', { by: who.email, cents: out.cents });
+        return send(res, 200, out);
       }
       /* The staff test's money back: an owner sees what is paid and not refunded on the test family, and refunds it all. */
       if (route === 'GET /admin/test/charges' || route === 'POST /admin/test/refund-all') {
