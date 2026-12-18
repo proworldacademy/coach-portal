@@ -217,7 +217,9 @@ function plan(programId, planId) { const p = program(programId); return p ? p.pl
    prices; U10 (ages 7 to 10) is the one sold as U10 Advanced. Tots is not sold any more: its families move to U8 from January, by
    Admin. The program ids and the Stripe prices stay, so plans already running are untouched. */
 const DISPLAY = { u10adv: { name: 'U10', short: 'U10', ages: 'Ages 7–10' }, u10path: { name: 'U8', short: 'U8', ages: 'Ages 2–8' }, tots: { name: 'Tots', short: 'Tots', ages: 'Ages 2–4' } };
-const RETIRED = ['tots'];                                                            // still read for plans already running, never offered
+/* soccer (owner decision, Dec 18, 2026, 8:49 AM: "Remove the soccer plans from the app, the old ones"): soccer is being redesigned
+   (private lessons and small clinics, prices to come). The old monthly plans are not offered; a plan already running keeps working. */
+const RETIRED = ['tots', 'soccer'];                                                            // still read for plans already running, never offered
 function display(name) {
   return String(name || '').replace(/\s*\|\s*Fall 2026/i, '').replace(/^(10\s*&\s*Under|10U|U10)\s+Advanced\b/i, 'U10').replace(/^(10\s*&\s*Under|10U|U10)\s+Pathway\b/i, 'U8').replace(/^4\s*&\s*Under\b/i, 'Tots').trim();
 }
