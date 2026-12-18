@@ -75,6 +75,7 @@ const TEAM = require('./lib/team');
 const COACHCAL = require('./lib/coachcal');
 const COURTS = require('./lib/courts');
 const SCHED = require('./lib/schedule');
+const ATTEND = require('./lib/attend');
 const PAYROLL = require('./lib/payroll');
 const CLIENT = require('./lib/client');
 const ASSISTANT = require('./lib/assistant');
@@ -385,6 +386,9 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/payroll/extra/decide') { const out = await PAYROLL.decideExtra(ctx.db, who, b); logger.info('payroll extra decided', { by: who.email, id: S.clean(b.id, 80) }); return send(res, 200, out); }
       if (route === 'POST /coach/payroll/mine') return send(res, 200, await PAYROLL.myExtras(ctx.db, who));
       /* the rain call on one session (brief 2D): any staff member lists today's sessions; the call gives the credits and tells the families */
+      /* the coach's roster on the phone (Plan R-014, Dec 17, 2026): the day's sessions, and one tap Present / Late / Absent */
+      if (route === 'POST /coach/roster') return send(res, 200, await ATTEND.roster(ctx.db, who, b));
+      if (route === 'POST /coach/roster/mark') { const out = await ATTEND.mark(ctx.db, who, b); logger.info('roster mark', { by: who.email, player: out.player, mark: out.mark || 'cleared' }); return send(res, 200, out); }
       if (route === 'POST /coach/rain/sessions') { const r = await SCHED.rainSessions(ctx.db, S.clean(b.date, 12)); return send(res, 200, { date: r.date, sessions: r.sessions, outcomes: SCHED.RAIN_OUT }); }
       if (route === 'POST /coach/rain/call') { const out = await SCHED.rainCall(ctx.db, who, b, schedDeps(ctx.db)); logger.info('rain call', { by: who.email, key: S.clean(b.key, 80), outcome: out.outcome, credits: out.credits, told: out.told }); return send(res, 200, out); }
       if (route === 'POST /coach/rain') { const out = await SCHED.rain(ctx.db, who, b, schedDeps(ctx.db)); if (b.send) logger.info('rain notice', { by: who.email, send: b.send, sent: out.sent, total: out.total }); return send(res, 200, out); }

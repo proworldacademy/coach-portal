@@ -683,3 +683,19 @@ test('late fee once a month for a family (brief c-3, Dec 17): two children unpai
   stripe._db.invoices.push(mk('in_c', 'sub_a', 'Ava Torres', '2027-03-01'));
   assert.equal((await JOBS.applyLatePolicy(stripe, '2027-03-06')).lateFees.length, 1, 'a new month, a new fee');
 });
+
+test('R-009 duplicate-charge guard: the same child, the same day, the same amount on the card on file is refused once and goes through with again:true; another amount, a refunded charge and another child are not stopped', async () => {
+  const body = Object.assign({ kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'dup1' }, family);
+  const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
+  const cus = await S.findOrCreateCustomer(stripe, family.parent); const card = { customer: cus.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' };
+  const q = CHECKOUT.monthlyQuote('afterschool', '3', '2026-10-13', '2026-10-13', NOW_OCT13); const name = family.player.first + ' ' + family.player.last;
+  const was = (over) => Object.assign({ status: 'succeeded', amount: q.dueCents, amount_refunded: 0, created: NOW_OCT13, metadata: { player: name } }, over || {});
+  const withCharges = (list) => { stripe.charges = { list: async () => ({ data: list }) }; };
+  withCharges([was()]);
+  await assert.rejects(() => CHECKOUT.payMonthlyOnFile(stripe, body, {}, card), (e) => e.code === 'duplicate' && /already charged/.test(e.message) && /Nothing was charged/.test(e.message));
+  assert.equal(stripe._calls.some((c) => c.name === 'paymentIntents.create'), false, 'nothing is charged on the first try');
+  withCharges([was({ amount: q.dueCents + 100 }), was({ amount_refunded: q.dueCents }), was({ metadata: { player: 'Another Child' } }), was({ created: NOW_OCT13 - 3 * 86400 })]);
+  const ok = await CHECKOUT.payMonthlyOnFile(stripe, Object.assign({}, body, { idempotency: 'dup2' }), {}, card); assert.ok(ok.paid > 0);
+  const st2 = fakeStripe({ prices: PRICES, products: PRODUCTS }); const c2 = await S.findOrCreateCustomer(st2, family.parent); st2.charges = { list: async () => ({ data: [was()] }) };
+  const again = await CHECKOUT.payMonthlyOnFile(st2, Object.assign({}, body, { idempotency: 'dup3', again: true }), {}, { customer: c2.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' }); assert.ok(again.paid > 0, 'the second confirmation goes through');
+});

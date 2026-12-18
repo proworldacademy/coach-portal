@@ -317,14 +317,14 @@ async function post(url,body,auth){const h={'Content-Type':'application/json'};i
   const out=await r.json().catch(()=>({error:true}));if(!r.ok||out.error){const er=new Error(out.message||'Could not start the payment.');er.code=out.error||out.code||'';throw er}return out}
 function pay(btn,other){
   if(busy||!validate())return;
-  let body;const people={player:e.player,parent:e.parent,agree:true,smsOptIn:e.smsOptIn===true,by:e.by,cancel_url:location.href.split('#')[0],idempotency:(crypto.randomUUID?crypto.randomUUID():String(Date.now()))};
+  let body;const people={player:e.player,parent:e.parent,agree:true,smsOptIn:e.smsOptIn===true,by:e.by,cancel_url:location.href.split('#')[0],idempotency:(crypto.randomUUID?crypto.randomUUID():String(Date.now())),again:e.again===true};
   if(e.kind==='monthly')body=Object.assign({kind:'monthly',program:e.program,plan:e.plan,days:e.days,start:e.start,authorize:e.authorize===true},people);
   else{const P=e.program?PROG(e.program):null;const C=e.camp?CAMP(e.camp):null;body=Object.assign({kind:'items',items:[itemFor(P,C)]},e.kind==='semester'?{days:e.days}:{},people)}
   const inApp=onFile()&&!other;const word=btn.textContent;
   busy=true;btn.disabled=true;btn.innerHTML=inApp?'<span class="spin"></span> Charging your card…':'<span class="spin"></span> Opening secure payment…';
   const done=()=>{busy=false;btn.disabled=false;btn.textContent=word};
   if(inApp){post('/api/family/enroll/pay',body,true).then(out=>{try{sessionStorage.setItem('pw-enroll-done',JSON.stringify(Object.assign({at:Date.now(),email:e.parent.email},out)))}catch(x){/* the page below still says it */}location.href='/enroll/done?a=1'})
-    .catch(err=>{done();const m=err.message||'The card was not charged.';toast(m);const n=document.querySelector('.stripe-note');if(n){n.textContent=m+(/nothing was charged/i.test(m)?'':' Nothing was charged.');n.style.color='#B3261E';n.style.fontWeight='700'}});return}
+    .catch(err=>{done();const m=err.message||'The card was not charged.';if(/already charged/i.test(m)){e.again=true;btn.textContent='Yes, charge again'}toast(m);const n=document.querySelector('.stripe-note');if(n){n.textContent=m+(/nothing was charged/i.test(m)?'':' Nothing was charged.');n.style.color='#B3261E';n.style.fontWeight='700'}});return}
   post('/api/checkout',body,false).then(out=>{location.href=out.url})
   .catch(err=>{done();toast(err.message||'Could not start the payment. Call (561) 403-0008.')});
 }

@@ -45,11 +45,18 @@ function monthLedger(player, month, src, today) {
   const inM = (d) => String(d || '').slice(0, 7) === month;
   const days = ((src && src.days) || []).filter((d) => d && inM(d.date));
   const marks = marksOf(((src && src.sheets) || []).filter((s) => s && inM(s.date)), pid);
+  /* the coach's marks from the phone roster (R-017, Dec 17, 2026): they fill the days the Admin page has not posted for this player */
+  for (const m of ((src && src.coach) || [])) { if (!m || m.player !== pid || !inM(m.date) || marks[m.date]) continue; if (m.mark === 'present' || m.mark === 'late') marks[m.date] = 'present'; else if (m.mark === 'absent' && m.away !== true) marks[m.date] = 'noshow'; }
   const rain = new Set(((src && src.rain) || []).filter((r) => r && inM(r.date) && r.credit !== false).map((r) => r.date));
   const away = {}; const makeup = new Set(); const booked = new Set(); const extra = new Set();   // extra: a session from a package for a child on a plan (uses no credit)
   for (const d of days) { if (d.kind === 'away') away[d.date] = d.late ? 'late' : 'credit'; else if (d.kind === 'makeup' && d.pack === true) extra.add(d.date); else if (d.kind === 'makeup') makeup.add(d.date); else if (d.kind === 'book') booked.add(d.date); }
   /* credits the academy gave by hand (Admin, Add a credit): they count in their month like a credit from a canceled session. A rain credit is already counted from the rain day. */
-  const granted = ((src && src.credits) || []).filter((c) => c && inM(c.date) && (c.source || 'admin') !== 'rain').length;
+  /* App Testing, Dec 17 (Home said 2 credits, Admin said 1): a credit from a coach's rain call is kept with the hand-added credits
+     (source 'rain'); the rain days list this ledger also reads was never filled by the rain call, so those credits were missing here.
+     They count now, unless the same day is already a rain day in that list (never twice). */
+  const granted = ((src && src.credits) || []).filter((c) => c && inM(c.date) && ((c.source || 'admin') !== 'rain' || !rain.has(c.date))).length;
+  /* a player who trains every day the program runs earns no make-up from a day of their own (the same rule Home uses) */
+  let everyDay = false; try { everyDay = require('./family').everyDay(p); } catch (e) { everyDay = false; }
   const pk = packageOf(p); const lines = [];
   const stateOf = (date) => (marks[date] === 'present' ? 'attended' : marks[date] === 'noshow' ? 'noshow' : date >= today ? 'upcoming' : 'unmarked');
   if (!pk.bySession) {
@@ -62,7 +69,7 @@ function monthLedger(player, month, src, today) {
       else if (rain.has(date)) state = 'rain';
       else if (away[date]) state = away[date];
       else state = stateOf(date);
-      lines.push({ date, type: 'session', state, credit: state === 'credit' || state === 'rain' || (state === 'noshow' && !!RULES.no_show_credit), source: state === 'attended' || state === 'noshow' ? 'coach' : state === 'rain' ? 'rain' : away[date] ? 'family' : 'package' });
+      lines.push({ date, type: 'session', state, credit: (state === 'credit' && !everyDay) || state === 'rain' || (state === 'noshow' && !!RULES.no_show_credit), source: state === 'attended' || state === 'noshow' ? 'coach' : state === 'rain' ? 'rain' : away[date] ? 'family' : 'package' });
     }
   } else {
     for (const date of booked) lines.push({ date, type: 'booked', state: stateOf(date), credit: false, source: 'family' });
@@ -95,13 +102,18 @@ async function forPlayer(db, pid, month, today) {
   if (!snap.exists) { const e = new Error('No such player.'); e.status = 404; e.code = 'no_player'; throw e; }
   const from = `${month}-01`, to = `${month}-31`;
   const get = async (q) => { try { return (await q.get()).docs.map((d) => d.data() || {}); } catch (e) { return []; } };
-  const [days, sheets, rain, credits] = await Promise.all([
+  const [days, sheets, rain, credits, coach] = await Promise.all([
     get(db.collection('familyDays').where('player', '==', pid)),
     get(db.collection('sheets').where('date', '>=', from).where('date', '<=', to)),
     get(db.collection('rainDays').where('date', '>=', from).where('date', '<=', to)),
-    get(db.collection('familyCredits').where('player', '==', pid))
+    get(db.collection('familyCredits').where('player', '==', pid)),
+    get(db.collection('coachMarks').where('date', '>=', from).where('date', '<=', to))
   ]);
-  return monthLedger(Object.assign({ id: pid }, snap.data()), month, { days, sheets, rain, credits }, today);
+  const out = monthLedger(Object.assign({ id: pid }, snap.data()), month, { days, sheets, rain, credits, coach }, today);
+  /* R-001, one count (Dec 17, 2026): the package sessions left come from the same function the family's Home uses, so Admin and the
+     parent can never see two different numbers. null when the player has no package. */
+  try { const pk = await require('./family').packOf(db, Object.assign({ id: pid }, snap.data()), today || CAL.todayET()); out.pack = pk ? { left: pk.left, of: pk.of, expires: pk.expires || '', addOn: pk.addOn === true } : null; } catch (e) { out.pack = null; }
+  return out;
 }
 
 module.exports = { monthLedger, forPlayer, marksOf, packageOf };

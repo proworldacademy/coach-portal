@@ -670,3 +670,37 @@ test('swap one session (brief 2G): the day is given up and the new one booked in
   assert.equal(m.makeupsLeft, before, 'one credit earned, one used');
   assert.ok(m.days.some((x) => x.date === '2026-11-06' && x.kind === 'makeup'));
 });
+
+test('R-001 one count: what Home shows a parent (make-up credits, package sessions left) is the same number the Admin session ledger shows, through a credit, a make-up, a late cancel and a package day', async () => {
+  const LEDGER = require('../lib/ledger');
+  wire(); const db = seedClient(); const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' }; const today = '2026-11-02'; const M = '2026-11';
+  const at = Date.parse('2026-11-01T15:00:00Z');
+  await db.doc('players/as-mia-r').set({ enroll: { kind: 'monthly', program: 'afterschool', days: ['Tue', 'Thu'] }, purchases: [{ at, kind: 'pack', sessions: 4, label: 'Afterschool · 10 FLEX', program: 'afterschool' }] }, { merge: true });
+  const { players } = await FAMILY.findPlayers(db, null, who.email);
+  const both = async (label) => {
+    const me = await FAMILY.me(db, null, who, { today }); const m = me.players.find((p) => p.id === 'as-mia-r');
+    const l = await LEDGER.forPlayer(db, 'as-mia-r', M, today);
+    assert.equal(m.makeupsLeft, l.totals.creditsLeft, label + ': make-up credits, Home vs ledger');
+    assert.ok(l.pack, label + ': the ledger carries the package'); assert.equal(m.pack.left, l.pack.left, label + ': package sessions left, Home vs ledger'); assert.equal(m.pack.of, l.pack.of);
+    return { home: m, ledger: l };
+  };
+  await both('start');
+  await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-11-05' }, players, { today });            // in time: one credit
+  let x = await both('after a day canceled in time'); assert.equal(x.home.makeupsLeft, 1);
+  await FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-11-06' }, players, { today });          // the credit is used
+  x = await both('after the make-up is booked'); assert.equal(x.home.makeupsLeft, 0);
+  await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-11-03' }, players, { today, hour: 20 });  // after 6 PM the day before: no credit
+  x = await both('after a late cancel'); assert.equal(x.home.makeupsLeft, 0);
+  await FAMILY.days(db, who, { player: 'as-mia-r', action: 'extra', date: '2026-11-09' }, players, { today });           // one session of the package
+  x = await both('after an extra session from the package'); assert.equal(x.home.pack.left, 3);
+  /* the two cases App Testing found on the live app (Dec 17): a credit added by Admin, and a credit from a coach's rain call */
+  await FAMILY.grantCredit(db, { id: 'as-mia-r', name: 'Mia Rivera' }, { date: '2026-11-10', source: 'admin', reason: 'test', key: 'k1' });
+  x = await both('after a credit added by Admin'); assert.equal(x.home.makeupsLeft, 1);
+  await FAMILY.grantCredit(db, { id: 'as-mia-r', name: 'Mia Rivera' }, { date: '2026-11-12', source: 'rain', reason: 'under half played' });
+  x = await both('after a rain-call credit'); assert.equal(x.home.makeupsLeft, 2);
+  /* a child who trains every program day: her own day away gives nothing on either side; a rain credit counts on both */
+  await db.doc('players/as-mia-r').set({ enroll: { kind: 'monthly', program: 'afterschool', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } }, { merge: true });
+  const all5 = (await FAMILY.findPlayers(db, null, who.email)).players;
+  await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-11-17' }, all5, { today });
+  x = await both('every-day child, after her own day away');
+});

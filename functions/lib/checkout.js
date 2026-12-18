@@ -221,6 +221,7 @@ async function payMonthlyOnFile(stripe, body, opts, card) {
     return e; };
   const m2 = Object.assign({}, meta, { paid_with: 'card-on-file' }); let pi = null, sub = null; const due = off(q.dueCents);
   const planParams = { customer: customer.id, items: [{ price: price.id, quantity: 1 }], default_payment_method: card.pm, ...(sib ? { discounts: [{ coupon }] } : {}), description, payment_settings: { payment_method_types: ['card'], save_default_payment_method: 'on_subscription' } };
+  if (due > 0) await dupGuard(stripe, body, customer.id, due, playerName);
   if (q.mode === 'charge') {
     try { pi = await stripe.paymentIntents.create({ amount: due, currency: 'usd', customer: customer.id, payment_method: card.pm, payment_method_types: ['card'], confirm: true, description: `${prog.short} · ${q.lines[0].label} · ${playerName}`.slice(0, 1000), metadata: m2, receipt_email: parent.email }, { idempotencyKey: idem ? 'enrollpay_' + idem : undefined }); }
     catch (e) { throw declined(e); }
@@ -435,6 +436,19 @@ async function createOneTimeSession(stripe, body, opts) {
    "Each is one tap on the card on file ... and has a receipt in billing history."). The same lines and prices as the payment page; the
    card on file of the signed-in parent is charged now. A semester and a free trial keep their own paths. A card the bank declines
    charges nothing; a bank that wants to check the card sends the parent to the payment page. */
+/* R-009, duplicate-charge guard (Dec 17, 2026): the same child, the same day, the same amount on the card on file needs a second
+   confirmation. The first try answers 409 'duplicate' and charges nothing; the page asks, and the second try carries again:true.
+   A fully refunded charge does not count. If Stripe cannot be read, the payment goes ahead as before. */
+async function dupGuard(stripe, body, customerId, cents, playerName) {
+  if (body && body.again === true) return;
+  let hit = null;
+  try {
+    const today = (body && body._today) || CAL.todayET(); const r = await stripe.charges.list({ customer: customerId, created: { gte: Math.floor(Date.now() / 1000) - 26 * 3600 }, limit: 100 });
+    const nm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    hit = ((r && r.data) || []).find((ch) => ch && ch.status === 'succeeded' && ch.amount === cents && (ch.amount_refunded || 0) < ch.amount && nm((ch.metadata || {}).player) === nm(playerName) && CAL.dateOfUnixET(ch.created) === today) || null;
+  } catch (e) { hit = null; }
+  if (hit) throw S.err(409, 'duplicate', `${playerName} was already charged $${(cents / 100).toFixed(2)} today. Nothing was charged now. If a second payment of the same amount is meant, tap the button again.`);
+}
 async function payOneTimeOnFile(stripe, body, card) {
   if (!card || !card.pm || !card.customer) throw S.err(409, 'no_card', 'There is no card on file. Use the secure payment page.');
   const { player, parent, playerName } = validatePeople(body);
@@ -455,6 +469,7 @@ async function payOneTimeOnFile(stripe, body, card) {
   const description = labels.join(' + ') + ' · ' + playerName + (note ? ' · ' + note : '');
   const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by, paid_with: 'card-on-file' };
   const idem = body.idempotency ? S.clean(body.idempotency, 60) : '';
+  await dupGuard(stripe, body, customer.id, total, playerName);
   let pi = null;
   try { pi = await stripe.paymentIntents.create({ amount: total, currency: 'usd', customer: customer.id, payment_method: card.pm, payment_method_types: ['card'], confirm: true, description: description.slice(0, 1000), metadata: meta, receipt_email: parent.email }, { idempotencyKey: idem ? 'addon_' + idem : undefined }); }
   catch (e) {
