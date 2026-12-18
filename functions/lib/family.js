@@ -841,17 +841,17 @@ function renewOf(p, today) {
 
 /* ── the whole picture for one signed-in parent ── */
 async function me(db, stripe, who, opts) {
-  const inapp = await inAppSettings(db);
   opts = opts || {};
   const today = opts.today || CAL.todayET();
-  const { players, customers } = await findPlayers(db, stripe, who.email);
+  /* Dec 18, 2026 (speed): the settings read and the family look-up start together; they waited one after the other */
+  const [inapp, found] = await Promise.all([inAppSettings(db), findPlayers(db, stripe, who.email)]); const { players, customers } = found;
   /* Nov 22, 2026 (speed): everything below used to wait in a line, Stripe included. Each piece now starts at once and is collected
      where it is used; `held` keeps a failure until then, so what a failure does is unchanged. */
   const held = (pr) => { const q = Promise.resolve(pr).then((v) => ({ v }), (e) => ({ e })); return async () => { const r = await q; if (r.e) throw r.e; return r.v; }; };
   const attH = held(attendance(db, players, today)); const stH = held(db.doc('backend/state').get()); const ownH = held(require('./coachcal').familyList(db, players.map((p) => p.id), today));
   const billH = held(billing(stripe, customers, today)); const reqH = held(db.collection('familyRequests').where('email', '==', who.email).get());
   const newsH = held(require('./news').forFamily(db, players.map((p) => p.group), today, players)); const accH = held(accountOf(db, who, players, customers)); const waysH = held(waysOf(db, players));
-  const perH = {}; players.forEach((p) => { perH[p.id] = { days: held(daysOf(db, p.id, today)), people: held(peopleOf(db, p.id)), reports: held(reports(db, p.id)) }; });
+  const perH = {}; players.forEach((p) => { perH[p.id] = { days: held(daysOf(db, p.id, today)), people: held(peopleOf(db, p.id)), reports: held(reports(db, p.id)), credits: held(creditsOf(db, p.id)), pack: held(packOf(db, p, today)) }; });   // Dec 18: credits and the package count start with the rest (they were read child by child, in a line)
   const att = await attH();
   /* the privates booked for these players, from today on (Nov 19, 2026): the calendar marks them, the schedule lists them */
   const tp = CAL.parts(today); const monthEnd = CAL.addDays(`${tp.m === 11 ? tp.y + 1 : tp.y}-${String(((tp.m + 1) % 12) + 1).padStart(2, '0')}-01`, -1);   // the last day a make-up of this month can be used
@@ -866,7 +866,7 @@ async function me(db, stripe, who, opts) {
     const en = p.enroll || {};
     const prog = en.program ? CAT.program(en.program) : null;
     const dz = await perH[p.id].days();
-    const crs = await creditsOf(db, p.id); const dzc = countable(p, dz, crs);
+    const crs = await perH[p.id].credits(); const dzc = countable(p, dz, crs);
     out.push({
       id: p.id, name: p.name, shortName: ROSTER.shortName(p.name), camp: (() => { try { const c = (CAT.campsComing(today) || [])[0]; if (!c) return ''; const dob = String(p.dob || (p.enroll && p.enroll.dob) || ''); const age = /^\d{4}-\d{2}-\d{2}$/.test(dob) ? Math.floor((Date.parse(today) - Date.parse(dob)) / (365.25 * 864e5)) : 0; return CAT.campFor(p.group || '', c.ids, age); } catch (e) { return ''; } })(), group: p.group || '', groupLabel: ROSTER.GROUP_LABEL[p.group] || (p.sport === 'soccer' ? 'Soccer' : p.sport === 'fitness' ? 'Fitness' : ''),
       coach: firstName(p.coach), coach2: firstName(p.coach2), coaches: coachesOf(p).map((c) => ({ key: c.key, name: c.name })), status: p.status || 'active', source: p.source || '',
@@ -876,7 +876,7 @@ async function me(db, stripe, who, opts) {
         program: en.program || '', time: (en.pbp && en.pbp.time) || en.time || (prog && prog.time) || '', times: require('./coachcal').timesByDay(en), programName: CAT.display(en.programName || (prog ? prog.name : '')), programShort: CAT.display(en.programShort || (prog ? prog.short : '')), plan: en.plan || '', planLabel: en.planLabel || '', days: Array.isArray(en.days) ? en.days : [], start: en.start || '', monthly: en.monthly || null, status: en.status || '', hold: !!en.hold, holdReason: en.holdReason || '', endsOn: en.endsOn || null, next: en.next || null, subscription: en.subscription || '' } : null,
       purchases: (Array.isArray(p.purchases) ? p.purchases : []).slice(-10).reverse().map((x) => ({ at: x.at, label: x.label, cents: x.cents, kind: x.kind, sessions: x.sessions || 0, hours: x.hours || 0 })),
       attendance: att[p.id],
-      flex: isFlex(p), pack: await packOf(db, p, today), week: menuOf(p).length ? (() => { const w = weekOf(today, opts && opts.hour != null ? Number(opts.hour) : (opts && opts.today ? 0 : hourET())); return { monday: w.monday, open: w.open, days: weekDays(p, w), booked: dz.filter((x) => x.kind === 'book' && x.date >= w.monday && x.date <= w.days[5]).reduce((n, x) => n + (x.sessions || []).length, 0) }; })() : null, sessions: menuOf(p), people: await perH[p.id].people(),
+      flex: isFlex(p), pack: await perH[p.id].pack(), week: menuOf(p).length ? (() => { const w = weekOf(today, opts && opts.hour != null ? Number(opts.hour) : (opts && opts.today ? 0 : hourET())); return { monday: w.monday, open: w.open, days: weekDays(p, w), booked: dz.filter((x) => x.kind === 'book' && x.date >= w.monday && x.date <= w.days[5]).reduce((n, x) => n + (x.sessions || []).length, 0) }; })() : null, sessions: menuOf(p), people: await perH[p.id].people(),
       days: dz, noMakeup: everyDay(p), makeupsLeft: makeupsLeft(dzc, everyDay(p) ? 0 : att[p.id] && att[p.id].missed, today.slice(0, 7)), makeupsUntil: monthEnd, makeupsByMonth: makeupMonths(dzc, everyDay(p) ? 0 : att[p.id] && att[p.id].missed, today), creditsGiven: crs.filter((c) => c.date.slice(0, 7) >= today.slice(0, 7)).map((c) => ({ date: c.date, src: c.src })), expired: (() => { const pm = CAL.addDays(today.slice(0, 7) + '-01', -1).slice(0, 7); const n = makeupsLeft(dzc, 0, pm); return n > 0 ? { month: pm, n } : null; })(), privates: privates.filter((x) => x.pid === p.id).map((x) => ({ date: x.date, time: x.time, coach: x.coach, id: x.own ? x.id : '', ref: x.ref || '', kind: x.kind || '', court: x.court || '' })).sort((a, b) => String(a.date).localeCompare(String(b.date))), openDays: openDays(p), closed,
       reports: await perH[p.id].reports()
     });
