@@ -35,7 +35,7 @@ const linkOf = (wid, token) => `${SITE}/api/pay/walkin?w=${encodeURIComponent(wi
 function shape(wid, w) {
   const pay = (w && w.pay) || null;
   return { id: wid, name: (w && w.name) || '', status: (w && w.status) || '', card: (w && w.card) || '', cardWords: w && w.card === 'none' ? 'No card on file' : w && w.card === 'on_file' ? 'Card on file' : 'Card not known (no e-mail on file)',
-    amount: pay && pay.amount != null ? pay.amount : null, item: pay ? pay.label : '', link: pay && pay.token && w.status !== 'billed' ? linkOf(wid, pay.token) : '', inApp: !!(w && w.inApp), sent: pay ? pay.sent || [] : [], sentAt: pay ? pay.sentAt || null : null, paid: !!(pay && pay.state === 'paid'), why: pay ? pay.why || '' : '' };
+    amount: pay && pay.amount != null ? pay.amount : null, due: pay && pay.due != null ? pay.due : (pay && pay.amount != null ? pay.amount : null), item: pay ? pay.label : '', link: pay && pay.token && w.status !== 'billed' ? linkOf(wid, pay.token) : '', inApp: !!(w && w.inApp), sent: pay ? pay.sent || [] : [], sentAt: pay ? pay.sentAt || null : null, paid: !!(pay && pay.state === 'paid'), why: pay ? pay.why || '' : '' };
 }
 
 /* deps: contact(w) → { email, phone, name, optIn, program } · card(email) → card or null · mail({to,subject,text}) · text(to, body) */
@@ -55,6 +55,7 @@ async function prepare(db, wid, deps, opts) {
     await ref.set({ card, cardAt: Date.now(), inApp: false, pay: pay0 }, { merge: true }); return shape(wid, Object.assign({}, w, { card, pay: pay0 })); }
   const old = w.pay || {}; const token = old.token || crypto.randomBytes(18).toString('hex');
   const pay = Object.assign({}, old, { token, state: old.state || 'open' }, d ? { amount: d.price, label: d.label, lookup: d.lookup, program: d.program, programName: d.programName, why: '' } : { why: 'No drop-in price for this session. Admin charges it.' });
+  if (d) pay.due = isTest(email) ? AUTO.test_charge_usd || 1 : d.price;   // what the card is charged this evening: the same amount the parent's heads-up names (the Admin page shows it too)
   const sent = Array.isArray(old.sent) ? old.sent.slice() : [];
   const wanted = d && card !== 'on_file' && (opts.again === true || !sent.length);
   if (wanted) {
