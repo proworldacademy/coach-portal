@@ -97,6 +97,22 @@ const AUDIT = require('./lib/audit');
 const BILLING = require('./lib/billing');
 const REFUNDS = require('./lib/refunds');
 const HAPPY = require('./lib/happy');
+const WALKPAY = require('./lib/walkpay');
+/* the walk-in payment link (row 332): what it needs from the roster, Stripe, the mail and the texts */
+function walkDeps(db, stripe) {
+  return {
+    contact: async (w) => { if (!w || w.guest || !w.pid) return {}; const [p, c, m] = await Promise.all([db.doc('players/' + w.pid).get(), db.doc(`players/${w.pid}/private/contact`).get(), db.doc(`players/${w.pid}/private/sms`).get()]); const pl = p.exists ? (p.data() || {}) : {}; const ct = c.exists ? (c.data() || {}) : {}; const sm = m.exists ? (m.data() || {}) : {};
+      return { email: ct.email || '', phone: sm.phone || ct.phone || '', name: ct.guardian || '', optIn: sm.optIn === true && ct.optOut !== true, program: (pl.enroll && pl.enroll.program) || (pl.sport === 'soccer' ? 'soccer' : pl.sport === 'fitness' ? 'fitness' : '') }; },
+    card: (email) => S.cardOnFile(stripe, email),
+    mail: (m) => MAIL.send(db, m),
+    text: (to, body) => NOTIFY.text(db, to, body),
+    session: (sid) => stripe.checkout.sessions.retrieve(sid),
+    makeSession: async (x) => { const { price } = await S.oneTimeLine(stripe, x.lookup); let customer = null; if (x.email) { try { customer = await S.findOrCreateCustomer(stripe, { email: x.email, name: x.parent, phone: x.phone }); } catch (e) { customer = null; } }
+      return CHECKOUT.openCheckout(stripe, Object.assign(customer ? { customer: customer.id, customer_update: { name: 'auto', address: 'auto' } } : { customer_creation: 'always' }, { mode: 'payment', line_items: [{ price: price.id, quantity: 1 }], payment_method_types: ['card'],
+        payment_intent_data: { description: String(x.description).slice(0, 1000), metadata: x.meta, setup_future_usage: 'off_session' }, invoice_creation: { enabled: true, invoice_data: { description: String(x.description).slice(0, 1500), metadata: x.meta } }, metadata: x.meta,
+        success_url: `${CHECKOUT.SITE}/api/pay/walkin/done?s={CHECKOUT_SESSION_ID}`, cancel_url: `${CHECKOUT.SITE}/api/pay/walkin?w=${encodeURIComponent(x.wid)}&k=back` })); }
+  };
+}
 const DAYCHANGE = require('./lib/daychange');
 const RENEWALS = require('./lib/renewals');
 
@@ -186,6 +202,18 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         delete out.trial;
       }
       return send(res, 200, out);
+    }
+    if (route === 'GET /pay/walkin' || route === 'GET /pay/walkin/done') {
+      /* the walk-in payment link (row 332): a parent taps it from the e-mail; no sign-in. It opens Stripe's page, never charges by itself. */
+      const stripe = S.stripeFor(key); const html = (st, t, l) => res.status(st).set('Cache-Control', 'no-store').set('X-Content-Type-Options', 'nosniff').type('html').send(WALKPAY.page(t, l));
+      try {
+        if (route === 'GET /pay/walkin/done') { const sid = String(req.query.s || ''); if (!/^cs_[A-Za-z0-9_]{5,200}$/.test(sid)) return html(404, 'Link not valid', 'Call Admin at (561) 403-0008.'); const out = await WALKPAY.settle(ctx.db, await stripe.checkout.sessions.retrieve(sid));
+          return out.paid ? html(200, 'Paid. Thank you', (out.name ? out.name.split(' ')[0] + "'s" : 'The') + ' session is paid and your card is saved for next time.') : html(200, 'Not paid yet', 'The payment did not finish. Tap the link in the e-mail to try again.'); }
+        if (String(req.query.k || '') === 'back') return html(200, 'Not paid yet', 'Nothing was charged. Tap the link in the e-mail when you are ready.');
+        const out = await WALKPAY.open(ctx.db, String(req.query.w || ''), String(req.query.k || ''), walkDeps(ctx.db, stripe));
+        if (out.paid) return html(200, 'Already paid', 'This session is paid. Thank you.');
+        res.set('Cache-Control', 'no-store'); return res.redirect(303, out.url);
+      } catch (e) { logger.warn('walk-in link', { message: e && e.message }); return html(e && e.status === 404 ? 404 : 409, 'We could not open this', (e && e.status && e.message) || 'Please call Admin at (561) 403-0008.'); }
     }
     if (route === 'GET /checkout/status') { const stripe = S.stripeFor(key); return send(res, 200, await CHECKOUT.sessionStatus(stripe, String(req.query.s || ''), log, ctx)); }
 
@@ -471,7 +499,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/weeknotes/overview') { if (!(who.owner || who.admin || who.director)) throw S.err(403, 'director', 'Directors and owners only.'); return send(res, 200, await require('./lib/weeknote').overview(ctx.db, CAL.todayET())); }
       if (route === 'POST /coach/weeknotes/notify') { const out = await require('./lib/weeknote').setNotify(ctx.db, who, b); logger.info('weekly notes to families switch', { by: who.email, on: out.on }); return send(res, 200, out); }
       if (route === 'POST /coach/roster/search') return send(res, 200, await ATTEND.search(ctx.db, who, b));
-      if (route === 'POST /coach/roster/walkin') { const out = await ATTEND.walkin(ctx.db, who, b); logger.info('roster walk-in', { by: who.email, player: out.player, billing: out.billing }); return send(res, 200, out); }
+      if (route === 'POST /coach/roster/walkin') { const out = await ATTEND.walkin(ctx.db, who, b); if (out.billing === 'dropin') { try { const pl = await WALKPAY.prepare(ctx.db, out.id, walkDeps(ctx.db, S.stripeFor(key))); out.pay = { card: pl.card, cardWords: pl.cardWords, sent: pl.sent, amount: pl.amount }; } catch (e) { logger.warn('walk-in link not made', { message: e && e.message }); } } logger.info('roster walk-in', { by: who.email, player: out.player, billing: out.billing }); return send(res, 200, out); }
       if (route === 'POST /coach/roster/walkout') { const out = await ATTEND.walkout(ctx.db, who, b); logger.info('roster walk-in removed', { by: who.email, id: out.id }); return send(res, 200, out); }
       if (route === 'POST /coach/roster/mark') { const out = await ATTEND.mark(ctx.db, who, b); logger.info('roster mark', { by: who.email, player: out.player, mark: out.mark || 'cleared' }); return send(res, 200, out); }
       if (route === 'POST /coach/rain/sessions') { const r = await SCHED.rainSessions(ctx.db, S.clean(b.date, 12)); return send(res, 200, { date: r.date, sessions: r.sessions, outcomes: SCHED.RAIN_OUT }); }
@@ -528,6 +556,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* R-029 the daily exceptions screen (read only; the money rows come from the billing data the page already holds) */
       if (route === 'GET /admin/reportcards') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); return send(res, 200, await require('./lib/reportcard').overview(ctx.db, CAL.todayET(), S.clean(req.query.term, 20))); }
       if (route === 'POST /admin/reportcard/release') { const tf = schedDeps(ctx.db).tellFamily; const out = await require('./lib/reportcard').release(ctx.db, who, b, CAL.todayET(), { tellFamily: (email, m) => tf(email, { subject: 'ProWorld: ' + m.title, text: m.text + '\n\nProWorld Academy', push: { title: m.title, body: m.text.replace(/\n/g, ' ').slice(0, 180), url: '/family', tag: 'reportcard' } }) }); logger.info('report card ' + (b.back === true ? 'taken back' : 'released'), { by: who.email, player: out.card.player, term: out.card.term, told: out.told }); return send(res, 200, out); }
+      /* row 332: one walk-in's payment line for Admin (card on file or not, the link, sent or not); `again` sends the link once more */
+      if (route === 'POST /admin/walkin/pay') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); const out = await WALKPAY.look(ctx.db, S.clean(b.id, 200), walkDeps(ctx.db, stripe), { again: b.again === true }); logger.info('walk-in payment line', { by: who.email, id: out.id, card: out.card, again: b.again === true, sent: out.sent }); return send(res, 200, out); }
       if (route === 'GET /admin/coachwork') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); return send(res, 200, await require('./lib/coachwork').view(ctx.db, CAL.todayET())); }
       if (route === 'GET /admin/weeknotes') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); return send(res, 200, await require('./lib/weeknote').overview(ctx.db, CAL.todayET(), S.clean(req.query.week, 12))); }
       if (route === 'GET /admin/exceptions') return send(res, 200, await require('./lib/exceptions').day(ctx.db, S.clean(req.query.date, 12)));
