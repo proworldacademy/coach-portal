@@ -138,3 +138,9 @@ test('Promo form says how long a code lasts; a court is $20 an hour for everybod
   assert.ok(html.includes('id="pm-lasts"') && html.includes("lasts:$('#pm-lasts').value"));
   assert.ok(html.includes('memberOff:0}') && !html.includes('enrolled families reserve at no charge') && !html.includes('no charge for enrolled families)</button>'));
 });
+
+test('To charge: Send payment link shows for every player and reads the family contact when pressed', () => {
+  assert.ok(html.includes('${(p||c.phone||c.email)?`<button class="btn xs ghost" data-paylink='));
+  const fn = html.slice(html.indexOf("app.querySelectorAll('[data-paylink]')"), html.indexOf("app.querySelectorAll('[data-usepack]')"));
+  assert.ok(fn.includes('await loadContact(p.id)') && fn.includes('No phone or e-mail on file'));
+});
