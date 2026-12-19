@@ -728,3 +728,21 @@ test('owners, Dec 18, 2026: no late fee, no automatic pause, no automatic releas
   assert.equal(r15.cancelled.length, 0, 'no automatic release on the 15th'); assert.equal(r15.failed.length, 0, 'the notice went once');
   assert.equal(stripe._db.subscriptions[0].status, 'past_due'); assert.ok(!stripe._db.subscriptions[0].metadata.hold);
 });
+
+test('row 332: a promo code on a one-time purchase: the card on file is charged the lower amount and the use is counted; the payment page gets a one-use coupon', async () => {
+  const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS }); const used = [];
+  const promo = { promo: { check: async (code, cents) => (String(code).toUpperCase() === 'TOUR20' ? { ok: true, code: 'TOUR20', words: '20% off', offCents: Math.round(cents * 0.2), payCents: cents - Math.round(cents * 0.2) } : { ok: false, message: 'That code is not known.' }), redeem: async (code, info) => { used.push([code, info.player]); } } };
+  const cus = await S.findOrCreateCustomer(stripe, family.parent); const card = { customer: cus.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' };
+  const body = Object.assign({ kind: 'items', items: [{ lookup: 'afterschool_2027_dropin' }], idempotency: 'promo1', promo: 'tour20' }, family);
+  const out = await CHECKOUT.payOneTimeOnFile(stripe, body, card, promo);
+  const pi = stripe._calls.find((c) => c.name === 'paymentIntents.create').args.params;
+  assert.equal(pi.amount, 10000); assert.equal(pi.metadata.promo, 'TOUR20'); assert.equal(pi.metadata.promo_off, '2500'); assert.equal(out.paid, 10000);
+  assert.deepEqual(out.quote.lines.map((l) => l.cents), [12500, -2500]); assert.deepEqual(used, [['TOUR20', 'Ava Torres']]);
+  const before = stripe._calls.filter((c) => c.name === 'paymentIntents.create').length;
+  await assert.rejects(() => CHECKOUT.payOneTimeOnFile(stripe, Object.assign({}, body, { promo: 'NOPE', idempotency: 'promo2' }), card, promo), /not known\. Nothing was charged/);
+  assert.equal(stripe._calls.filter((c) => c.name === 'paymentIntents.create').length, before, 'a bad code charges nothing');
+  const s2 = fakeStripe({ prices: PRICES, products: PRODUCTS });
+  const o2 = await CHECKOUT.createOneTimeSession(s2, Object.assign({ kind: 'items', items: [{ lookup: 'afterschool_2027_dropin' }], promo: 'TOUR20' }, family), promo);
+  const cp = s2._calls.find((c) => c.name === 'coupons.create').args; assert.equal(cp.amount_off, 2500); assert.equal(cp.max_redemptions, 1); assert.equal(cp.duration, 'once');
+  const cs = s2._calls.find((c) => c.name === 'checkout.sessions.create').args.params; assert.equal(cs.discounts.length, 1); assert.equal(cs.metadata.promo, 'TOUR20'); assert.equal(o2.quote.dueCents, 10000);
+});

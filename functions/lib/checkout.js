@@ -122,6 +122,7 @@ async function openCheckout(stripe, params, opts) {
   }
 }
 async function monthlyPrep(stripe, body, opts) {
+  if (S.clean(body && body.promo, 30)) throw S.err(400, 'promo', PROMO_ONLY);
   const { player, parent, playerName } = validatePeople(body);
   if (body.authorize !== true) throw S.err(400, 'authorize', 'The monthly charge must be authorized.');
   const { prog, plan, price } = await S.monthlyPlanPrice(stripe, body.program, body.plan);
@@ -417,6 +418,15 @@ async function createOneTimeSession(stripe, body, opts) {
   const description = labels.join(' + ') + ' · ' + playerName + (note ? ' · ' + note : '');
   const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by };
   if (semMeta) Object.assign(meta, semMeta);
+  if (sem && S.clean(body.promo, 30)) throw S.err(400, 'promo', PROMO_ONLY);
+  const promo = sem ? null : await promoFor(body, opts, total);
+  if (promo) {
+    let c = null;
+    try { c = await stripe.coupons.create({ amount_off: promo.offCents, currency: 'usd', duration: 'once', max_redemptions: 1, name: ('Promo ' + promo.code + ': ' + promo.words).slice(0, 40), metadata: { kind: 'promo', code: promo.code, source: 'proworld-backend' } }); }
+    catch (e) { throw S.err(409, 'promo', 'The code could not be applied right now. Nothing was charged. Ask Admin.'); }
+    discounts = [{ coupon: c.id }]; meta.promo = promo.code; meta.promo_off = String(promo.offCents);
+    quoteLines.push({ label: `Promo code ${promo.code} (${promo.words})`, cents: -promo.offCents }); total = promo.payCents;
+  }
   const session = await openCheckout(stripe, Object.assign(discounts ? { discounts } : {}, {
     mode: 'payment',
     customer: customer.id,
@@ -439,6 +449,20 @@ async function createOneTimeSession(stripe, body, opts) {
 /* R-009, duplicate-charge guard (Dec 17, 2026): the same child, the same day, the same amount on the card on file needs a second
    confirmation. The first try answers 409 'duplicate' and charges nothing; the page asks, and the second try carries again:true.
    A fully refunded charge does not count. If Stripe cannot be read, the payment goes ahead as before. */
+/* Promo codes the owners make (row 332, Dec 19, 2026). The record and the check live in lib/promo.js (Coaches and Admin); here the
+   code takes its amount off a one-time payment: a pack, a single session, a week, a camp. Not a monthly plan and not the semester:
+   those keep their own named discounts until the owners say what a code means there. `opts.promo` = { check(code, cents), redeem(code, info) }.
+   A code that does not work stops the payment with its reason; nothing is charged at the full price by surprise. */
+async function promoFor(body, opts, total) {
+  const code = S.clean(body && body.promo, 30); if (!code) return null;
+  if (!opts || !opts.promo || !opts.promo.check) throw S.err(400, 'promo', 'Promo codes cannot be used here. Ask Admin. Nothing was charged.');
+  const r = await opts.promo.check(code, total);
+  if (!r || !r.ok) throw S.err(400, 'promo', ((r && r.message) || 'That code does not work.') + ' Nothing was charged.');
+  if (!(r.offCents > 0)) return null;
+  if (r.payCents < MIN_CHARGE_CENTS) throw S.err(400, 'promo', 'With this code nothing is left to pay, and a card cannot be charged $0. Ask Admin to book it. Nothing was charged.');
+  return r;
+}
+const PROMO_ONLY = 'A promo code works on packs, single sessions and camps. For a monthly plan or the semester, ask Admin to apply it. Nothing was charged.';
 async function dupGuard(stripe, body, customerId, cents, playerName) {
   if (body && body.again === true) return;
   let hit = null;
@@ -449,7 +473,7 @@ async function dupGuard(stripe, body, customerId, cents, playerName) {
   } catch (e) { hit = null; }
   if (hit) throw S.err(409, 'duplicate', `${playerName} was already charged $${(cents / 100).toFixed(2)} today. Nothing was charged now. If a second payment of the same amount is meant, tap the button again.`);
 }
-async function payOneTimeOnFile(stripe, body, card) {
+async function payOneTimeOnFile(stripe, body, card, opts) {
   if (!card || !card.pm || !card.customer) throw S.err(409, 'no_card', 'There is no card on file. Use the secure payment page.');
   const { player, parent, playerName } = validatePeople(body);
   const items = Array.isArray(body.items) ? body.items.slice(0, 10) : [];
@@ -468,6 +492,8 @@ async function payOneTimeOnFile(stripe, body, card) {
   const note = S.clean(body.note, 200);
   const description = labels.join(' + ') + ' · ' + playerName + (note ? ' · ' + note : '');
   const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by, paid_with: 'card-on-file' };
+  const promo = await promoFor(body, opts, total);
+  if (promo) { meta.promo = promo.code; meta.promo_off = String(promo.offCents); quoteLines.push({ label: `Promo code ${promo.code} (${promo.words})`, cents: -promo.offCents }); total = promo.payCents; }
   const idem = body.idempotency ? S.clean(body.idempotency, 60) : '';
   await dupGuard(stripe, body, customer.id, total, playerName);
   let pi = null;
@@ -479,6 +505,7 @@ async function payOneTimeOnFile(stripe, body, card) {
     throw e;
   }
   if (pi.status !== 'succeeded') { try { await stripe.paymentIntents.cancel(pi.id); } catch (e) { /* it expires on its own */ } throw S.err(402, 'card_check', 'Your bank wants to confirm this card. Use the secure payment page.'); }
+  if (promo && opts.promo.redeem) { try { await opts.promo.redeem(promo.code, { player: playerName, email: parent.email }); } catch (e) { /* paid with the code; the count misses one */ } }
   const id = 'app_' + pi.id;
   /* shaped like a finished Checkout, so the roster, the messages and the consent follow the one path */
   const session = { id, object: 'app.payment', status: 'complete', mode: 'payment', payment_status: 'paid', amount_total: total, customer: customer.id, customer_details: { email: parent.email, name: parent.name, phone: parent.phone }, subscription: null, payment_intent: pi.id, metadata: Object.assign({ description }, meta) };
@@ -497,7 +524,7 @@ async function sessionStatus(stripe, id, log, ctx) {
   if (!/^cs_[A-Za-z0-9_]+$/.test(id || '')) throw S.err(400, 'session', 'Bad session id.');
   ctx = ctx || {};
   const s = await stripe.checkout.sessions.retrieve(id, { expand: ['subscription', 'customer', 'invoice', 'line_items', 'payment_intent'] });
-  const out = { status: s.status, paymentStatus: s.payment_status, mode: s.mode, paid: s.amount_total || 0, player: s.metadata && s.metadata.player, email: s.customer_details && s.customer_details.email, lines: (s.line_items ? s.line_items.data : []).map((l) => ({ label: l.description, cents: l.amount_total })) };
+  const out = { status: s.status, paymentStatus: s.payment_status, mode: s.mode, paid: s.amount_total || 0, player: s.metadata && s.metadata.player, promo: (s.metadata && s.metadata.promo) || '', email: s.customer_details && s.customer_details.email, lines: (s.line_items ? s.line_items.data : []).map((l) => ({ label: l.description, cents: l.amount_total })) };
   let sub = null;
   if (s.mode === 'subscription' && s.subscription) {
     sub = s.subscription;
@@ -523,4 +550,4 @@ async function sessionStatus(stripe, id, log, ctx) {
 // the clock, replaceable by the tests (their fixtures live in October 2026 and must not age)
 let CLOCK = () => Date.now();
 function _setClock(f) { CLOCK = f || (() => Date.now()); }
-module.exports = { _setClock, semesterQuote, openCheckout, payMonthlyOnFile, payOneTimeOnFile, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
+module.exports = { promoFor, PROMO_ONLY, _setClock, semesterQuote, openCheckout, payMonthlyOnFile, payOneTimeOnFile, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
