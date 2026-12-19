@@ -95,5 +95,18 @@ const fs = require('fs');
   await T('someone in the call ends it', assertSucceeds(dee.doc('teamCalls/c1').update({ state: 'ended', endedAt: 13, endedBy: 'dee@x.test' })));
   await T('nobody changes who is invited', assertFails(kim.doc('teamCalls/c1').update({ members: ['kim@x.test', 'lee@x.test'] })));
   await T('the caller cannot mark it as already rung', assertFails(kim.doc('teamCalls/c1').update({ rang: 1 })));
+  /* R-052 (Dec 19, 2026): the medical note (players/<id>/private/care) is for owners, administrators and the front desk only */
+  const ada = U('u6', 'ada@x.test'), fay = U('u7', 'fay@x.test');
+  await env.withSecurityRulesDisabled(async (c) => { const d = c.firestore();
+    await d.doc('staff/ada@x.test').set({ active: true, role: 'admin', pages: ['backend', 'coach-portal'] }); await d.doc('staff/fay@x.test').set({ active: true, role: 'desk', pages: ['backend'] });
+    await d.doc('staff/kim@x.test').set({ active: true, role: 'coach', pages: ['coach-portal', 'backend'] });
+    await d.doc('players/p1').set({ name: 'Leo Sample', status: 'active' }); await d.doc('players/p1/private/care').set({ emergencyName: 'Pat Sample', notes: 'Asthma inhaler in the bag.' }); await d.doc('players/p1/private/contact').set({ guardian: 'Pat Sample' }); });
+  await T('a coach cannot read a player\'s medical note', assertFails(kim.doc('players/p1/private/care').get()));
+  await T('a director who is not on the front desk side cannot read it', assertFails(dee.doc('players/p1/private/care').get()));
+  await T('a coach still reads the parent contact', assertSucceeds(kim.doc('players/p1/private/contact').get()));
+  await T('an administrator reads the medical note', assertSucceeds(ada.doc('players/p1/private/care').get()));
+  await T('the front desk reads the medical note', assertSucceeds(fay.doc('players/p1/private/care').get()));
+  await T('an owner reads the medical note', assertSucceeds(own.doc('players/p1/private/care').get()));
+  await T('somebody outside the team cannot', assertFails(out.doc('players/p1/private/care').get()));
   await env.cleanup(); console.log(fails.length ? fails.length + ' FAILED' : 'all rules checks passed'); process.exit(fails.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });
