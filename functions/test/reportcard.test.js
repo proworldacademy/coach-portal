@@ -44,7 +44,8 @@ test('Admin\'s view: who has written, what waits to be released; and the routes 
   const db = fakeDb(seed()); await RC.save(db, kim, card, DAY);
   const o = await RC.overview(db, DAY); assert.deepEqual([o.termLabel, o.players, o.written, o.noCoach, o.waiting.length, o.released.length], ['Fall 2026', 2, 1, 1, 1, 0]); assert.equal(o.coaches[0].coach, 'Lee');
   const fs = require('fs'); const path = require('path'); const src = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
-  for (const r of ["'POST /coach/reportcards'", "'POST /coach/reportcards/save'", "'GET /admin/reportcards'", "'POST /admin/reportcard/release'"]) assert.ok(src.includes('route === ' + r), r);
+  /* the report card is off since Dec 18, 2026 (owner): the routes answer "off" before the old code is reached */
+  assert.match(src, /if \(route === 'POST \/coach\/reportcards'\) return send\(res, 200, \{ off: true \}\);/); assert.match(src, /route === 'POST \/admin\/reportcard\/release'\) return send\(res, 410/);
   assert.ok(require('../lib/audit').WORDS['reportcard/release']);
 });
 
@@ -52,6 +53,6 @@ test('the pages: the coach writes it on the My players row, the home counts the 
   const fs = require('fs'); const path = require('path'); const root = path.join(__dirname, '..', '..');
   const portal = fs.readFileSync(path.join(root, 'portal', 'index.html'), 'utf8'); const admin = fs.readFileSync(path.join(root, 'backend', 'index.html'), 'utf8');
   assert.match(portal, /api\('reportcards\/save', \{ player: pid, scores: d\.scores, comment: d\.comment, goal: d\.goal \}\)/); assert.match(portal, /\$\{wknRow\(p\)\}\$\{rcdRow\(p\)\}/); assert.match(portal, /'Report cards to write'/);
-  assert.match(admin, /data-rc-open>Report cards<\/button>/); assert.match(admin, /\/api\/admin\/reportcard\/release/); assert.match(admin, /Tap again: the family is told/);
+  assert.doesNotMatch(admin, /data-rc-open>Report cards<\/button>/, 'the Admin button is gone (owner, Dec 18, 2026)');
   assert.equal(RC.openOn('2026-12-18'), true); assert.equal(RC.openOn('2026-11-14'), false); assert.equal(RC.openOn('2026-11-15'), true); assert.equal(RC.openOn('2027-02-10'), false); assert.equal(RC.openOn('2027-05-01'), true);
 });

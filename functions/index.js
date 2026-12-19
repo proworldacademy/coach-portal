@@ -457,7 +457,14 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/weeknotes/save') { const tf = async (email, m) => { try { await NOTICES.personal(ctx.db, email, m.push); } catch (e) { /* Home still shows the note */ } let want = true; try { const fp = await ctx.db.doc('familyPrefs/' + String(email).toLowerCase()).get(); want = NOTICES.prefsOf(fp.exists ? fp.data() : {}).notes; } catch (e) { want = true; } if (want) { try { await PUSH.send(ctx.db, [email], m.push); } catch (e) { /* no phone on */ } } };
         const out = await require('./lib/weeknote').save(ctx.db, who, b, CAL.todayET(), { tellFamily: (email, m) => tf(email, { push: { title: m.title, body: m.text.replace(/\n/g, ' ').slice(0, 180), url: '/family', tag: 'weeknote' } }) }); logger.info('weekly note', { by: who.email, player: out.note.player, week: out.week, told: out.told }); return send(res, 200, out); }
       /* R-042: the end-of-semester report card, written by the coach here; Admin releases it to the parent (POST /admin/reportcard/release) */
-      if (route === 'POST /coach/reportcards') return send(res, 200, await require('./lib/reportcard').mine(ctx.db, who));
+      /* THE REPORT CARD IS OFF (owner, Dec 18, 2026, 9:53 PM: "we don't need these. Delete the report card."; 10:00 PM: "Yes, do it.").
+         The four routes answer "off": the coach portal then draws no report card line, no card can be written, and nothing can be released
+         to a family. Done here by the Parents chat at the owner's order; the screens and lib/reportcard.js are Coaches and Admin's to take out. */
+      if (route === 'POST /coach/reportcards') return send(res, 200, { off: true });
+      if (route === 'POST /coach/reportcards/save' || route === 'POST /admin/reportcard/release') return send(res, 410, { error: 'off', message: 'The report card was dropped. Nothing was saved or sent.' });
+      if (route === 'GET /admin/reportcards') return send(res, 410, { error: 'off', message: 'The report card was dropped.' });
+      /* kept below, unreachable, until Coaches and Admin remove them */
+      if (route === 'POST /coach/reportcards__off') return send(res, 200, await require('./lib/reportcard').mine(ctx.db, who));
       if (route === 'POST /coach/reportcards/save') { const out = await require('./lib/reportcard').save(ctx.db, who, b, CAL.todayET()); logger.info('report card written', { by: who.email, player: out.card.player, term: out.card.term }); return send(res, 200, out); }
       /* R-045: what the coach said, sorted into the three lines; a draft only, nothing is saved or sent */
       if (route === 'POST /coach/weeknotes/draft') { try { return send(res, 200, await ASSISTANT.noteDraft(ctx.db, b.said, b.kid)); } catch (e) { if (e && e.detail) e.message = `${e.message} [${e.detail}]`; throw e; } }
