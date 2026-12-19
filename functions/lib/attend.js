@@ -93,6 +93,41 @@ async function walkin(db, who, body, opts) {
   return { ok: true, id: wid, player: id, name, billing, words: BILLING[billing], status, by };
 }
 
+/* A walk-in added on the ADMIN attendance list (Fix Log rows 357 and 358, Dec 19, 2026). Until now only the coach's phone roster wrote
+   the walk-in record, so a drop-in posted by Admin never got the parent's heads-up, the payment link or the 8 PM charge.
+   This writes the same record (coachWalkins), always as a drop-in, marked desk: true. No roster mark: the Admin list is its own record.
+   A wrong-day player approved as a swap never comes here (the page does not bill it), and neither does a pack, free, guest-of-the-house
+   or tryout player. The caller decides whether the record stays (lib/walkpay.js: only a family billed in the app). */
+const DESK = (who) => !!(who && (who.owner || who.admin || who.director || who.role === 'desk'));
+async function deskWalkin(db, who, body, opts) {
+  if (!DESK(who)) throw S.err(403, 'admin', 'Admin only.');
+  const today = (opts && opts.today) || CAL.todayET(); const date = isDate(body && body.date) ? body.date : today;
+  if (date !== today && date !== CAL.addDays(today, -1)) throw S.err(400, 'date', 'A walk-in is billed on the day, or the day after.');
+  const key = 'desk-' + S.clean(body && body.key, 60).replace(/[^A-Za-z0-9_-]/g, ''); if (key === 'desk-') throw S.err(400, 'session', 'Which session?');
+  const pid = S.clean(body && body.player, 60); let name = S.clean(body && body.name, 60);
+  if (pid) { if (!/^[A-Za-z0-9_-]{1,60}$/.test(pid)) throw S.err(400, 'player', 'Which player?'); const p = await db.doc('players/' + pid).get(); if (!p.exists) throw S.err(404, 'player', 'That player is not on the roster.'); name = (p.data() || {}).name || name; }
+  else if (name.length < 2) throw S.err(400, 'name', 'Pick a player or type the name.');
+  const id = pid || ('guest-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40));
+  const wid = markId(date, key, id); const ref = db.doc('coachWalkins/' + wid); const had = await ref.get();
+  if (had.exists) return { ok: true, id: wid, player: id, name, again: true };   // posted, reopened and posted again: the same record, the parent is not told twice
+  const email = pid ? '' : String((body && body.email) || '').trim().toLowerCase(); const phone = pid ? '' : String((body && body.phone) || '').replace(/[^\d+]/g, '').slice(0, 20);
+  const doc = { date, key, session: S.clean(body && body.session, 80), from: S.clean(body && body.time, 40), to: '', pid: id, guest: !pid, name, billing: 'dropin', status: 'to_bill', desk: true, note: '', by: who.email || '', byName: who.name || who.email || '', at: Date.now() };
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) doc.email = email; if (phone.replace(/\D/g, '').length >= 10) doc.phone = phone;
+  await ref.set(doc);
+  return { ok: true, id: wid, player: id, name };
+}
+/* The Admin list was reopened, or the family is not billed in the app: the record goes, unless it is already paid or billed. */
+async function deskWalkout(db, who, body) {
+  if (!DESK(who)) throw S.err(403, 'admin', 'Admin only.');
+  const out = { ok: true, removed: 0, kept: 0 }; let docs = [];
+  const one = S.clean(body && body.id, 200);
+  if (one) { const s = await db.doc('coachWalkins/' + one).get(); if (s.exists) docs = [s]; }
+  else { const date = isDate(body && body.date) ? body.date : ''; const key = 'desk-' + S.clean(body && body.key, 60).replace(/[^A-Za-z0-9_-]/g, ''); if (!date || key === 'desk-') throw S.err(400, 'session', 'Which list?');
+    docs = (await db.collection('coachWalkins').where('date', '==', date).get()).docs.filter((d) => (d.data() || {}).key === key); }
+  for (const d of docs) { const w = d.data() || {}; if (w.desk !== true) continue; if (w.status === 'billed' || (w.pay && w.pay.state === 'paid')) { out.kept++; continue; } await db.doc('coachWalkins/' + d.id).delete(); out.removed++; }
+  return out;
+}
+
 /* Taken off again, the same day, by whoever sees the session: the walk-in and its mark both go. */
 async function walkout(db, who, body, opts) {
   const today = (opts && opts.today) || CAL.todayET(); const wid = S.clean(body && body.id, 200); if (!wid) throw S.err(400, 'id', 'Which walk-in?');
@@ -215,4 +250,4 @@ async function marksOn(db, date) {
   return { date: d, marks, walkins, alerts, alertsOn: await alertsOn(db) };
 }
 
-module.exports = { roster, mark, marksOn, sweep, dayEnd, alertsOn, setAlerts, staffEmailFor, ALERT_AFTER, DAY_END, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
+module.exports = { deskWalkin, deskWalkout, roster, mark, marksOn, sweep, dayEnd, alertsOn, setAlerts, staffEmailFor, ALERT_AFTER, DAY_END, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };

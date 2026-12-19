@@ -8,6 +8,7 @@ const S = require('./stripe');
 
 /* plain words per action; a route not listed is still logged, by its path */
 const WORDS = {
+  'attendance/walkin': 'Posted a drop-in walk-in from the Admin attendance list', 'attendance/walkin/undo': 'Took back the walk-ins of a reopened attendance list',
   'walkin/pay': 'Looked at or sent a walk-in payment link', 'walkin/autocharge': 'Ran the evening walk-in charges',
   'request/approve': 'Approved a family request', 'request/done': 'Marked a family request done', credit: 'Added a make-up credit',
   capacity: 'Changed a class capacity', sibling: 'Changed a sibling discount', refund: 'Refunded a charge', resume: 'Resumed a plan', hold: 'Put a plan on hold',

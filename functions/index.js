@@ -598,6 +598,18 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'GET /admin/reportcards') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); return send(res, 200, await require('./lib/reportcard').overview(ctx.db, CAL.todayET(), S.clean(req.query.term, 20))); }
       if (route === 'POST /admin/reportcard/release') { const tf = schedDeps(ctx.db).tellFamily; const out = await require('./lib/reportcard').release(ctx.db, who, b, CAL.todayET(), { tellFamily: (email, m) => tf(email, { subject: 'ProWorld: ' + m.title, text: m.text + '\n\nProWorld Academy', push: { title: m.title, body: m.text.replace(/\n/g, ' ').slice(0, 180), url: '/family', tag: 'reportcard' } }) }); logger.info('report card ' + (b.back === true ? 'taken back' : 'released'), { by: who.email, player: out.card.player, term: out.card.term, told: out.told }); return send(res, 200, out); }
       /* row 332: one walk-in's payment line for Admin (card on file or not, the link, sent or not); `again` sends the link once more */
+      /* A drop-in posted on the Admin attendance list gets the same walk-in record as one added on a coach's phone (rows 357, 358):
+         the parent's heads-up, the payment link when no card is on file, the 8 PM charge. Kept only for a family billed in the app;
+         for anyone else the record is taken away again and the drop-in stays on To charge, billed by hand, as before. */
+      if (route === 'POST /admin/attendance/walkin') {
+        const w = await ATTEND.deskWalkin(ctx.db, who, b); let pay = null;
+        try { pay = await WALKPAY.prepare(ctx.db, w.id, walkDeps(ctx.db, stripe)); } catch (e) { logger.warn('desk walk-in payment line', { id: w.id, message: String((e && e.message) || e).slice(0, 200) }); }
+        let kept = false; try { const now = await ctx.db.doc('coachWalkins/' + w.id).get(); const d = now.exists ? (now.data() || {}) : {}; kept = d.inApp === true && !!(d.pay && d.pay.amount != null); } catch (e) { kept = false; }   // inApp is written on the record by lib/walkpay.js: true only for a family the owners switched to Billed in app
+        if (!kept) await ATTEND.deskWalkout(ctx.db, who, { id: w.id });
+        logger.info('desk walk-in', { by: who.email, id: w.id, kept, card: pay ? pay.card : '', sent: pay ? pay.sent : [] });
+        return send(res, 200, { ok: true, id: w.id, kept, name: w.name, card: pay ? pay.card : 'unknown', cardWords: pay ? pay.cardWords : '', sent: pay ? pay.sent : [], amount: pay ? pay.amount : null });
+      }
+      if (route === 'POST /admin/attendance/walkin/undo') return send(res, 200, await ATTEND.deskWalkout(ctx.db, who, b));
       if (route === 'POST /admin/walkin/pay') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); const out = await WALKPAY.look(ctx.db, S.clean(b.id, 200), walkDeps(ctx.db, stripe), { again: b.again === true }); logger.info('walk-in payment line', { by: who.email, id: out.id, card: out.card, again: b.again === true, sent: out.sent }); return send(res, 200, out); }
       /* the evening walk-in charge, run now by an owner or an administrator (the same run as 8 PM; a walk-in is never charged twice) */
       if (route === 'POST /admin/walkin/autocharge') { if (!(who.owner || who.admin)) throw S.err(403, 'admin', 'Owners and administrators only.'); const out = await WALKPAY.chargeDue(ctx.db, walkDeps(ctx.db, stripe), CAL.todayET()); logger.info('walk-in charges run by hand', { by: who.email, charged: out.charged, failed: out.failed, cents: out.cents }); return send(res, 200, out); }

@@ -144,3 +144,40 @@ test('To charge: Send payment link shows for every player and reads the family c
   const fn = html.slice(html.indexOf("app.querySelectorAll('[data-paylink]')"), html.indexOf("app.querySelectorAll('[data-usepack]')"));
   assert.ok(fn.includes('await loadContact(p.id)') && fn.includes('No phone or e-mail on file'));
 });
+
+test('A drop-in posted on the Admin attendance list writes the walk-in record the 8 PM run reads; reopening takes it back unless paid', async () => {
+  const AT = require('../lib/attend'); const CALX = require('../lib/calendar'); const today = CALX.todayET();
+  const db = fakeDb({ 'players/p1': { name: 'Leo Sample', status: 'active' } }); const desk = { role: 'desk', email: 'd@x.test', name: 'Dee Desk' };
+  await assert.rejects(() => AT.deskWalkin(db, { role: 'coach', email: 'c@x.test' }, { date: today, key: 's1', player: 'p1' }), /Admin only/);
+  await assert.rejects(() => AT.deskWalkin(db, desk, { date: '2020-01-01', key: 's1', player: 'p1' }), /on the day/);
+  await assert.rejects(() => AT.deskWalkin(db, desk, { date: today, key: 's1', player: 'nobody' }), /not on the roster/);
+  const a = await AT.deskWalkin(db, desk, { date: today, key: 's1', session: 'Afterschool', time: '4:00–7:00 PM', player: 'p1' });
+  const w = db._docs.get('coachWalkins/' + a.id);
+  assert.equal(w.billing, 'dropin'); assert.equal(w.status, 'to_bill'); assert.equal(w.desk, true); assert.equal(w.pid, 'p1'); assert.equal(w.guest, false); assert.equal(w.key, 'desk-s1'); assert.equal(w.name, 'Leo Sample');
+  assert.equal((await AT.deskWalkin(db, desk, { date: today, key: 's1', player: 'p1' })).again, true, 'posted twice: one record');
+  const g = await AT.deskWalkin(db, desk, { date: today, key: 's1', session: 'Afterschool', name: 'Walk In Kid', email: 'Pat@Example.test', phone: '(561) 555-0100' });
+  const gw = db._docs.get('coachWalkins/' + g.id); assert.equal(gw.guest, true); assert.equal(gw.email, 'pat@example.test'); assert.equal(gw.phone, '5615550100');
+  db._docs.set('coachWalkins/coach1', { date: today, key: 'desk-s1', billing: 'dropin', status: 'to_bill' });   // not a desk record: never touched
+  db._docs.get('coachWalkins/' + g.id).pay = { state: 'paid' };
+  const u = await AT.deskWalkout(db, desk, { date: today, key: 's1' });
+  assert.deepEqual([u.removed, u.kept], [1, 1]); assert.ok(!db._docs.has('coachWalkins/' + a.id)); assert.ok(db._docs.has('coachWalkins/' + g.id)); assert.ok(db._docs.has('coachWalkins/coach1'));
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+  assert.ok(/route === 'POST \/admin\/attendance\/walkin'[\s\S]{0,500}WALKPAY\.prepare\(ctx\.db, w\.id/.test(idx) && idx.includes("if (!kept) await ATTEND.deskWalkout(ctx.db, who, { id: w.id });") && idx.includes('kept = d.inApp === true'));
+  assert.ok(html.includes("deskWalkins(sheet,sess)};") && html.includes("deskWalkinsUndo(sheet,sess);rerender()"));
+  assert.ok(html.includes("c.status='void';c.settled='walk-in record'"), 'a line the engine took leaves To charge, so nobody charges it twice');
+});
+
+test('Admin Courts: no "Enrolled family (no charge)" box', () => {
+  assert.ok(!html.includes('<span>Enrolled family (no charge)</span>') && !html.includes('id="member"'));
+});
+
+test('The walk-in record of an Admin drop-in: kept for a family billed in the app (heads-up sent), not for anyone else', async () => {
+  const AT = require('../lib/attend'); const W = require('../lib/walkpay'); const today = require('../lib/calendar').todayET();
+  const db = fakeDb({ 'players/p1': { name: 'Leo Sample', status: 'active' } }); const desk = { role: 'desk', email: 'd@x.test' }; const mails = [];
+  const deps = (inApp) => ({ contact: async () => ({ email: 'pat@example.test', name: 'Pat Sample', program: 'afterschool' }), card: async () => true, inApp: async () => inApp, mail: async (m) => { mails.push(m); }, tell: async () => {} });
+  const a = await AT.deskWalkin(db, desk, { date: today, key: 's1', session: 'Afterschool', time: '4:00 PM', player: 'p1' });
+  await W.prepare(db, a.id, deps(false)); assert.equal(db._docs.get('coachWalkins/' + a.id).inApp, false); assert.equal(mails.length, 0, 'not billed in the app: nothing is sent');
+  await W.prepare(db, a.id, deps(true)); const w = db._docs.get('coachWalkins/' + a.id);
+  assert.equal(w.inApp, true); assert.ok(w.pay.amount > 0);
+  if (W.AUTO.auto_charge === true) { assert.ok(w.pay.sent.includes('notice')); assert.match(mails[0].text, /charged this evening/); }
+});
