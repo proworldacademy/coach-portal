@@ -122,7 +122,6 @@ async function openCheckout(stripe, params, opts) {
   }
 }
 async function monthlyPrep(stripe, body, opts) {
-  if (S.clean(body && body.promo, 30)) throw S.err(400, 'promo', PROMO_ONLY);
   const { player, parent, playerName } = validatePeople(body);
   if (body.authorize !== true) throw S.err(400, 'authorize', 'The monthly charge must be authorized.');
   const { prog, plan, price } = await S.monthlyPlanPrice(stripe, body.program, body.plan);
@@ -138,20 +137,34 @@ async function monthlyPrep(stripe, body, opts) {
   if (sib) { try { coupon = await siblingCoupon(stripe, sib); } catch (e) { if (e && e.status) throw e; sibMissed = `sibling discount ${sib}% was not applied (Stripe refused the coupon): give it by hand`; } }
   if (sibMissed) sib = 0;
   const sibLabel = sib ? `${SIBLING.name} ${sib}%` : '';
-  const off = (cents) => (sib ? Math.round(cents * (100 - sib) / 100) : cents);
+  const sibOff = (cents) => (sib ? Math.round(cents * (100 - sib) / 100) : cents);
+  /* A promo code on a monthly plan (owner, Dec 19, 2026: "we can just create codes on the go": an ongoing discount for a player
+     they want, or a code for one time). Each code says how long it lasts: 'once' = the first payment only, 'always' = every charge
+     of this plan. It comes off after the sibling discount. */
+  const promo = await promoMonthly(body, opts);
+  const promoCut = (cents) => (!promo ? cents : promo.kind === 'percent' ? Math.round(cents * (100 - promo.value) / 100) : Math.max(0, cents - Math.round(promo.value * 100)));
+  const off = (cents) => promoCut(sibOff(cents));
+  const firstIsToday = q.mode === 'charge';      // the start month is the first payment: a 'once' code is used up on it
   // A start month the sibling discount brings under 50 cents is on the house too (Stripe cannot charge it).
   if (q.mode === 'charge' && off(q.dueCents) < MIN_CHARGE_CENTS) { q.mode = 'anchor'; q.dueCents = 0; q.then = q.then.replace(/^Then /, 'First charge: '); q.lines = [{ label: `${q.startLabel.replace('Starts ', '')} to the end of the month: on us — nothing due today`, cents: 0 }]; }
   const meta = { kind: 'program', program: prog.id, program_name: prog.name, plan: plan.id, plan_label: plan.label, days: sched.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', start: q.start, anchor: q.anchorUnix ? String(q.anchorUnix) : '', qbo_class: prog.qbo, source: 'proworld-backend', by: parent.by };
   if (sib) { meta.sibling = String(sib); meta.coupon = coupon; }
+  let promoCoupon = '';
+  if (promo && (promo.lasts === 'always' || !firstIsToday)) { try { promoCoupon = await promoPlanCoupon(stripe, promo); } catch (e) { throw S.err(409, 'promo', 'The code could not be applied right now. Nothing was charged. Ask Admin.'); } }
+  if (promo) { meta.promo = promo.code; meta.promo_lasts = promo.lasts; if (promoCoupon) meta.promo_coupon = promoCoupon; }
+  const planDisc = [sib ? { coupon } : null, promoCoupon ? { coupon: promoCoupon } : null].filter(Boolean);
+  const promoLabel = promo ? `Promo code ${promo.code}: ${promo.words}, ${promo.lasts === 'always' ? 'on every charge of this plan' : 'on the first payment only'}` : '';
   if (sibMissed) meta.needs_review = sibMissed;
   const description = `${prog.short} · ${plan.label}${sched.length && plan.days < prog.days.length ? ' · ' + sched.join('/') : ''} · ${playerName}`;
   const rules = CAL.RULES.late_policy;
   const late = q.mode === 'cycle' ? '' : ' If a payment does not go through, we contact you.';   // owners, Dec 18, 2026: no late fee, no automatic pause or release
-  const submit = `${q.dueCents > 0 ? 'Due today: ' + q.lines[0].label : q.lines[0].label}. ${q.then}${sib ? ` ${sibLabel}: every charge of this plan is ${sib}% lower than the price shown.` : ''}${late}`.slice(0, 1190);
-  return { parent, playerName, prog, plan, price, q, customer, sib, coupon, sibLabel, off, meta, description, submit };
+  const submit = `${q.dueCents > 0 ? 'Due today: ' + q.lines[0].label : q.lines[0].label}. ${q.then}${sib ? ` ${sibLabel}: every charge of this plan is ${sib}% lower than the price shown.` : ''}${promo ? ` ${promoLabel}.` : ''}${late}`.slice(0, 1190);
+  return { parent, playerName, prog, plan, price, q, customer, sib, coupon, sibLabel, off, sibOff, promo, promoLabel, planDisc, meta, description, submit };
 }
 async function createMonthlySession(stripe, body, opts) {
-  const { playerName, prog, price, q, customer, sib, coupon, sibLabel, off, meta, description, submit } = await monthlyPrep(stripe, body, opts);
+  const { playerName, prog, price, q, customer, sib, sibLabel, off, sibOff, promo, promoLabel, planDisc, meta, description, submit } = await monthlyPrep(stripe, body, opts);
+  /* Stripe's payment page takes one discount. A plan that starts with nothing due today and has both the sibling discount and a code on the plan cannot be opened there. */
+  if (q.mode !== 'charge' && planDisc.length > 1) throw S.err(409, 'promo', 'This code and the sibling discount cannot both go on the payment page. Pay with the card on file, or ask Admin to apply the code. Nothing was charged.');
   const common = {
     customer: customer.id,
     customer_update: { name: 'auto', address: 'auto' },
@@ -172,7 +185,7 @@ async function createMonthlySession(stripe, body, opts) {
       mode: 'payment',
       line_items: [{ price_data: { currency: 'usd', product: firstProduct, unit_amount: off(q.dueCents) }, quantity: 1 }],
       payment_intent_data: { setup_future_usage: 'off_session', description: `${prog.short} · ${q.lines[0].label} · ${playerName}`.slice(0, 1000), metadata: meta },
-      invoice_creation: { enabled: true, invoice_data: { description: `${description} — ${q.lines[0].label}${sib ? ' — ' + sibLabel + ' applied' : ''}`.slice(0, 1500), metadata: meta } },
+      invoice_creation: { enabled: true, invoice_data: { description: `${description} — ${q.lines[0].label}${sib ? ' — ' + sibLabel + ' applied' : ''}${promo ? ' — ' + promoLabel : ''}`.slice(0, 1500), metadata: meta } },
       metadata: Object.assign({ price: price.id, description }, meta)
     }, common), { idempotencyKey: body.idempotency ? 'enroll_' + S.clean(body.idempotency, 60) : undefined });
   } else if (q.mode === 'cycle') {
@@ -180,7 +193,7 @@ async function createMonthlySession(stripe, body, opts) {
     session = await openCheckout(stripe, Object.assign({
       mode: 'subscription',
       line_items: [{ price: price.id, quantity: 1 }],
-      ...(sib ? { discounts: [{ coupon }] } : {}),
+      ...(planDisc.length ? { discounts: planDisc } : {}),
       subscription_data: { description, metadata: meta },
       metadata: Object.assign({ price: price.id, description }, meta)
     }, common), { idempotencyKey: body.idempotency ? 'enroll_' + S.clean(body.idempotency, 60) : undefined });
@@ -189,12 +202,12 @@ async function createMonthlySession(stripe, body, opts) {
     session = await openCheckout(stripe, Object.assign({
       mode: 'subscription',
       line_items: [{ price: price.id, quantity: 1 }],
-      ...(sib ? { discounts: [{ coupon }] } : {}),
+      ...(planDisc.length ? { discounts: planDisc } : {}),
       subscription_data: { billing_cycle_anchor: q.anchorUnix, proration_behavior: 'none', description, metadata: meta },
       metadata: Object.assign({ price: price.id, description }, meta)
     }, common), { idempotencyKey: body.idempotency ? 'enroll_' + S.clean(body.idempotency, 60) : undefined });
   }
-  return { url: session.url, id: session.id, quote: Object.assign({ lines: q.lines, dueCents: off(q.dueCents), then: q.then, startLabel: q.startLabel, anchor: q.anchor, mode: q.mode }, sib ? { discount: { label: sibLabel, percent: sib, offCents: q.dueCents - off(q.dueCents) } } : {}) };
+  return { url: session.url, id: session.id, quote: Object.assign({ lines: q.lines, dueCents: off(q.dueCents), then: q.then, startLabel: q.startLabel, anchor: q.anchor, mode: q.mode }, sib ? { discount: { label: sibLabel, percent: sib, offCents: q.dueCents - sibOff(q.dueCents) } } : {}, promo ? { promo: { code: promo.code, words: promo.words, lasts: promo.lasts, offCents: sibOff(q.dueCents) - off(q.dueCents) } } : {}) };
 }
 
 /* Enrolling with the card on file, inside the app (Dec 17, 2026, brief c-1; F-100, F-21, F-30): a signed-in parent with a card on
@@ -207,7 +220,7 @@ async function createMonthlySession(stripe, body, opts) {
 async function payMonthlyOnFile(stripe, body, opts, card) {
   if (!card || !card.pm || !card.customer) throw S.err(409, 'no_card', 'There is no card on file. Use the secure payment page.');
   if (body.authorize !== true) throw S.err(400, 'authorize', 'The monthly charge must be authorized.');
-  const { parent, playerName, prog, plan, price, q, customer, sib, coupon, sibLabel, off, meta, description } = await monthlyPrep(stripe, body, opts);
+  const { parent, playerName, prog, plan, price, q, customer, sib, sibLabel, off, sibOff, promo, planDisc, meta, description } = await monthlyPrep(stripe, body, opts);
   if (customer.id !== card.customer) throw S.err(409, 'no_card', 'The card on file belongs to another account. Use the secure payment page.');
   /* One tap makes a plan, so a second tap, or the page opened again, must never make a second one (Dec 17, 2026): a child who already
      has a running plan in this program is refused before anything is charged. A canceled plan does not count: the child can come back. */
@@ -221,7 +234,7 @@ async function payMonthlyOnFile(stripe, body, opts, card) {
       return S.err(402, /authentication|requires_action/.test(c) ? 'card_check' : 'declined', /authentication|requires_action/.test(c) ? 'Your bank wants to confirm this card. Use the secure payment page.' : 'Your card was declined. Try another card.'); }
     return e; };
   const m2 = Object.assign({}, meta, { paid_with: 'card-on-file' }); let pi = null, sub = null; const due = off(q.dueCents);
-  const planParams = { customer: customer.id, items: [{ price: price.id, quantity: 1 }], default_payment_method: card.pm, ...(sib ? { discounts: [{ coupon }] } : {}), description, payment_settings: { payment_method_types: ['card'], save_default_payment_method: 'on_subscription' } };
+  const planParams = { customer: customer.id, items: [{ price: price.id, quantity: 1 }], default_payment_method: card.pm, ...(planDisc.length ? { discounts: planDisc } : {}), description, payment_settings: { payment_method_types: ['card'], save_default_payment_method: 'on_subscription' } };
   if (due > 0) await dupGuard(stripe, body, customer.id, due, playerName);
   if (q.mode === 'charge') {
     try { pi = await stripe.paymentIntents.create({ amount: due, currency: 'usd', customer: customer.id, payment_method: card.pm, payment_method_types: ['card'], confirm: true, description: `${prog.short} · ${q.lines[0].label} · ${playerName}`.slice(0, 1000), metadata: m2, receipt_email: parent.email }, { idempotencyKey: idem ? 'enrollpay_' + idem : undefined }); }
@@ -236,11 +249,12 @@ async function payMonthlyOnFile(stripe, body, opts, card) {
   }
   const id = pi ? 'app_' + pi.id : 'app_' + sub.id;
   try { if (!(customer.invoice_settings && customer.invoice_settings.default_payment_method)) await stripe.customers.update(customer.id, { invoice_settings: { default_payment_method: card.pm } }); } catch (e) { /* the plan has the card */ }
+  if (promo && opts && opts.promo && opts.promo.redeem) { try { await opts.promo.redeem(promo.code, { player: playerName, email: parent.email }); } catch (e) { /* enrolled with the code; the count misses one */ } }
   const paid = q.mode === 'charge' ? due : q.mode === 'cycle' ? off(plan.monthly * 100) : 0;
   /* shaped like a finished Checkout, so the roster, the messages and the consent follow the one path */
   const session = { id, object: 'app.payment', status: 'complete', mode: q.mode === 'charge' ? 'payment' : 'subscription', payment_status: 'paid', amount_total: paid, customer: customer.id, customer_details: { email: parent.email, name: parent.name, phone: parent.phone }, subscription: sub.id, payment_intent: pi ? pi.id : null, metadata: Object.assign({ price: price.id, description }, m2) };
   return { id, session, sub, paid, card: { brand: card.brand, last4: card.last4 }, player: playerName, enrollment: enrollmentOf(sub, m2),
-    quote: Object.assign({ lines: q.lines, dueCents: due, then: q.then, startLabel: q.startLabel, mode: q.mode }, sib ? { discount: { label: sibLabel, percent: sib } } : {}) };
+    quote: Object.assign({ lines: q.lines, dueCents: due, then: q.then, startLabel: q.startLabel, mode: q.mode }, sib ? { discount: { label: sibLabel, percent: sib } } : {}, promo ? { promo: { code: promo.code, words: promo.words, lasts: promo.lasts, offCents: sibOff(q.dueCents) - due } } : {}) };
 }
 
 /* The customized plan (owner, Dec 16, 2026): a pro or high-level player has a schedule and a price the academy sets for them:
@@ -319,7 +333,7 @@ async function ensureEnrollment(stripe, session, log) {
   await stripe.customers.update(customer, { invoice_settings: { default_payment_method: pm } });   // one-off charges on file use the same card
   const sub = await stripe.subscriptions.create({
     customer, items: [{ price: price.id, quantity: 1 }], default_payment_method: pm,
-    ...(m.coupon && m.sibling ? { discounts: [{ coupon: m.coupon }] } : {}),
+    ...((m.coupon && m.sibling) || m.promo_coupon ? { discounts: [m.coupon && m.sibling ? { coupon: m.coupon } : null, m.promo_coupon ? { coupon: m.promo_coupon } : null].filter(Boolean) } : {}),
     billing_cycle_anchor: anchor, proration_behavior: 'none',
     description: m.description || `${prog.short} · ${plan.label} · ${m.player || ''}`,
     metadata: meta,
@@ -462,7 +476,22 @@ async function promoFor(body, opts, total) {
   if (r.payCents < MIN_CHARGE_CENTS) throw S.err(400, 'promo', 'With this code nothing is left to pay, and a card cannot be charged $0. Ask Admin to book it. Nothing was charged.');
   return r;
 }
-const PROMO_ONLY = 'A promo code works on packs, single sessions and camps. For a monthly plan or the semester, ask Admin to apply it. Nothing was charged.';
+const PROMO_ONLY = 'A promo code does not work on the semester price. Ask Admin to apply it. Nothing was charged.';
+async function promoMonthly(body, opts) {
+  const code = S.clean(body && body.promo, 30); if (!code) return null;
+  if (!opts || !opts.promo || !opts.promo.check) throw S.err(400, 'promo', 'Promo codes cannot be used here. Ask Admin. Nothing was charged.');
+  const r = await opts.promo.check(code, null);
+  if (!r || !r.ok) throw S.err(400, 'promo', ((r && r.message) || 'That code does not work.') + ' Nothing was charged.');
+  if (!(Number(r.value) > 0)) return null;
+  return { code: r.code, kind: r.kind === 'percent' ? 'percent' : 'amount', value: Number(r.value), words: r.words, lasts: r.lasts === 'always' ? 'always' : 'once' };
+}
+/* One Stripe coupon per code and length, made the first time it is needed (the sibling discount works the same way). */
+async function promoPlanCoupon(stripe, promo) {
+  const id = ('promo_' + promo.code + '_' + promo.lasts + '_' + promo.kind + String(promo.value).replace('.', 'p')).toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 60);
+  try { const c = await stripe.coupons.retrieve(id); if (c && c.valid !== false) return id; } catch (e) { /* not made yet */ }
+  await stripe.coupons.create(Object.assign({ id, duration: promo.lasts === 'always' ? 'forever' : 'once', name: ('Promo ' + promo.code).slice(0, 40), metadata: { kind: 'promo', code: promo.code, source: 'proworld-backend' } }, promo.kind === 'percent' ? { percent_off: promo.value } : { amount_off: Math.round(promo.value * 100), currency: 'usd' }));
+  return id;
+}
 async function dupGuard(stripe, body, customerId, cents, playerName) {
   if (body && body.again === true) return;
   let hit = null;

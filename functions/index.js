@@ -197,7 +197,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
     if (route === 'POST /custom-request') { const out = await FAMILY.customRequest(ctx.db, req.body || {}); logger.info('custom program request', { id: out.id || '' }); return send(res, 200, { ok: true }); }
     if (route === 'POST /checkout') {
       const stripe = S.stripeFor(key); const b = req.body || {};
-      const out = b.kind === 'monthly' ? await CHECKOUT.createMonthlySession(stripe, b, await siblingOpts(ctx.db)) : await CHECKOUT.createOneTimeSession(stripe, b, Object.assign({}, await siblingOpts(ctx.db), { promo: promoOpts(ctx.db) }));
+      const out = b.kind === 'monthly' ? await CHECKOUT.createMonthlySession(stripe, b, Object.assign({}, await siblingOpts(ctx.db), { promo: promoOpts(ctx.db) })) : await CHECKOUT.createOneTimeSession(stripe, b, Object.assign({}, await siblingOpts(ctx.db), { promo: promoOpts(ctx.db) }));
       logger.info('checkout session', { id: out.id, kind: b.kind, program: b.program, by: b.by || 'enroll' });
       try { if (out.id) await CARE.stash(ctx.db, out.id, b.care); } catch (e) { logger.error('care note not kept', { id: out.id }); }   // F-24: waits for the payment, then goes on the player
       if (out.trial) {                                                          // a free session: no Stripe session to come back for — the try-out is filed now
@@ -220,13 +220,14 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
     }
     if (route === 'GET /checkout/status') { const stripe = S.stripeFor(key); const st = await CHECKOUT.sessionStatus(stripe, String(req.query.s || ''), log, ctx);
       /* a paid Checkout that used a promo code counts one use, once (the thank-you page can be opened again) */
-      if (st && st.promo && st.paymentStatus === 'paid') { try { const ref = ctx.db.doc('promoUses/' + String(req.query.s).slice(0, 200)); if (!(await ref.get()).exists) { await ref.set({ code: st.promo, at: Date.now() }); await promoOpts(ctx.db).redeem(st.promo, { player: st.player, email: st.email }); } } catch (e) { logger.warn('promo use not counted', { message: e && e.message }); } }
+      if (st && st.promo && (st.paymentStatus === 'paid' || (st.status === 'complete' && st.paymentStatus === 'no_payment_required'))) { try { const ref = ctx.db.doc('promoUses/' + String(req.query.s).slice(0, 200)); if (!(await ref.get()).exists) { await ref.set({ code: st.promo, at: Date.now() }); await promoOpts(ctx.db).redeem(st.promo, { player: st.player, email: st.email }); } } catch (e) { logger.warn('promo use not counted', { message: e && e.message }); } }
       return send(res, 200, st); }
     if (route === 'POST /promo/check') {
       /* the code box on /enroll: does the code work today, and what is left to pay. Guessing is slowed: 15 tries in ten minutes per visitor. */
       const b = req.body || {}; const ip = String(req.ip || (req.headers['x-forwarded-for'] || '').split(',')[0] || 'x'); const now = Date.now(); const t = (promoTries.get(ip) || []).filter((x) => now - x < 600000); t.push(now); promoTries.set(ip, t); if (promoTries.size > 5000) promoTries.clear();
       if (t.length > 15) return send(res, 429, { ok: false, message: 'Too many tries. Wait ten minutes, or ask Admin.' });
-      if (b.kind === 'monthly' || b.kind === 'semester' || b.kind === 'trial') return send(res, 200, { ok: false, message: b.kind === 'trial' ? 'The trial session is free already.' : CHECKOUT.PROMO_ONLY.replace(' Nothing was charged.', '') });
+      if (b.kind === 'semester' || b.kind === 'trial') return send(res, 200, { ok: false, message: b.kind === 'trial' ? 'The trial session is free already.' : CHECKOUT.PROMO_ONLY.replace(' Nothing was charged.', '') });
+      if (b.kind === 'monthly') { const r = await promoOpts(ctx.db).check(S.clean(b.code, 30), null); if (!r.ok) return send(res, 200, { ok: false, message: r.message }); const lasts = r.lasts === 'always' ? 'always' : 'once'; return send(res, 200, { ok: true, monthly: true, code: r.code, words: r.words, kind: r.kind, value: r.value, lasts, lastsWords: lasts === 'always' ? 'on every charge of this plan' : 'on the first payment only' }); }
       let cents = 0; for (const it of (Array.isArray(b.items) ? b.items.slice(0, 10) : [])) { const line = CAT.oneTimeLines()[S.clean(it.lookup, 80)]; if (!line || line.kind === 'trial' || line.kind === 'semester') return send(res, 200, { ok: false, message: CHECKOUT.PROMO_ONLY.replace(' Nothing was charged.', '') }); cents += Math.round(line.price * 100) * Math.max(1, Math.min(20, parseInt(it.qty, 10) || 1)); }
       if (!(cents > 0)) return send(res, 200, { ok: false, message: 'Pick what you are buying first.' });
       const r = await promoOpts(ctx.db).check(S.clean(b.code, 30), cents);
@@ -302,7 +303,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         if (body.kind !== 'monthly' && body.kind !== 'items') throw S.err(400, 'kind', 'This is paid on the secure payment page.');
         if (acting) throw S.err(403, 'viewing', 'Viewing as the client: a card is not charged from here.');
         const card = await S.cardOnFile(stripe, who.email);
-        const out = body.kind === 'items' ? await CHECKOUT.payOneTimeOnFile(stripe, body, card, { promo: promoOpts(ctx.db) }) : await CHECKOUT.payMonthlyOnFile(stripe, body, await siblingOpts(ctx.db), card);
+        const out = body.kind === 'items' ? await CHECKOUT.payOneTimeOnFile(stripe, body, card, { promo: promoOpts(ctx.db) }) : await CHECKOUT.payMonthlyOnFile(stripe, body, Object.assign({}, await siblingOpts(ctx.db), { promo: promoOpts(ctx.db) }), card);
         logger.info('enroll paid with the card on file', { id: out.id, program: S.clean(b.program, 40), by: who.email, cents: out.paid });
         const ans = { ok: true, status: 'complete', paid: out.paid, player: out.player, enrollment: out.enrollment || null, what: out.what || '', lines: body.kind === 'items' ? out.quote.lines : undefined, card: out.card, quote: out.quote };
         try { await CARE.stash(ctx.db, out.session.id, b.care); } catch (e) { logger.error('care note not kept', { id: out.id }); }

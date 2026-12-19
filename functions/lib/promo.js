@@ -12,6 +12,9 @@ const money = (n) => '$' + (Number.isInteger(n) ? String(n) : n.toFixed(2));
 const norm = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
 const canRead = (who) => !!(who && (who.owner || who.admin || who.billing || who.role === 'desk'));
 
+/* Owner, Dec 19, 2026: a code is made on the go for one time, or as an ongoing discount for a player. `lasts`: 'once' (the default:
+   one purchase, or the first payment of a monthly plan) or 'always' (every charge of the monthly plan it is used on). */
+const lastsOf = (d) => (d && d.lasts === 'always' ? 'always' : 'once');
 function wordsOf(d) { const v = Number(d && d.value) || 0; return d && d.kind === 'percent' ? v + '% off' : money(v) + ' off'; }
 /* pure: where a code stands on a day */
 function stateOf(d, today) {
@@ -21,7 +24,7 @@ function stateOf(d, today) {
   if (d.maxUses && (Number(d.uses) || 0) >= d.maxUses) return 'used_up';
   return 'running';
 }
-const view = (d, today) => ({ code: d.code, kind: d.kind, value: d.value, words: wordsOf(d), expires: d.expires, maxUses: d.maxUses || null, uses: Number(d.uses) || 0, note: d.note || '', state: stateOf(d, today),
+const view = (d, today) => ({ code: d.code, kind: d.kind, value: d.value, words: wordsOf(d), lasts: lastsOf(d), lastsWords: lastsOf(d) === 'always' ? 'every month' : 'one time', expires: d.expires, maxUses: d.maxUses || null, uses: Number(d.uses) || 0, note: d.note || '', state: stateOf(d, today),
   madeBy: d.madeByName || d.madeBy || '', madeAt: d.madeAt || 0, endedBy: d.endedByName || d.endedBy || '', endedAt: d.endedAt || 0 });
 
 async function list(db, today) {
@@ -44,7 +47,7 @@ async function add(db, who, body, today) {
   let maxUses = null; if (body.maxUses !== '' && body.maxUses != null) { maxUses = Math.floor(Number(body.maxUses)); if (!(maxUses >= 1)) throw S.err(400, 'maxUses', 'The number of uses is 1 or more, or left empty for no limit.'); }
   const ref = db.doc('promoCodes/' + code); const had = await ref.get();
   if (had.exists) throw S.err(409, 'code', 'That code exists already. Pick another, or end the old one and use a new name.');
-  const doc = { code, kind, value, expires, maxUses, uses: 0, note: S.clean(body.note, 200), madeBy: who.email, madeByName: who.name || who.email, madeAt: Date.now() };
+  const doc = { code, kind, value, lasts: body.lasts === 'always' ? 'always' : 'once', expires, maxUses, uses: 0, note: S.clean(body.note, 200), madeBy: who.email, madeByName: who.name || who.email, madeAt: Date.now() };
   await ref.set(doc);
   return { ok: true, code: view(doc, today) };
 }
@@ -65,7 +68,7 @@ async function check(db, raw, today, cents) {
   const s = await db.doc('promoCodes/' + code).get(); if (!s.exists) return { ok: false, why: 'unknown', message: 'That code is not known.' };
   const d = s.data() || {}; const st = stateOf(d, today);
   if (st !== 'running') return { ok: false, why: st, message: st === 'expired' ? 'That code is past its last day.' : st === 'used_up' ? 'That code has been used the number of times it allows.' : 'That code is no longer in use.' };
-  const out = { ok: true, code, kind: d.kind, value: d.value, words: wordsOf(d), expires: d.expires };
+  const out = { ok: true, code, kind: d.kind, value: d.value, words: wordsOf(d), lasts: lastsOf(d), expires: d.expires };
   if (cents != null) { const c = Math.max(0, Math.round(Number(cents) || 0)); const off = d.kind === 'percent' ? Math.round(c * d.value / 100) : Math.min(c, Math.round(d.value * 100)); out.offCents = off; out.payCents = c - off; }
   return out;
 }
