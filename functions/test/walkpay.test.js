@@ -64,7 +64,7 @@ test('owner, Dec 19: a drop-in walk-in with a card on file is charged that eveni
     contact: async (w) => (w.pid === 'p9' ? { email: 'testfamily@proworldacademy.com', name: 'Daniel Marlowe', program: 'afterschool' } : { email: 'parent@example.com', name: 'Dana Sample', program: 'afterschool' }),
     charge: async (x) => { charges.push(x); return { id: 'pi_' + charges.length, status: 'succeeded', amount: x.test ? x.testCents : 12500 }; } });
   for (const id of ['a', 'sw', 'tf']) await WP.prepare(db, id, d);          // the coach added them today: the parents were told
-  assert.match(d.log.mail[0].subject, /joined a session today/);
+  assert.match(d.log.mail[0].subject, /joined a session/);
   const out = await WP.chargeDue(db, d, today);
   assert.equal(out.charged, 2); assert.deepEqual(charges.map((c) => c.key).sort(), ['walkin_a', 'walkin_tf']); assert.equal(out.cents, 12500 + 100, 'the App Testing family pays the $1 test amount');
   const a = (await db.doc('coachWalkins/a').get()).data(); assert.equal(a.status, 'billed'); assert.equal(a.billedBy, 'auto charge'); assert.equal(a.pay.intent, 'pi_1');
@@ -85,4 +85,11 @@ test('a family not yet billed in the app (the owners\' switch is off) gets no li
   const a = await WP.prepare(db, 'a', off); assert.equal(off.log.mail.length, 0); assert.deepEqual(a.sent, []); assert.equal(a.card, 'on_file'); assert.match(a.why, /not billed in the app yet/); assert.equal(a.inApp, false);
   const none = deps({ inApp: async () => false }); await WP.prepare(db, 'b', none); assert.equal(none.log.mail.length, 0, 'no card and the switch off: no payment link either');
   const out = await WP.chargeDue(db, off, '2026-12-19'); assert.equal(out.charged, 0); assert.equal(charges.length, 0);
+});
+
+test('a drop-in posted for an earlier day tells the parent which day it was, not "today"', async () => {
+  const db = fakeDb({ 'coachWalkins/y': walk({ date: '2026-12-18' }) }); const d = deps({ card: async () => ({ customer: 'c', pm: 'p' }) });
+  await WP.prepare(db, 'y', d, { today: '2026-12-19' }); assert.match(d.log.mail[0].text, /was added to the Fri, Dec 18 Afterschool session/); assert.doesNotMatch(d.log.mail[0].text, /today's/); assert.equal(d.log.mail[0].subject, 'ProWorld: Leo joined a session');
+  const db2 = fakeDb({ 'coachWalkins/t': walk({ date: '2026-12-18' }) }); const d2 = deps({ card: async () => ({ customer: 'c', pm: 'p' }) });
+  await WP.prepare(db2, 't', d2, { today: '2026-12-18' }); assert.match(d2.log.mail[0].text, /was added to today's Afterschool session/); assert.equal(d2.log.mail[0].subject, 'ProWorld: Leo joined a session today');
 });

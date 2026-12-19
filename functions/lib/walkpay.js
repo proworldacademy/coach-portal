@@ -75,9 +75,11 @@ async function prepare(db, wid, deps, opts) {
   /* Card on file (owner, Dec 19, 2026): the card is charged this evening by itself, so the parent is told now, while a mistake can still be undone. */
   if (d && card === 'on_file' && AUTO.auto_charge === true && w.swap !== true && !sent.includes('notice')) {
     const kid = first(w.name); const amt = isTest(email) ? AUTO.test_charge_usd || 1 : d.price;
-    const line = `${kid} was added to today's ${d.programName} session${w.from ? ' (' + w.from + (w.to ? ' to ' + w.to : '') + ')' : ''} as a drop-in: ${money(amt)}. Your card on file is charged this evening.`;
-    try { if (deps.mail) await deps.mail({ to: email, subject: `ProWorld: ${kid} joined a session today`, text: `Hello${c.name ? ' ' + first(c.name) : ''},\n\n${line}\n\nA walk-in needs the OK of your child's coach or a director first. If this was not meant, tell Admin today at ${PHONE} and it is taken off before the charge.\n\nProWorld Academy\nIndividually built. Fully connected.` }); sent.push('notice'); pay.sentAt = Date.now(); } catch (e) { pay.mailError = String((e && e.message) || e).slice(0, 160); }
-    try { if (deps.tell) await deps.tell(email, { title: `${kid} joined a session today`, body: line, url: '/family#billing', tag: 'walkin' }); } catch (e) { /* the e-mail is the one that counts */ }
+    /* Admin can post yesterday's list today (App Testing, Dec 19): the parent is told which day it was, not "today" */
+    const todayET = opts.today || new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date()); const isToday = !w.date || w.date === todayET;
+    const line = `${kid} was added to ${isToday ? "today's" : 'the ' + dayWords(w.date)} ${d.programName} session${w.from ? ' (' + w.from + (w.to ? ' to ' + w.to : '') + ')' : ''} as a drop-in: ${money(amt)}. Your card on file is charged this evening.`;
+    try { if (deps.mail) await deps.mail({ to: email, subject: `ProWorld: ${kid} joined a session${isToday ? ' today' : ''}`, text: `Hello${c.name ? ' ' + first(c.name) : ''},\n\n${line}\n\nA walk-in needs the OK of your child's coach or a director first. If this was not meant, tell Admin today at ${PHONE} and it is taken off before the charge.\n\nProWorld Academy\nIndividually built. Fully connected.` }); sent.push('notice'); pay.sentAt = Date.now(); } catch (e) { pay.mailError = String((e && e.message) || e).slice(0, 160); }
+    try { if (deps.tell) await deps.tell(email, { title: `${kid} joined a session${isToday ? ' today' : ''}`, body: line, url: '/family#billing', tag: 'walkin' }); } catch (e) { /* the e-mail is the one that counts */ }
   }
   pay.sent = sent;
   await ref.set({ card, cardAt: Date.now(), inApp: !!email, pay }, { merge: true });
