@@ -7,7 +7,8 @@
    The front desk, administrators and whoever holds Billing can write a line down; it waits for an owner. An owner who writes
    it approves it in the same step. Only an owner approves, declines or ends a line. Nothing is ever deleted: an ended line
    stays in the register with who ended it and why.
-   THIS IS STILL A RECORD ONLY. Nothing here reads or writes Stripe, and no charge changes because a line exists.
+   THIS FILE IS A RECORD ONLY. Nothing here reads or writes the payment account, and no charge changes because a line exists.
+   Step 3 of 3 lives in lib/discountplan.js: an owner puts an approved line on the player's plan; this file only shows that it is there.
    Step 2 of 3 (invoiceLine): for a line that is waiting or running, the register also says what it WOULD read on the invoice:
    the named line, the amount off, what the family pays each month and how many charges on the 1st it covers, worked out from
    the monthly price on the player's own plan. It is a preview for the owners; putting it on the plan in Stripe is the last step. */
@@ -125,7 +126,8 @@ async function list(db, today, player) {
   const plans = {}; for (const id of Array.from(new Set(rows.filter((d) => KINDS[d.kind] && ['waiting', 'running', 'ending_soon'].includes(stateOf(d, today))).map((d) => d.player).filter(Boolean)))) {
     try { const s = await db.doc('players/' + id).get(); const en = (s.exists && (s.data() || {}).enroll) || {}; plans[id] = en.subscription ? Number(en.monthly) || 0 : 0; } catch (e) { plans[id] = null; }
   }
-  const preview = (d) => { const st = stateOf(d, today); if (!['waiting', 'running', 'ending_soon'].includes(st) || plans[d.player] == null) return null; const x = invoiceLine(d, plans[d.player], today); return x.text ? x : null; };
+  const onPlan = (d) => (d.applied && d.applied.coupon && !d.applied.removedAt ? d.applied : null);
+  const preview = (d) => { const st = stateOf(d, today); const a = onPlan(d); if (a) return ['running', 'ending_soon'].includes(st) ? { ok: true, on: true, off: a.off, pays: a.pays, charges: a.charges, first: a.first, last: a.last, text: `${d.name || 'Discount'}, ${money(a.off)} off. Pays ${money(a.pays)} a month, for ${a.charges === 1 ? '1 charge (' + day1(a.first) + ')' : a.charges + ' charges (' + day1(a.first) + ' to ' + day1(a.last) + ')'}. Put on the plan by ${a.byName || 'an owner'}.` } : null; if (!['waiting', 'running', 'ending_soon'].includes(st) || plans[d.player] == null) return null; const x = invoiceLine(d, plans[d.player], today); return x.text ? x : null; };
   const out = rows.filter((d) => KINDS[d.kind]).map((d) => ({ invoice: preview(d), id: d.id, player: d.player || '', name: d.playerName || '', discount: d.name || '', kind: d.kind, value: Number(d.value) || 0, words: wordsOf(d), ends: d.ends || '', note: d.note || '',
     state: stateOf(d, today), daysLeft: d.ends && today ? daysBetween(today, d.ends) : null, askedBy: d.askedByName || '', approvedBy: d.status === 'approved' || d.status === 'ended' ? (d.decidedByName || '') : '', endedBy: d.endedByName || '', endedNote: d.endedNote || '' }));
   const rank = { waiting: 0, expired: 1, ending_soon: 2, running: 3, declined: 4, ended: 5 };
