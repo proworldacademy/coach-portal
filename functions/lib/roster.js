@@ -267,8 +267,10 @@ async function tell(db, step, p, extra) {
   const month = extra.month || '';
   const out = { coaches: false, desk: false, family: false };
   if (step === 'failed') {
-    out.desk = await NOTIFY.slack(db, 'desk', `Payment failed: ${name} — ${month} tuition`, [`*Payment failed: ${name}* — ${month} tuition${prog ? ' · ' + prog : ''} ${money(extra.cents || 0)}`, 'Stripe retries the card on its own; the $50 late fee applies on the 6th, hold on the 10th.', extra.url ? `<${extra.url}|Invoice>` : '']);
-    out.family = await NOTIFY.text(db, extra.phone, `ProWorld Academy: the ${month} payment for ${first}'s ${prog || 'program'} (${money(extra.cents || 0)}) didn't go through.${url} Please sort it out by the 5th to avoid the $50 late fee.`);
+    /* the words follow the late policy (owners, Dec 18, 2026: no late fee, nothing pauses by itself); a fee is named only while one is set */
+    const L = CAL.RULES.late_policy || {}; const fee = L.late_fee_usd > 0;
+    out.desk = await NOTIFY.slack(db, 'desk', `Payment failed: ${name} — ${month} tuition`, [`*Payment failed: ${name}* — ${month} tuition${prog ? ' · ' + prog : ''} ${money(extra.cents || 0)}`, fee ? `Stripe retries the card on its own; the $${L.late_fee_usd} late fee applies on the ${L.late_fee_day}th, hold on the ${L.suspend_day}th.` : 'Stripe retries the card on its own. No late fee and nothing pauses by itself: the family was told, Admin follows up.', extra.url ? `<${extra.url}|Invoice>` : '']);
+    out.family = await NOTIFY.text(db, extra.phone, `ProWorld Academy: the ${month} payment for ${first}'s ${prog || 'program'} (${money(extra.cents || 0)}) didn't go through.${url} ${fee ? `Please sort it out by the ${L.grace_until_day}th to avoid the $${L.late_fee_usd} late fee.` : `Questions: ${NOTIFY.FRONT_DESK}.`}`);
   } else if (step === 'late_fee') {
     out.desk = await NOTIFY.slack(db, 'desk', `Late fee: ${name} — ${month} tuition`, [`*Late fee added: ${name}* — ${month} tuition${prog ? ' · ' + prog : ''} still unpaid after the 5th · $50`, 'Training pauses on the 10th if it stays unpaid.', extra.url ? `<${extra.url}|Invoice>` : '']);
     out.family = await NOTIFY.text(db, extra.phone, `ProWorld Academy: ${first}'s ${month} tuition (${money(extra.cents || 0)}) was not received by the 5th, so a $50 late fee was added.${url} Training pauses on the 10th if it is still unpaid.`);

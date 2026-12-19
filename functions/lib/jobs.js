@@ -26,6 +26,28 @@ async function phoneOf(stripe, customerId) {
   try { const c = await stripe.customers.retrieve(customerId); return { phone: c.phone || '', name: c.name || '', email: c.email || '' }; } catch (e) { return { phone: '', name: '', email: '' }; }
 }
 
+/* What the parent reads when a plan's charge did not go through: one e-mail and one line behind the bell (with a push). The words
+   follow the late policy in billing-rules.json: with no late fee (owners, Dec 18, 2026) no fee and no pause is mentioned. */
+const SITE = 'https://proworld-coach-portal.web.app';
+const ADMIN_PHONE = '(561) 403-0008';
+const usd = (c) => '$' + ((c || 0) / 100).toFixed(2).replace(/\.00$/, '');
+function failedWords(x) {
+  x = x || {}; const kid = String(x.player || '').trim().split(/\s+/)[0] || 'your player'; const parent = String(x.parent || '').trim().split(/\s+/)[0];
+  const what = `The ${x.month ? x.month + ' ' : ''}payment for ${kid}'s ${x.program || 'program'} (${usd(x.cents)}) did not go through.`;
+  const fee = LATE.late_fee_usd > 0 ? `Please pay by the ${LATE.grace_until_day}th to avoid the $${LATE.late_fee_usd} late fee.` : 'There is no late fee.';
+  const text = `Hello${parent ? ' ' + parent : ''},\n\n${what} The card is tried again automatically.\n\nTo pay now or use another card, open Billing in the app:\n${SITE}/family#billing\n${x.url ? '\nOr pay the invoice here:\n' + x.url + '\n' : ''}\n${fee} Questions? Reply to this e-mail or call Admin at ${ADMIN_PHONE}.\n\nProWorld Academy\nIndividually built. Fully connected.`;
+  return { subject: `ProWorld: the payment for ${kid} did not go through`, text, title: `Payment for ${kid} did not go through`, body: `${what} Open Billing to pay or use another card. ${fee}`, url: '/family#billing', tag: 'payment' };
+}
+function tellFamilyOf(db) {
+  return async (email, m) => {
+    const out = { mail: false, bell: false };
+    try { await require('./mail').send(db, { to: email, subject: m.subject, text: m.text }); out.mail = true; } catch (e) { /* the bell line still goes */ }
+    try { await require('./push').send(db, [email], m); } catch (e) { /* no phone on */ }
+    try { await require('./notices').personal(db, email, m); out.bell = true; } catch (e) { /* the e-mail is the one that counts */ }
+    return out;
+  };
+}
+
 /* 0. Paid checkouts of the last two weeks: the plan behind a paid start month, then the roster + the messages (all idempotent). */
 async function convertPaidEnrollments(stripe, today, log, ctx) {
   log = log || (() => {}); ctx = ctx || {};
@@ -154,6 +176,9 @@ async function applyLatePolicy(stripe, today, log, ctx) {
       if (age >= 1 && !meta.failed_notice) {
         // the 2nd: the 1st's charge did not go through (Stripe keeps retrying the card on its own)
         if (ctx.db) await ROSTER.tell(ctx.db, 'failed', player, words);
+        /* The parent is told by e-mail and behind the bell too (App Testing, Dec 19, 2026: an unpaid test invoice brought no e-mail).
+           Until now the family only got a text, which needs texts switched on and a phone on the Stripe customer. */
+        if (ctx.db && family && family.email) { try { await (ctx.tellFamily || tellFamilyOf(ctx.db))(family.email, failedWords({ parent: family.name, player: (player && player.data && player.data.name) || meta.player || '', program: (player && player.data && player.data.enroll && player.data.enroll.programShort) || '', month: monthName, cents: inv.amount_due, url: inv.hosted_invoice_url || '' })); } catch (e) { log(`failed-payment e-mail not sent ${inv.id}: ${e.message}`); } }
         await stripe.invoices.update(inv.id, { metadata: { failed_notice: today } });
         report.failed.push({ invoice: inv.id, customer });
         log(`payment failed notice ${inv.id} (${monthName})`);
@@ -269,4 +294,4 @@ async function refundTestCharges(stripe, opts) {
   return out;
 }
 
-module.exports = { LATE, refundTestCharges, TEST_EMAILS, convertPaidEnrollments, applyBreakCredits, applyLatePolicy, releaseHolds, breakMonthNotice, daysBetween };
+module.exports = { LATE, failedWords, tellFamilyOf, refundTestCharges, TEST_EMAILS, convertPaidEnrollments, applyBreakCredits, applyLatePolicy, releaseHolds, breakMonthNotice, daysBetween };
