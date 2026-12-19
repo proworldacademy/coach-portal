@@ -107,6 +107,8 @@ function walkDeps(db, stripe) {
     contact: async (w) => { if (!w || w.guest || !w.pid) return {}; const [p, c, m] = await Promise.all([db.doc('players/' + w.pid).get(), db.doc(`players/${w.pid}/private/contact`).get(), db.doc(`players/${w.pid}/private/sms`).get()]); const pl = p.exists ? (p.data() || {}) : {}; const ct = c.exists ? (c.data() || {}) : {}; const sm = m.exists ? (m.data() || {}) : {};
       return { email: ct.email || '', phone: sm.phone || ct.phone || '', name: ct.guardian || '', optIn: sm.optIn === true && ct.optOut !== true, program: (pl.enroll && pl.enroll.program) || (pl.sport === 'soccer' ? 'soccer' : pl.sport === 'fitness' ? 'fitness' : '') }; },
     card: (email) => S.cardOnFile(stripe, email),
+    /* billed in the app? the owners' switch for the family, or for a program one of its players is in (the rule of brief c-5) */
+    inApp: async (email) => { const set = await FAMILY.inAppSettings(db); if (set.inApp.families[String(email || '').toLowerCase()] === true) return true; try { const found = await FAMILY.findPlayers(db, stripe, email); return (found.players || []).some((p) => FAMILY.billedInApp(set, p, email)); } catch (e) { return false; } },
     mail: (m) => MAIL.send(db, m),
     text: (to, body) => NOTIFY.text(db, to, body),
     tell: async (email, m) => { try { await PUSH.send(db, [email], m); } catch (e) { /* no phone on */ } try { await NOTICES.personal(db, email, m); } catch (e) { /* the bell misses one line */ } },

@@ -35,7 +35,7 @@ const linkOf = (wid, token) => `${SITE}/api/pay/walkin?w=${encodeURIComponent(wi
 function shape(wid, w) {
   const pay = (w && w.pay) || null;
   return { id: wid, name: (w && w.name) || '', status: (w && w.status) || '', card: (w && w.card) || '', cardWords: w && w.card === 'none' ? 'No card on file' : w && w.card === 'on_file' ? 'Card on file' : 'Card not known (no e-mail on file)',
-    amount: pay && pay.amount != null ? pay.amount : null, item: pay ? pay.label : '', link: pay && pay.token && w.status !== 'billed' ? linkOf(wid, pay.token) : '', sent: pay ? pay.sent || [] : [], sentAt: pay ? pay.sentAt || null : null, paid: !!(pay && pay.state === 'paid'), why: pay ? pay.why || '' : '' };
+    amount: pay && pay.amount != null ? pay.amount : null, item: pay ? pay.label : '', link: pay && pay.token && w.status !== 'billed' ? linkOf(wid, pay.token) : '', inApp: !!(w && w.inApp), sent: pay ? pay.sent || [] : [], sentAt: pay ? pay.sentAt || null : null, paid: !!(pay && pay.state === 'paid'), why: pay ? pay.why || '' : '' };
 }
 
 /* deps: contact(w) → { email, phone, name, optIn, program } · card(email) → card or null · mail({to,subject,text}) · text(to, body) */
@@ -47,6 +47,12 @@ async function prepare(db, wid, deps, opts) {
   const email = okMail(c.email) ? String(c.email).trim().toLowerCase() : (okMail(w.email) ? String(w.email).trim().toLowerCase() : '');
   let card = 'unknown'; if (email) { try { card = (await deps.card(email)) ? 'on_file' : 'none'; } catch (e) { card = 'unknown'; } }
   const d = dropinOf(c.program, w.session);
+  /* Only a family that is billed in the app (the owners' switch in Admin, per family or per program; off by default, the same rule a
+     private lesson follows) gets the link, the heads-up and the evening charge. Until its switch is on, a family is still billed in
+     Play by Point: nothing is sent and nothing is charged here, and Admin bills the drop-in by hand, as today. */
+  let inApp = false; if (email && deps.inApp) { try { inApp = (await deps.inApp(email, w)) === true; } catch (e) { inApp = false; } }
+  if (email && !inApp) { const pay0 = Object.assign({}, w.pay || {}, d ? { amount: d.price, label: d.label, lookup: d.lookup, program: d.program, programName: d.programName } : {}, { state: (w.pay || {}).state || 'open', sent: (w.pay || {}).sent || [], why: 'This family is not billed in the app yet. Admin bills it.' });
+    await ref.set({ card, cardAt: Date.now(), inApp: false, pay: pay0 }, { merge: true }); return shape(wid, Object.assign({}, w, { card, pay: pay0 })); }
   const old = w.pay || {}; const token = old.token || crypto.randomBytes(18).toString('hex');
   const pay = Object.assign({}, old, { token, state: old.state || 'open' }, d ? { amount: d.price, label: d.label, lookup: d.lookup, program: d.program, programName: d.programName, why: '' } : { why: 'No drop-in price for this session. Admin charges it.' });
   const sent = Array.isArray(old.sent) ? old.sent.slice() : [];
@@ -73,7 +79,7 @@ async function prepare(db, wid, deps, opts) {
     try { if (deps.tell) await deps.tell(email, { title: `${kid} joined a session today`, body: line, url: '/family#billing', tag: 'walkin' }); } catch (e) { /* the e-mail is the one that counts */ }
   }
   pay.sent = sent;
-  await ref.set({ card, cardAt: Date.now(), pay }, { merge: true });
+  await ref.set({ card, cardAt: Date.now(), inApp: !!email, pay }, { merge: true });
   return shape(wid, Object.assign({}, w, { card, pay }));
 }
 
@@ -133,6 +139,8 @@ async function chargeDue(db, deps, today, opts) {
       let c = {}; try { c = (await deps.contact(w)) || {}; } catch (e) { c = {}; }
       const email = okMail(c.email) ? String(c.email).trim().toLowerCase() : ''; const d = dropinOf(c.program, w.session);
       if (!email || !d) { out.skipped++; continue; }
+      let inApp = false; try { inApp = deps.inApp ? (await deps.inApp(email, w)) === true : false; } catch (e) { inApp = false; }
+      if (!inApp) { out.skipped++; continue; }                     // the switch was turned off since the heads-up: Admin bills it
       let card = null; try { card = await deps.card(email); } catch (e) { card = null; }
       if (!card || !card.pm || !card.customer) { out.skipped++; continue; }
       const kid = first(w.name); const test = isTest(email); const ref = db.doc('coachWalkins/' + wid);

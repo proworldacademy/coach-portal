@@ -1,7 +1,7 @@
 const test = require('node:test'); const assert = require('node:assert/strict');
 const WP = require('../lib/walkpay'); const { fakeDb } = require('./fake-db');
 const walk = (x) => Object.assign({ date: '2026-12-19', key: 'k', session: 'Afterschool', from: '4:00 PM', to: '6:15 PM', pid: 'p1', guest: false, name: 'Leo Sample', billing: 'dropin', status: 'to_bill' }, x || {});
-const deps = (o) => { const log = { mail: [], text: [], made: [] }; return Object.assign({ log,
+const deps = (o) => { const log = { mail: [], text: [], made: [] }; return Object.assign({ log, inApp: async () => true,
   contact: async () => ({ email: 'Parent@Example.com', phone: '+15550100', name: 'Dana Sample', optIn: false, program: 'afterschool' }), card: async () => null,
   mail: async (m) => { log.mail.push(m); }, text: async (to, b) => { log.text.push([to, b]); return true; },
   makeSession: async (x) => { log.made.push(x); return { id: 'cs_test_1', url: 'https://stripe.example/pay' }; } }, o || {}); };
@@ -77,4 +77,12 @@ test('owner, Dec 19: a drop-in walk-in with a card on file is charged that eveni
   await WP.prepare(db2, 'x', d2); const o2 = await WP.chargeDue(db2, d2, today); assert.equal(o2.failed, 1);
   const x = (await db2.doc('coachWalkins/x').get()).data(); assert.equal(x.status, 'to_bill'); assert.equal(x.pay.auto.tried, 1); assert.ok(x.pay.sent.includes('email')); assert.match(d2.log.mail[d2.log.mail.length - 1].text, /pay\/walkin\?w=x/);
   await WP.chargeDue(db2, d2, today); assert.equal((await WP.chargeDue(db2, d2, today)).failed, 0, 'not tried a third time');
+});
+
+test('a family not yet billed in the app (the owners\' switch is off) gets no link, no heads-up and no charge: Admin bills the drop-in by hand', async () => {
+  const db = fakeDb({ 'coachWalkins/a': walk(), 'coachWalkins/b': walk() }); const charges = [];
+  const off = deps({ inApp: async () => false, card: async () => ({ customer: 'cus_1', pm: 'pm_1' }), charge: async (x) => { charges.push(x); return { id: 'pi', status: 'succeeded', amount: 12500 }; } });
+  const a = await WP.prepare(db, 'a', off); assert.equal(off.log.mail.length, 0); assert.deepEqual(a.sent, []); assert.equal(a.card, 'on_file'); assert.match(a.why, /not billed in the app yet/); assert.equal(a.inApp, false);
+  const none = deps({ inApp: async () => false }); await WP.prepare(db, 'b', none); assert.equal(none.log.mail.length, 0, 'no card and the switch off: no payment link either');
+  const out = await WP.chargeDue(db, off, '2026-12-19'); assert.equal(out.charged, 0); assert.equal(charges.length, 0);
 });
