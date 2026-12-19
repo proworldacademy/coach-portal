@@ -163,8 +163,52 @@ test('A drop-in posted on the Admin attendance list writes the walk-in record th
   assert.deepEqual([u.removed, u.kept], [1, 1]); assert.ok(!db._docs.has('coachWalkins/' + a.id)); assert.ok(db._docs.has('coachWalkins/' + g.id)); assert.ok(db._docs.has('coachWalkins/coach1'));
   const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
   assert.ok(/route === 'POST \/admin\/attendance\/walkin'[\s\S]{0,500}WALKPAY\.prepare\(ctx\.db, w\.id/.test(idx) && idx.includes("if (!kept) await ATTEND.deskWalkout(ctx.db, who, { id: w.id });") && idx.includes('kept = d.inApp === true'));
-  assert.ok(html.includes("deskWalkins(sheet,sess)};") && html.includes("deskWalkinsUndo(sheet,sess);rerender()"));
+  assert.ok(html.includes("deskWalkins(sheet,sess,()=>{") && html.includes("deskWalkinsUndo(sheet,sess);rerender()"));
   assert.ok(html.includes("c.status='void';c.settled='walk-in record'"), 'a line the engine took leaves To charge, so nobody charges it twice');
+});
+
+/* App Testing, Dec 19, 2:09 PM: the line stayed on To charge, said $0 while the parent was told $1, and Reopen did not clear it.
+   The page's two functions are run here as they are, with the shared record read again while the engine answers. */
+function deskFns(state, api) {
+  const src = html.slice(html.indexOf('async function deskWalkins(sheet,sess,after){'), html.indexOf('/* ====================== SHELL ======================'));
+  const toasts = []; let saves = 0;
+  const f = new Function('state', 'liveApi', 'playerById', 'save', 'toast', src + '\nreturn {deskWalkins,deskWalkinsUndo};');
+  return Object.assign(f(state, api, (id) => ({ id, name: 'Leo Sample' }), () => { saves++; }, (t) => toasts.push(t)), { toasts, saves: () => saves });
+}
+test('Admin drop-in: the line leaves To charge even when the shared record was read again, and carries the amount the parent was told', async () => {
+  const line = (o) => Object.assign({ id: 'C-1', pid: 'p1', item: 'Unscheduled session', amount: null, status: 'due', source: 'attendance', sheet: '2026-12-19|s1' }, o || {});
+  const state = { charges: [line(), line({ id: 'C-old' })] }; const calls = [];
+  const api = async (url, body) => { calls.push([url, body]); state.charges = state.charges.map((c) => Object.assign({}, c)); return { ok: true, id: 'w1', kept: true, card: 'on_file', sent: ['notice'], amount: 60, due: 1 }; };
+  const F = deskFns(state, api); let drawn = 0;
+  await F.deskWalkins({ date: '2026-12-19', recon: { lines: ['C-1'] } }, { id: 's1', label: 'Soccer Saturday', time: '9:00 AM' }, () => { drawn++; });
+  const c = state.charges.find((x) => x.id === 'C-1');
+  assert.equal(c.status, 'void'); assert.equal(c.settled, 'walk-in record'); assert.equal(c.walkin, 'w1'); assert.equal(c.amount, 1, 'the amount the card is charged, not $0');
+  assert.equal(state.charges.filter((x) => x.status === 'due').length, 1, 'an older line of the same list is not sent to the engine'); assert.equal(calls.length, 1);
+  assert.equal(drawn, 1, 'the list is drawn again with the new words'); assert.match(F.toasts[0], /the parent was told, the card is charged at 8 PM/);
+  /* a family not billed in the app: the line stays on To charge, billed by hand */
+  const st2 = { charges: [line({ amount: 60 })] }; const F2 = deskFns(st2, async () => ({ ok: true, id: 'w2', kept: false, sent: [], amount: 60 }));
+  await F2.deskWalkins({ date: '2026-12-19', recon: { lines: ['C-1'] } }, { id: 's1', label: 'Afterschool', time: '4:00 PM' });
+  assert.equal(st2.charges[0].status, 'due'); assert.equal(st2.charges[0].amount, 60); assert.equal(st2.charges[0].walkin, '');
+});
+test('Admin attendance reopened: its unpaid lines leave To charge and the engine is always asked to take the walk-in records back', async () => {
+  const tag = '2026-12-19|s1'; const mk = (id, o) => Object.assign({ id, pid: 'p1', amount: 1, status: 'due', source: 'attendance', sheet: tag }, o || {});
+  const state = { charges: [mk('due'), mk('walk', { status: 'void', settled: 'walk-in record', walkin: 'w1' }), mk('paid', { status: 'paid' }), mk('swap', { status: 'void' }), mk('waived', { status: 'void', settled: 'waived' }), mk('other', { sheet: '2026-12-19|s2' }), mk('desk', { source: 'desk' })] };
+  const calls = []; const F = deskFns(state, async (url, body) => { calls.push([url, body]); return { ok: true, removed: 1, kept: 0 }; });
+  await F.deskWalkinsUndo({ date: '2026-12-19' }, { id: 's1' });
+  assert.deepEqual(state.charges.map((c) => c.id), ['paid', 'swap', 'waived', 'other', 'desk']);
+  assert.deepEqual(calls, [['/api/admin/attendance/walkin/undo', { date: '2026-12-19', key: 's1' }]]);
+  /* the line the page lost track of (no walk-in id on it): the engine is still asked */
+  const st2 = { charges: [mk('stale')] }; const c2 = []; await deskFns(st2, async (u) => { c2.push(u); return { ok: true }; }).deskWalkinsUndo({ date: '2026-12-19' }, { id: 's1' });
+  assert.equal(st2.charges.length, 0); assert.equal(c2.length, 1);
+  assert.ok(html.includes("recon.lines.push(c.id)") && html.includes("c.settled==='walk-in record'?money(c.amount||0)+' drop-in, the parent was told, '"));
+});
+test('The engine says what the card is charged this evening: the test amount for the test family, the drop-in price for everyone else', async () => {
+  const AT = require('../lib/attend'); const W = require('../lib/walkpay'); const today = require('../lib/calendar').todayET(); const desk = { role: 'desk', email: 'd@x.test' };
+  const run = async (email) => { const db = fakeDb({ 'players/p1': { name: 'Leo Sample', status: 'active' } }); const a = await AT.deskWalkin(db, desk, { date: today, key: 's1', session: 'Afterschool', time: '4:00 PM', player: 'p1' });
+    return W.prepare(db, a.id, { contact: async () => ({ email, name: 'Pat Sample', program: 'afterschool' }), card: async () => true, inApp: async () => true, mail: async () => {}, tell: async () => {} }); };
+  const real = await run('pat@example.test'); assert.ok(real.amount > 0); assert.equal(real.due, real.amount);
+  const t = await run('testfamily@proworldacademy.com'); assert.equal(t.due, W.AUTO.test_charge_usd || 1); assert.ok(t.amount > t.due);
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(idx.includes('amount: pay ? pay.amount : null, due: pay ? pay.due : null'));
 });
 
 test('Admin Courts: no "Enrolled family (no charge)" box', () => {
