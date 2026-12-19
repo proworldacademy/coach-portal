@@ -55,3 +55,22 @@ test("Coaches' work has no report card column or total; the Players tab says Lev
   assert.ok(!/report card/i.test(fn.slice(0, fn.indexOf('notCounted') > 0 ? fn.indexOf('notCounted') : 3000)));
   assert.ok(html.includes("'Level '+p.level"));
 });
+
+test('Attendance, Add player: a search box and tap-a-name list, no 270-name menu; a guest takes the parent phone or e-mail', () => {
+  const fn = html.slice(html.indexOf('function addMenu('), html.indexOf('function pickCourt('));
+  assert.ok(fn.includes('id="apq"') && fn.includes('data-ap=') && !fn.includes('<select id="ap"'));
+  assert.ok(fn.includes('id="agp"') && fn.includes('id="age"') && fn.includes('en.phone=ph') && fn.includes('en.email=em'));
+});
+
+test('A wrong-day player approved as a swap on the chip is posted as moved, never as a drop-in', () => {
+  assert.ok(html.includes("else if(p.days.includes(dowName)||e.swap){recon.moved.push(p.id)}"));
+  assert.ok(html.includes('id="m-swap"') && html.includes("if(en.swap)return 'SW';"));
+});
+
+test('To charge: Send payment link, Use pack and Waive sit next to Charge; none of them charges a card; texting keeps the opt-in rule', () => {
+  for (const t of ['data-paylink=', 'data-usepack=', 'data-waive=']) assert.ok(html.includes(t), t);
+  const fn = html.slice(html.indexOf("app.querySelectorAll('[data-paylink]')"), html.indexOf("app.querySelectorAll('[data-charge]')") > html.indexOf("app.querySelectorAll('[data-paylink]')") ? html.indexOf("app.querySelectorAll('[data-charge]')") : html.indexOf("app.querySelectorAll('[data-paylink]')") + 4000);
+  assert.ok(!/chargeCard\(/.test(fn), 'no card is charged from these buttons');
+  assert.ok(fn.includes("liveApi('/api/admin/text'") && fn.includes("'sms:'") && fn.includes("'mailto:'"));
+  assert.ok(!/notify\('SMS',phoneFmt\(e\.phone\)/.test(html), 'a guest is never texted by the engine on posting');
+});
