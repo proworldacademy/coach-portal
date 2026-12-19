@@ -609,10 +609,10 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /admin/attendance/walkin') {
         const w = await ATTEND.deskWalkin(ctx.db, who, b); let pay = null;
         try { pay = await WALKPAY.prepare(ctx.db, w.id, walkDeps(ctx.db, stripe)); } catch (e) { logger.warn('desk walk-in payment line', { id: w.id, message: String((e && e.message) || e).slice(0, 200) }); }
-        let kept = false; try { const now = await ctx.db.doc('coachWalkins/' + w.id).get(); const d = now.exists ? (now.data() || {}) : {}; kept = d.inApp === true && !!(d.pay && d.pay.amount != null); } catch (e) { kept = false; }   // inApp is written on the record by lib/walkpay.js: true only for a family the owners switched to Billed in app
+        let kept = false; let why = ''; try { const now = await ctx.db.doc('coachWalkins/' + w.id).get(); const d = now.exists ? (now.data() || {}) : {}; kept = d.inApp === true && !!(d.pay && d.pay.amount != null); why = ATTEND.deskWhy(d, kept, !pay); } catch (e) { kept = false; why = ATTEND.deskWhy(null, false, true); }   // inApp is written on the record by lib/walkpay.js: true only for a family the owners switched to Billed in app
         if (!kept) await ATTEND.deskWalkout(ctx.db, who, { id: w.id });
-        logger.info('desk walk-in', { by: who.email, id: w.id, kept, card: pay ? pay.card : '', sent: pay ? pay.sent : [] });
-        return send(res, 200, { ok: true, id: w.id, kept, name: w.name, card: pay ? pay.card : 'unknown', cardWords: pay ? pay.cardWords : '', sent: pay ? pay.sent : [], amount: pay ? pay.amount : null, due: pay ? pay.due : null });
+        logger.info('desk walk-in', { by: who.email, id: w.id, kept, why, card: pay ? pay.card : '', sent: pay ? pay.sent : [] });
+        return send(res, 200, { ok: true, id: w.id, kept, why, name: w.name, card: pay ? pay.card : 'unknown', cardWords: pay ? pay.cardWords : '', sent: pay ? pay.sent : [], amount: pay ? pay.amount : null, due: pay ? pay.due : null });
       }
       if (route === 'POST /admin/attendance/walkin/undo') return send(res, 200, await ATTEND.deskWalkout(ctx.db, who, b));
       if (route === 'POST /admin/walkin/pay') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); const out = await WALKPAY.look(ctx.db, S.clean(b.id, 200), walkDeps(ctx.db, stripe), { again: b.again === true }); logger.info('walk-in payment line', { by: who.email, id: out.id, card: out.card, again: b.again === true, sent: out.sent }); return send(res, 200, out); }

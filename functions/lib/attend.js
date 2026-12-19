@@ -116,6 +116,18 @@ async function deskWalkin(db, who, body, opts) {
   await ref.set(doc);
   return { ok: true, id: wid, player: id, name };
 }
+/* Why a drop-in posted by Admin was not kept as a walk-in record, in words for the Admin page (App Testing, Dec 19: the page fell back to
+   'queued for the front desk' with no reason). The engine writes its own reason on the record (pay.why, lib/walkpay.js); when it wrote
+   none, the record tells which condition failed. Kept: no reason. Never a family's contact details. */
+function deskWhy(rec, kept, failed) {
+  if (kept) return '';
+  const d = rec || {}; const pay = d.pay || {};
+  if (pay.why) return String(pay.why).slice(0, 160);
+  if (failed || !rec) return 'The payment line could not be prepared. Admin bills it.';
+  if (d.inApp !== true) return 'No parent e-mail on file for this player. Admin bills it.';   // a family that is not billed in the app always carries pay.why; without it, the engine found nobody to tell
+  if (pay.amount == null) return 'No drop-in price for this session. Admin charges it.';
+  return 'Admin bills it.';
+}
 /* The Admin list was reopened, or the family is not billed in the app: the record goes, unless it is already paid or billed. */
 async function deskWalkout(db, who, body) {
   if (!DESK(who)) throw S.err(403, 'admin', 'Admin only.');
@@ -250,4 +262,4 @@ async function marksOn(db, date) {
   return { date: d, marks, walkins, alerts, alertsOn: await alertsOn(db) };
 }
 
-module.exports = { deskWalkin, deskWalkout, roster, mark, marksOn, sweep, dayEnd, alertsOn, setAlerts, staffEmailFor, ALERT_AFTER, DAY_END, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
+module.exports = { deskWalkin, deskWalkout, deskWhy, roster, mark, marksOn, sweep, dayEnd, alertsOn, setAlerts, staffEmailFor, ALERT_AFTER, DAY_END, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };

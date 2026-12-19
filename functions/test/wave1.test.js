@@ -211,6 +211,31 @@ test('The engine says what the card is charged this evening: the test amount for
   const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(idx.includes('amount: pay ? pay.amount : null, due: pay ? pay.due : null'));
 });
 
+/* App Testing, Dec 19, 5:00 PM: a drop-in the engine did not take fell back to '$0 drop-in queued for the front desk' with no reason,
+   also for a list of a later day (the engine answers 400 there). The line still waits on To charge, billed by hand; now it says why. */
+test('Admin drop-in the engine does not take: the line stays on To charge and says why', async () => {
+  const line = (o) => Object.assign({ id: 'C-1', pid: 'p1', item: 'Unscheduled session', amount: 60, status: 'due', source: 'attendance', sheet: '2026-12-19|s1' }, o || {});
+  const st = { charges: [line()] }; let drawn = 0; const F = deskFns(st, async () => ({ ok: true, id: 'w2', kept: false, why: 'This family is not billed in the app yet. Admin bills it.', sent: [] }));
+  await F.deskWalkins({ date: '2026-12-19', recon: { lines: ['C-1'] } }, { id: 's1', label: 'Afterschool', time: '4:00 PM' }, () => { drawn++; });
+  assert.equal(st.charges[0].status, 'due'); assert.equal(st.charges[0].amount, 60); assert.equal(st.charges[0].walkinWhy, 'This family is not billed in the app yet. Admin bills it.');
+  assert.match(F.toasts[0], /1 drop-in stays on To charge, the parent was not told\. This family is not billed in the app yet/); assert.equal(drawn, 1);
+  /* a list of a later day: the engine refuses; the reason is kept although the shared record was read again meanwhile */
+  const st2 = { charges: [line({ amount: 0 })] }; const F2 = deskFns(st2, async () => { st2.charges = st2.charges.map((c) => Object.assign({}, c)); throw new Error('A walk-in is billed on the day, or the day after.'); });
+  await F2.deskWalkins({ date: '2026-12-22', recon: { lines: ['C-1'] } }, { id: 's1', label: 'Full Time', time: '7:45 AM' });
+  assert.equal(st2.charges[0].status, 'due'); assert.equal(st2.charges[0].walkinWhy, 'A walk-in is billed on the day, or the day after.'); assert.equal(st2.charges[0].walkin, undefined, 'asked again when the list is posted on its day');
+  assert.match(F2.toasts[0], /stays on To charge, the parent was not told\. A walk-in is billed on the day, or the day after\./);
+  assert.ok(html.includes("' drop-in queued for the front desk'+(c.walkinWhy?'. The parent was not told: '+esc(c.walkinWhy):'')"), 'the summary under the list says it too');
+});
+test('The engine names the reason a desk drop-in was not kept', () => {
+  const { deskWhy } = require('../lib/attend');
+  assert.equal(deskWhy({ inApp: true, pay: { amount: 60 } }, true), '');
+  assert.equal(deskWhy({ inApp: false, pay: { amount: 60, why: 'This family is not billed in the app yet. Admin bills it.' } }, false), 'This family is not billed in the app yet. Admin bills it.');
+  assert.equal(deskWhy({ inApp: true, pay: { why: 'No drop-in price for this session. Admin charges it.' } }, false), 'No drop-in price for this session. Admin charges it.');
+  assert.match(deskWhy({ inApp: false, pay: {} }, false), /No parent e-mail on file/);
+  assert.match(deskWhy(null, false, true), /could not be prepared/);
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(idx.includes('{ ok: true, id: w.id, kept, why, name: w.name'));
+});
+
 test('Admin Courts: no "Enrolled family (no charge)" box', () => {
   assert.ok(!html.includes('<span>Enrolled family (no charge)</span>') && !html.includes('id="member"'));
 });
