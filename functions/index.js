@@ -441,6 +441,10 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       // Anyone active on the staff list with the portal; a coach reaches only the players whose record carries their name.
       let who = await ADMIN.requireCoach(req); const b = req.body || {};
       const readCoach = S.clean(req.headers['x-read-coach'], 120);
+      /* who reads the coaches' chats: the owners' switch per person (Dec 19, 2026) */
+      if (route === 'GET /coach/readable') return send(res, 200, await ADMIN.readable(ctx.db, who));
+      if (route === 'GET /coach/chatreaders') return send(res, 200, await ADMIN.chatReaderList(ctx.db, who));
+      if (route === 'POST /coach/chatreaders/set') { const out = await ADMIN.setChatReader(ctx.db, who, b); logger.info('chat reader switch', { by: who.email, email: out.email, on: out.on }); return send(res, 200, out); }
       if (readCoach && !who.viewing && req.method === 'GET') who = await ADMIN.readAs(who, readCoach);   // a director reading one coach's chats: that coach's view, reading only
       if (who.viewing) {
         // an owner looking at the portal as this person ("View as"): reading only, and nothing is marked as read for them
