@@ -133,3 +133,8 @@ test("Who reads the coaches' chats: owners and directors always; an administrato
   const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
   assert.ok(portal.includes('data-wact="chat-reader"') && portal.includes("api('chatreaders/set'") && portal.includes("WEB.isOwner && s.active === true && ['admin', 'desk'].includes(s.role)"));
 });
+
+test('Promo form says how long a code lasts; a court is $20 an hour for everybody on Admin (owner, Dec 19)', () => {
+  assert.ok(html.includes('id="pm-lasts"') && html.includes("lasts:$('#pm-lasts').value"));
+  assert.ok(html.includes('memberOff:0}') && !html.includes('enrolled families reserve at no charge') && !html.includes('no charge for enrolled families)</button>'));
+});
