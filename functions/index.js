@@ -358,7 +358,17 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         const WN = require('./lib/weeknote');
         const notes = (await WN.forPlayer(ctx.db, pl.id, 6)).map((n) => ({ at: n.at || 0, week: n.week, worked: n.worked, win: n.win, next: n.next, coach: String(n.coach || n.byName || '').trim().split(/\s+/)[0] || '' }));
         /* No report card (owner, Dec 18, 2026: "we don't need these. Delete the report card."): the family's page gets the weekly notes only. */
-        return send(res, 200, { notes }); }
+        /* R-046: the progress timeline, by age (lib/timeline.js): the notes, the reports sent to the family, the attendance marks, the start */
+        let timeline = null;
+        try {
+          const [pd, cd, mk, all, reps] = await Promise.all([ctx.db.doc('players/' + pl.id).get(), ctx.db.doc(`players/${pl.id}/private/contact`).get(), ctx.db.collection('coachMarks').where('player', '==', pl.id).get(), WN.forPlayer(ctx.db, pl.id, 52), FAMILY.reports(ctx.db, pl.id)]);
+          const P = pd.exists ? (pd.data() || {}) : {}; const C = cd.exists ? (cd.data() || {}) : {}; const en = P.enroll || {};
+          let level = ''; try { level = require('./lib/placement').levelLabel(String(P.group || ''), P.tier) || ''; } catch (e) { level = ''; }
+          timeline = require('./lib/timeline').build({ today: CAL.todayET(), program: en.program || '', dob: C.dob || '', level, joined: /^\d{4}-\d{2}-\d{2}$/.test(String(en.start || '')) ? en.start : '',
+            marks: mk.docs.map((d) => d.data() || {}).map((m) => ({ date: m.date, mark: m.mark, away: m.away === true })),
+            notes: all.map((n) => ({ week: n.week, worked: n.worked, win: n.win, next: n.next, coach: String(n.coach || n.byName || '').trim().split(/\s+/)[0] || '' })), reports: reps });
+        } catch (e) { logger.warn('timeline not built', { player: pl.id, message: e && e.message }); }
+        return send(res, 200, { notes, timeline }); }
       /* R-049: the faces of the coaches a family's page shows, and a child's attendance in an earlier month (read only) */
       if (route === 'POST /family/coaches') return send(res, 200, await require('./lib/coachface').faces(ctx.db, b.names));
       if (route === 'POST /family/attendance') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const pl = (players || []).find((x) => x.id === S.clean(b.player, 60)); if (!pl) return send(res, 404, { error: 'player', message: 'Which player?' });
