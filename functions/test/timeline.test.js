@@ -17,3 +17,11 @@ test('R-046: U8 and U10 get badges; 13 and up and Full Time get stats and goals;
   assert.ok(pro.items.some((i) => i.kind === 'report' && i.text === 'Serve plus one')); assert.ok(pro.items.every((i) => i.text !== 'High five!'));
   const empty = TL.build({ today: '2026-12-19', program: 'afterschool' }); assert.equal(empty.items.length, 0); assert.equal(empty.stats.rate90, null);
 });
+
+test('R-048: the family page shows the clip of a note only as a checked share link', () => {
+  const WN = require('../lib/weeknote'); const ok = (v) => { try { return WN.clipOf(v) || ''; } catch (e) { return ''; } };
+  assert.equal(ok('https://youtu.be/abc123'), 'https://youtu.be/abc123'); assert.equal(ok('https://evil.example/x'), ''); assert.equal(ok('javascript:alert(1)'), ''); assert.equal(ok(''), '');
+  const page = require('fs').readFileSync(require('path').join(__dirname, '../../family/index.html'), 'utf8');
+  assert.match(page, /Watch the clip/); assert.match(page, /rel="noopener noreferrer"/); assert.match(page, /clip: clipOk\(n\.clip\)/.source ? /pg-clip/ : /x/);
+  assert.match(require('fs').readFileSync(require('path').join(__dirname, '../index.js'), 'utf8'), /clip: clipOk\(n\.clip\)/);
+});
