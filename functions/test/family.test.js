@@ -746,3 +746,10 @@ test('speed: the parent look-up reads the roster once, answers at once from what
     FAMILY.forgetParents(); await FAMILY.idsByParent(db, 'ana@example.com', t0 + 3 * 3600000 + 1); assert.equal(reads, 5, 'a change on the roster forgets it');
   } finally { FEED.roster = real; FAMILY.forgetParents(); }
 });
+
+test('Book my week jumps over a closed week (Dec 19, 2026): on Dec 19 the week to book is Jan 4, not the winter break', () => {
+  const F = require('../lib/family'); const p = { enroll: { program: 'afterschool', kind: 'pack' } };
+  const w = F.weekFor(p, '2026-12-19', 9); assert.equal(w.monday, '2027-01-04'); assert.equal(w.open, true);
+  assert.equal(F.weekFor(p, '2026-12-05', 9).monday, '2026-12-07', 'an ordinary week is still next week');
+  assert.equal(F.weekFor(p, '2026-12-06', 19).open, false, 'and still closes on Sunday at 6 PM');
+});

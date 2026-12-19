@@ -257,6 +257,13 @@ function weekOf(today, hour) {
   return { monday: mon, open: today < sun || (today === sun && hour < WEEK_CUTOFF_HOUR), days: [0, 1, 2, 3, 4, 5].map((i) => CAL.addDays(mon, i)) };
 }
 const weekDays = (p, w) => w.days.filter((d) => openDays(p).includes(dowOf(d)) && isOpen(d));
+/* Dec 19, 2026 (App Testing, row 331): when next week is closed for this player (the winter break, a week with no session of theirs), "Book my
+   week" books the first week that has sessions instead of disappearing: on Dec 19 that is the week of Jan 4. Looks up to five weeks ahead. */
+function weekFor(p, today, hour) {
+  let w = weekOf(today, hour); if (weekDays(p, w).length) return w;
+  for (let i = 1; i <= 5; i++) { const mon = CAL.addDays(w.monday, 7); w = { monday: mon, open: true, days: [0, 1, 2, 3, 4, 5].map((k) => CAL.addDays(mon, k)) }; if (weekDays(p, w).length) return w; }
+  return weekOf(today, hour);
+}
 async function weekReminders(db, today, tell, o) {
   o = o || {}; today = today || CAL.todayET(); const out = { checked: 0, told: [] };
   if (!o.force && dowOf(today) !== 'Sat') return out;
@@ -577,7 +584,7 @@ async function days(db, who, body, players, opts) {
   }
   if (action === 'week') {   // brief 2F: next week in one go, until Sunday 6 PM
     const menu = menuOf(p); if (!menu.length) throw S.err(400, 'fixed', 'This player has fixed training days.');
-    const w = weekOf(today, hour);
+    const w = weekFor(p, today, hour);
     if (!w.open) throw S.err(400, 'closed', 'Next week closed on Sunday at 6 PM. Book a single day on the calendar when there is a spot.');
     const picks = body.picks && typeof body.picks === 'object' ? body.picks : {};
     const cur = (d) => { const x = have.find((y) => y.date === d && y.kind === 'book'); return x ? (x.sessions || []).length : 0; };
@@ -895,7 +902,7 @@ async function me(db, stripe, who, opts) {
         program: en.program || '', time: (en.pbp && en.pbp.time) || en.time || (prog && prog.time) || '', times: require('./coachcal').timesByDay(en), programName: CAT.display(en.programName || (prog ? prog.name : '')), programShort: CAT.display(en.programShort || (prog ? prog.short : '')), plan: en.plan || '', planLabel: en.planLabel || '', days: Array.isArray(en.days) ? en.days : [], start: en.start || '', monthly: en.monthly || null, status: en.status || '', hold: !!en.hold, holdReason: en.holdReason || '', endsOn: en.endsOn || null, next: en.next || null, subscription: en.subscription || '' } : null,
       purchases: (Array.isArray(p.purchases) ? p.purchases : []).slice(-10).reverse().map((x) => ({ at: x.at, label: x.label, cents: x.cents, kind: x.kind, sessions: x.sessions || 0, hours: x.hours || 0 })),
       attendance: att[p.id],
-      flex: isFlex(p), pack: await perH[p.id].pack(), week: menuOf(p).length ? (() => { const w = weekOf(today, opts && opts.hour != null ? Number(opts.hour) : (opts && opts.today ? 0 : hourET())); return { monday: w.monday, open: w.open, days: weekDays(p, w), booked: dz.filter((x) => x.kind === 'book' && x.date >= w.monday && x.date <= w.days[5]).reduce((n, x) => n + (x.sessions || []).length, 0) }; })() : null, sessions: menuOf(p), people: await perH[p.id].people(),
+      flex: isFlex(p), pack: await perH[p.id].pack(), week: menuOf(p).length ? (() => { const w = weekFor(p, today, opts && opts.hour != null ? Number(opts.hour) : (opts && opts.today ? 0 : hourET())); return { monday: w.monday, open: w.open, days: weekDays(p, w), booked: dz.filter((x) => x.kind === 'book' && x.date >= w.monday && x.date <= w.days[5]).reduce((n, x) => n + (x.sessions || []).length, 0) }; })() : null, sessions: menuOf(p), people: await perH[p.id].people(),
       days: dz, noMakeup: everyDay(p), makeupsLeft: makeupsLeft(dzc, everyDay(p) ? 0 : att[p.id] && att[p.id].missed, today.slice(0, 7)), makeupsUntil: monthEnd, makeupsByMonth: makeupMonths(dzc, everyDay(p) ? 0 : att[p.id] && att[p.id].missed, today), creditsGiven: crs.filter((c) => c.date.slice(0, 7) >= today.slice(0, 7)).map((c) => ({ date: c.date, src: c.src })), expired: (() => { const pm = CAL.addDays(today.slice(0, 7) + '-01', -1).slice(0, 7); const n = makeupsLeft(dzc, 0, pm); return n > 0 ? { month: pm, n } : null; })(), privates: privates.filter((x) => x.pid === p.id).map((x) => ({ date: x.date, time: x.time, coach: x.coach, id: x.own ? x.id : '', ref: x.ref || '', kind: x.kind || '', court: x.court || '' })).sort((a, b) => String(a.date).localeCompare(String(b.date))), openDays: openDays(p), closed,
       reports: await perH[p.id].reports()
     });
@@ -986,4 +993,4 @@ async function customRequest(db, body) {
   return { ok: true, id: ref.id };
 }
 
-module.exports = { capacityOf, idsByParent, forgetParents, packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { weekFor, capacityOf, idsByParent, forgetParents, packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
