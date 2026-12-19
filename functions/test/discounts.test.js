@@ -101,3 +101,44 @@ test('the register is a record only: it never touches Stripe; the routes are clo
   assert.ok(block.includes("if (!(who.owner || who.admin || who.billing || who.role === 'desk')) throw S.err(403"));
   for (const r of ['POST /admin/discounts/add', 'POST /admin/discounts/decide', 'POST /admin/discounts/end']) assert.ok(block.includes(r), r);
 });
+
+/* R-013 step 2: what a line would read on the invoice. A preview only: the test above still proves nothing touches Stripe. */
+test('charges on the 1st that a discount covers: after today, on or before its last day', () => {
+  assert.deepEqual(D.chargesLeft('2026-12-18', '2027-05-28'), { n: 5, first: '2027-01-01', last: '2027-05-01' });
+  assert.deepEqual(D.chargesLeft('2026-12-18', '2027-01-01'), { n: 1, first: '2027-01-01', last: '2027-01-01' });
+  assert.equal(D.chargesLeft('2026-12-18', '2026-12-31').n, 0);
+  assert.equal(D.chargesLeft('2027-01-01', '2027-01-31').n, 0, 'the charge of today is already made');
+  assert.equal(D.chargesLeft('2026-12-18', '2026-12-01').n, 0);
+});
+
+test('the invoice preview: percent, dollars off, a set price; and the cases that are not ready', () => {
+  const pc = D.invoiceLine({ name: 'Staff family', kind: 'percent', value: 50, ends: '2027-05-28' }, 1200, TODAY);
+  assert.equal(pc.ok, true); assert.equal(pc.off, 600); assert.equal(pc.pays, 600); assert.equal(pc.charges, 5);
+  assert.equal(pc.text, 'Staff family, $600 off. Pays $600 a month instead of $1200, for 5 charges (Jan 1 to May 1).');
+  const am = D.invoiceLine({ name: 'Early family', kind: 'amount', value: 145, ends: '2027-01-05' }, 995, TODAY);
+  assert.equal(am.pays, 850); assert.match(am.text, /for 1 charge \(Jan 1\)\.$/);
+  const pr = D.invoiceLine({ name: '2026 price kept', kind: 'price', value: 850, ends: '2027-03-31' }, 995, TODAY);
+  assert.equal(pr.off, 145); assert.equal(pr.pays, 850); assert.equal(pr.charges, 3);
+  const odd = D.invoiceLine({ name: 'Third', kind: 'percent', value: 33, ends: '2027-03-31' }, 995, TODAY);
+  assert.equal(odd.off, 328.35); assert.equal(odd.pays, 666.65);
+  assert.match(D.invoiceLine({ name: 'x', kind: 'price', value: 995, ends: '2027-03-31' }, 995, TODAY).text, /not below the plan's \$995 a month/);
+  assert.match(D.invoiceLine({ name: 'x', kind: 'amount', value: 2000, ends: '2027-03-31' }, 995, TODAY).text, /Free, guest or tryout/);
+  assert.match(D.invoiceLine({ name: 'x', kind: 'percent', value: 100, ends: '2027-03-31' }, 995, TODAY).text, /Free, guest or tryout/);
+  assert.match(D.invoiceLine({ name: 'x', kind: 'percent', value: 10, ends: '2026-12-31' }, 995, TODAY).text, /No charge on the 1st is left/);
+  assert.match(D.invoiceLine({ name: 'x', kind: 'percent', value: 10, ends: '2027-03-31' }, 0, TODAY).text, /No monthly plan in the app yet/);
+  for (const x of [pc, am, pr, odd]) assert.ok(!/charged|will be/i.test(x.text), 'a preview never says a charge was changed');
+});
+
+test('the register shows the preview on waiting and running lines, from the price on the player\'s own plan', async () => {
+  const db = fakeDb({ 'players/a': { name: 'Ana A', enroll: { subscription: 'sub_1', monthly: 1200 } }, 'players/b': { name: 'Ben B' }, 'players/c': { name: 'Cy C', enroll: { monthly: 995 } } });
+  await D.add(db, o1, good, TODAY, 1);
+  await D.add(db, desk, { player: 'b', name: 'Early family', kind: 'amount', value: 145, ends: '2027-03-31' }, TODAY, 2);
+  const gone = await D.add(db, o1, { player: 'a', name: 'Old one', kind: 'percent', value: 10, ends: '2027-03-31' }, TODAY, 3);
+  await D.end(db, o1, { id: gone.id }, 4);
+  await D.add(db, o1, { player: 'c', name: 'Paid elsewhere', kind: 'percent', value: 10, ends: '2027-03-31' }, TODAY, 5);
+  const by = {}; (await D.list(db, TODAY)).lines.forEach((x) => { by[x.discount] = x; });
+  assert.equal(by['Staff family'].invoice.ok, true); assert.equal(by['Staff family'].invoice.pays, 600);
+  assert.equal(by['Early family'].invoice.ok, false); assert.match(by['Early family'].invoice.text, /No monthly plan in the app yet/);
+  assert.equal(by['Paid elsewhere'].invoice.ok, false, 'a price with no plan running in the app is not a plan');
+  assert.equal(by['Old one'].invoice, null, 'an ended line has no preview');
+});
