@@ -18,6 +18,9 @@ const PHONE = '(561) 403-0008';
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 const first = (s) => String(s || '').trim().split(/\s+/)[0] || 'your player';
 const money = (n) => '$' + (Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, '');
+const AUTO = require('../billing-rules.json').walkins || {};
+const isTest = (e) => /^testfamily(\+[^@]*)?@proworldacademy\.com$/i.test(String(e || ''));   // the App Testing family: charged the small test amount, never the real price
+const dayWords = (d) => { try { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); } catch (e) { return d; } };
 const okMail = (e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(e || ''));
 
 /* The drop-in of a program: by the player's own program, or by the name of the session the coach added the guest to. */
@@ -62,6 +65,13 @@ async function prepare(db, wid, deps, opts) {
     }
     if (sent.length) pay.sentAt = Date.now();
   }
+  /* Card on file (owner, Dec 19, 2026): the card is charged this evening by itself, so the parent is told now, while a mistake can still be undone. */
+  if (d && card === 'on_file' && AUTO.auto_charge === true && w.swap !== true && !sent.includes('notice')) {
+    const kid = first(w.name); const amt = isTest(email) ? AUTO.test_charge_usd || 1 : d.price;
+    const line = `${kid} was added to today's ${d.programName} session${w.from ? ' (' + w.from + (w.to ? ' to ' + w.to : '') + ')' : ''} as a drop-in: ${money(amt)}. Your card on file is charged this evening.`;
+    try { if (deps.mail) await deps.mail({ to: email, subject: `ProWorld: ${kid} joined a session today`, text: `Hello${c.name ? ' ' + first(c.name) : ''},\n\n${line}\n\nA walk-in needs the OK of your child's coach or a director first. If this was not meant, tell Admin today at ${PHONE} and it is taken off before the charge.\n\nProWorld Academy\nIndividually built. Fully connected.` }); sent.push('notice'); pay.sentAt = Date.now(); } catch (e) { pay.mailError = String((e && e.message) || e).slice(0, 160); }
+    try { if (deps.tell) await deps.tell(email, { title: `${kid} joined a session today`, body: line, url: '/family#billing', tag: 'walkin' }); } catch (e) { /* the e-mail is the one that counts */ }
+  }
   pay.sent = sent;
   await ref.set({ card, cardAt: Date.now(), pay }, { merge: true });
   return shape(wid, Object.assign({}, w, { card, pay }));
@@ -103,10 +113,57 @@ async function look(db, wid, deps, opts) {
   return prepare(db, wid, deps, opts);
 }
 
+/* The evening charge (owner, Dec 19, 2026: "if they're added, then they get auto charged that evening"). Every drop-in walk-in of
+   today still waiting (and yesterday's, in case the evening run was missed) whose family has a card on file is charged the drop-in
+   price, once (the payment carries the walk-in's own key, so a second run cannot charge it twice). The parent is told what, which
+   day and how much. A walk-in the coach took off again is gone and is not charged. Not charged here: packs, free and try-out
+   sessions (they are not drop-ins), a wrong-day player approved as a swap, a family with no card (they have the payment link).
+   A declined card leaves the walk-in on Admin's To charge and the parent gets the payment link.
+   deps.charge({ customer, pm, lookup, test, description, meta, email, key }) → { id, status, amount } */
+async function chargeDue(db, deps, today, opts) {
+  opts = opts || {}; const out = { looked: 0, charged: 0, cents: 0, failed: 0, skipped: 0, lines: [] };
+  if (AUTO.auto_charge !== true && opts.force !== true) return Object.assign(out, { off: true });
+  const y = new Date(today + 'T12:00:00Z'); y.setUTCDate(y.getUTCDate() - 1); const days = [y.toISOString().slice(0, 10), today];
+  for (const day of days) {
+    let docs = []; try { docs = (await db.collection('coachWalkins').where('date', '==', day).get()).docs; } catch (e) { docs = []; }
+    for (const doc of docs) {
+      const w = doc.data() || {}; const wid = doc.id; if (w.billing !== 'dropin' || w.status !== 'to_bill') continue; out.looked++;
+      /* never without the heads-up: only a walk-in whose parent was told at the time ("charged this evening") is charged. A walk-in from before this rule, or one whose notice did not go out, stays on Admin's To charge. */
+      const pay = w.pay || {}; if (w.swap === true || pay.state === 'paid' || ((pay.auto || {}).tried || 0) >= 2 || !(pay.sent || []).includes('notice')) { out.skipped++; continue; }
+      let c = {}; try { c = (await deps.contact(w)) || {}; } catch (e) { c = {}; }
+      const email = okMail(c.email) ? String(c.email).trim().toLowerCase() : ''; const d = dropinOf(c.program, w.session);
+      if (!email || !d) { out.skipped++; continue; }
+      let card = null; try { card = await deps.card(email); } catch (e) { card = null; }
+      if (!card || !card.pm || !card.customer) { out.skipped++; continue; }
+      const kid = first(w.name); const test = isTest(email); const ref = db.doc('coachWalkins/' + wid);
+      try {
+        const pi = await deps.charge({ customer: card.customer, pm: card.pm, lookup: d.lookup, test, testCents: Math.round((AUTO.test_charge_usd || 1) * 100), email, key: 'walkin_' + wid,
+          description: `${d.label} · ${d.programName} · ${w.name || ''} · walk-in ${w.date || ''}`, meta: { kind: 'dropin', walkin: wid, player: w.name || '', items: d.lookup, note: 'Walk-in ' + (w.date || ''), source: 'proworld-backend', by: 'walkin-auto', paid_with: 'card-on-file' } });
+        if (!pi || pi.status !== 'succeeded') throw new Error('The bank wants to confirm the card.');
+        await ref.set({ status: 'billed', billedBy: 'auto charge', billedAt: Date.now(), card: 'on_file', pay: Object.assign({}, pay, { state: 'paid', intent: pi.id, paidCents: pi.amount, paidAt: Date.now(), amount: d.price, label: d.label, lookup: d.lookup, program: d.program, programName: d.programName }) }, { merge: true });
+        out.charged++; out.cents += pi.amount || 0; out.lines.push(`${kid}: ${money((pi.amount || 0) / 100)} charged`);
+        const line = `${money((pi.amount || 0) / 100)} was charged to your ${card.brand || 'card'} ending ${card.last4 || ''} for ${kid}'s drop-in session on ${dayWords(w.date)} (${d.programName}).`;
+        try { if (deps.mail) await deps.mail({ to: email, subject: `ProWorld: drop-in session charged, ${money((pi.amount || 0) / 100)}`, text: `Hello${c.name ? ' ' + first(c.name) : ''},\n\n${line}\n\nIt is in Billing in your account. Questions? Reply to this e-mail or call Admin at ${PHONE}.\n\nProWorld Academy\nIndividually built. Fully connected.` }); } catch (e) { /* the bell still says it */ }
+        try { if (deps.tell) await deps.tell(email, { title: 'Drop-in session charged', body: line, url: '/family#billing', tag: 'walkin' }); } catch (e) { /* the e-mail says it */ }
+      } catch (e) {
+        const tried = ((pay.auto || {}).tried || 0) + 1; out.failed++; out.lines.push(`${kid}: card not charged (${String((e && e.message) || e).slice(0, 80)})`);
+        await ref.set({ pay: Object.assign({}, pay, { auto: { tried, error: String((e && e.message) || e).slice(0, 160), at: Date.now() } }) }, { merge: true });
+        if (tried === 1) { try { await prepareLink(db, wid, deps); } catch (x) { /* Admin sees it on To charge */ } }
+      }
+    }
+  }
+  if ((out.charged || out.failed) && deps.tellDesk) { try { await deps.tellDesk(out.lines); } catch (e) { /* the list is in Admin */ } }
+  return out;
+}
+/* the card did not go through: the parent gets the payment link once */
+async function prepareLink(db, wid, deps) {
+  return prepare(db, wid, Object.assign({}, deps, { card: async () => null, tell: null }), { again: true });
+}
+
 /* A plain page for the two moments the parent sees this server and not Stripe. */
 function page(title, line) {
   const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ProWorld Academy</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fff;color:#0A0A0A;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:420px;padding:32px 24px;text-align:center}h1{font-size:26px;margin:0 0 10px;text-transform:uppercase;font-style:italic;letter-spacing:.01em}p{margin:0 0 18px;color:#444}a{display:inline-block;padding:13px 22px;border-radius:999px;background:linear-gradient(90deg,#F59AC9,#F6BE7C);color:#0A0A0A;font-weight:700;text-decoration:none}small{display:block;margin-top:22px;color:#777}</style></head><body><main><h1>${esc(title)}</h1><p>${esc(line)}</p><a href="${SITE}/family">Open the ProWorld app</a><small>ProWorld Academy · ${PHONE}</small></main></body></html>`;
 }
 
-module.exports = { prepare, open, settle, look, dropinOf, linkOf, shape, page };
+module.exports = { prepare, open, settle, look, chargeDue, dropinOf, linkOf, shape, page, AUTO, isTest };
