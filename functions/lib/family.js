@@ -184,9 +184,11 @@ async function billing(stripe, customers, today) {
       }
     } catch (e) { /* a customer with no plans */ } })(), (async () => {
     try {
-      for await (const inv of stripe.invoices.list({ customer: c.id, status: 'open', limit: 20 })) openInvoices.push({ id: inv.id, customer: c.id, created: CAL.dateOfUnixET(inv.created), amountDue: inv.amount_due, description: inv.description || (inv.lines && inv.lines.data && inv.lines.data[0] && inv.lines.data[0].description) || 'Invoice', url: inv.hosted_invoice_url || null, kind: (inv.metadata || {}).kind || (S.invoiceSubscription(inv) ? 'tuition' : 'one-off') });
+      for await (const inv of stripe.invoices.list({ customer: c.id, status: 'open', limit: 20 })) openInvoices.push({ id: inv.id, customer: c.id, created: CAL.dateOfUnixET(inv.created), amountDue: inv.amount_due, description: inv.description || (inv.lines && inv.lines.data && inv.lines.data[0] && inv.lines.data[0].description) || 'Invoice', url: inv.hosted_invoice_url || null, kind: (inv.metadata || {}).kind || (S.invoiceSubscription(inv) ? 'tuition' : 'one-off'), subscription: S.invoiceSubscription(inv) || '', player: String((inv.metadata || {}).player || '') });
     } catch (e) { /* no invoices */ } })(), paidOf(c)]); }));
   customers.forEach((c) => { subscriptions.push(...(SUBS[c.id] || [])); openInvoices.push(...(OPEN[c.id] || [])); });
+  /* Dec 19, 2026 (App Testing, row 331): an unpaid invoice names its player, from the plan it belongs to, so Home and Billing can say whose it is */
+  { const bySub = {}; subscriptions.forEach((x) => { bySub[x.id] = x; }); openInvoices.forEach((i) => { const sb = i.subscription && bySub[i.subscription]; if (sb) { if (!i.player) i.player = sb.player || ''; sb.unpaid = (sb.unpaid || 0) + (i.amountDue || 0); } }); }
   /* the last invoices paid (Nov 19, 2026): parents ask for one for a scholarship or their accountant; Stripe keeps the PDF */
   async function paidOf(c) { try { let n = 0; for await (const inv of stripe.invoices.list({ customer: c.id, status: 'paid', limit: 12 })) { if (n++ >= 12) break; paid.push({ id: inv.id, date: CAL.dateOfUnixET(inv.created), cents: inv.amount_paid, description: inv.description || (inv.lines && inv.lines.data && inv.lines.data[0] && inv.lines.data[0].description) || 'Invoice', pdf: inv.invoice_pdf || inv.hosted_invoice_url || '' }); } } catch (e) { /* none */ } }
   paid.sort((a, b) => CAL.cmp(b.date, a.date));
