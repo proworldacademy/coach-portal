@@ -196,7 +196,8 @@ async function personal(db, email, m) {
 }
 
 /* ── the parent's side: the list behind the bell, and the switches ── */
-function prefsOf(p) { p = p || {}; return { weather: p.weather !== false, events: p.events !== false, camps: p.camps !== false, text: p.text !== false }; }
+/* 'notes' (owner, Dec 18, 2026): a phone notification when a coach writes about the player. Off = the note is still behind the bell and on Home. */
+function prefsOf(p) { p = p || {}; return { weather: p.weather !== false, events: p.events !== false, camps: p.camps !== false, text: p.text !== false, notes: p.notes !== false }; }
 async function forFamily(db, email) {
   email = low(email); const now = CLOCK(); let p = {}; try { const x = await db.doc('familyPrefs/' + email).get(); p = x.exists ? (x.data() || {}) : {}; } catch (e) { p = {}; }
   const items = (await all(db)).filter((x) => x.state === 'sent' && now - x.sentAt < KEEP_DAYS * 864e5 && x.to.includes(email)).sort((a, b) => b.sentAt - a.sentAt).slice(0, 40)
@@ -205,9 +206,9 @@ async function forFamily(db, email) {
 }
 async function markRead(db, email) { await db.doc('familyPrefs/' + low(email)).set({ readAt: CLOCK() }, { merge: true }); return { ok: true }; }
 async function setPrefs(db, email, body) {
-  const patch = {}; ['weather', 'events', 'camps', 'text'].forEach((k) => { if (typeof body[k] === 'boolean') patch[k] = body[k]; });
+  const patch = {}; ['weather', 'events', 'camps', 'text', 'notes'].forEach((k) => { if (typeof body[k] === 'boolean') patch[k] = body[k]; });
   if (Object.keys(patch).length) await db.doc('familyPrefs/' + low(email)).set(Object.assign(patch, { updatedAt: CLOCK() }), { merge: true });
   const x = await db.doc('familyPrefs/' + low(email)).get(); return { ok: true, prefs: prefsOf(x.exists ? x.data() : {}) };
 }
 
-module.exports = { personal, KINDS, GROUPS, TEMPLATES, CAMP_DAYS, directory, reach, create, count, cancel, list, deliver, tick, settings, saveSettings, forFamily, markRead, setPrefs, _clock: (f) => { CLOCK = f || (() => Date.now()); } };
+module.exports = { prefsOf, personal, KINDS, GROUPS, TEMPLATES, CAMP_DAYS, directory, reach, create, count, cancel, list, deliver, tick, settings, saveSettings, forFamily, markRead, setPrefs, _clock: (f) => { CLOCK = f || (() => Date.now()); } };
