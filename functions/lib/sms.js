@@ -146,8 +146,13 @@ async function recipients(db) {
     slice.forEach((p, k) => { priv[p.id] = { contact: snaps[k][0].exists ? (snaps[k][0].data() || {}) : {}, sms: snaps[k][1].exists ? (snaps[k][1].data() || {}) : {} }; });
   }
   const sw = switchIndex(await switchRows(db));                     // the Play by Point roster, by player name — the phones most families gave us
-  const out = players.map((p) => {
-    const pv = priv[p.id] || {}; const sms = pv.sms || {}; const contact = pv.contact || {};
+  const out = players.map((p) => rowOf(p, priv[p.id], sw));
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  return out;
+}
+/* one line of the texting list, from the player record, its two private documents and the Play by Point roster */
+function rowOf(p, pv, sw) {
+    pv = pv || {}; const sms = pv.sms || {}; const contact = pv.contact || {};
     const s = switchMatch(sw, p.name);
     let phone = '', source = '';
     for (const [v, src] of [[sms.phone, 'consent'], [contact.phone, 'contact'], [s && s.phone, 'switch'], [s && s.phone2, 'switch']]) { const n = e164(v); if (n) { phone = n; source = src; break; } }
@@ -155,11 +160,15 @@ async function recipients(db) {
     const optOut = contact.optOut === true;                        // "Requested to OPT OUT" on Monday (the contacts import): never texted, whatever else is on file
     return { id: p.id, name: p.name || p.id, first: firstName(p.name), group: p.group || '', program: prog.id, programLabel: prog.label, coach: p.coach || '', coach2: p.coach2 || '', days: p.enroll && Array.isArray(p.enroll.days) ? p.enroll.days : [], status: p.status || 'active', hold: !!(p.enroll && p.enroll.hold),
       parent: contact.guardian || (s && s.guardian) || '', phone, phoneSource: source, valid: !!phone && validPhone(phone), optOut, optIn: sms.optIn === true && !optOut, optInAt: optOut ? (sms.at || contact.syncedAt || null) : (sms.at || null), optInSource: optOut ? 'optout' : (sms.source || ''), optInBy: sms.by || '' };
-  });
-  out.sort((a, b) => a.name.localeCompare(b.name));
-  return out;
 }
-async function recipient(db, pid) { return (await recipients(db)).find((r) => r.id === pid) || null; }
+/* One player's line. It reads that player only (three documents and the Play by Point roster): the player card's "Texts" line
+   used to build the whole list, some 600 reads, and sat on "Loading…" (rows 318 and 331). */
+async function recipient(db, pid) {
+  pid = String(pid || '').trim(); if (!/^[A-Za-z0-9_-]{1,60}$/.test(pid)) return null;
+  const [snap, c, m, sw] = await Promise.all([db.doc('players/' + pid).get(), db.doc(`players/${pid}/private/contact`).get(), db.doc(`players/${pid}/private/sms`).get(), switchRows(db)]);
+  if (!snap.exists) return null; const p = Object.assign({ id: pid }, snap.data() || {}); if (p.status === 'finished') return null;
+  return rowOf(p, { contact: c.exists ? (c.data() || {}) : {}, sms: m.exists ? (m.data() || {}) : {} }, switchIndex(sw));
+}
 
 /* ---- consent ---- */
 async function setOptIn(db, pid, on, opts) {

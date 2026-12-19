@@ -1,0 +1,57 @@
+'use strict';
+/* Wave 1 of the rollout (Fix Log, Changelog rows 318, 327, 331, 332; Dec 19, 2026). */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { fakeDb } = require('./fake-db');
+const C = require('../lib/coachcal');
+const SMS = require('../lib/sms');
+const html = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
+
+test('Admin Attendance opens on today, every time', () => {
+  assert.match(html, /\nstate\.attDate=iso\(TODAY\);/);
+  assert.ok(!html.includes('if(parse(state.attDate)<addDays(TODAY,-14))'));
+});
+
+test('Privates: a lesson later today is upcoming, not "given, not billed yet"; one that has started is given', async () => {
+  const today = require('../lib/calendar').todayET(); const tomorrow = require('../lib/calendar').addDays(today, 1);
+  const db = fakeDb({ 'familyPrivates/a': { player: 'p1', playerName: 'Leo Sample', coach: 'nico', kind: 'tennis', date: today, start: 9.5, dur: 60, court: '6', status: 'booked', cents: 12000 },
+    'familyPrivates/b': { player: 'p1', playerName: 'Leo Sample', coach: 'nico', kind: 'tennis', date: tomorrow, start: 10, dur: 60, status: 'booked' },
+    'familyPrivates/c': { player: 'p2', playerName: 'Gone Sample', coach: 'nico', kind: 'tennis', date: tomorrow, start: 11, dur: 60, status: 'canceled' } });
+  try {
+    C._clock(() => Date.parse('2027-02-20T11:20:00Z'));   // 6:20 AM in Florida: before the 9:30 lesson
+    let l = await C.deskList(db);
+    assert.equal(l.bill.length, 0, 'not given yet');
+    assert.deepEqual(l.upcoming.map((x) => x.id), ['a', 'b'], 'both are upcoming, the canceled one is not');
+    assert.equal(l.upcoming[0].court, '6');
+    C._clock(() => Date.parse('2027-02-20T15:00:00Z'));   // 10:00 AM: the lesson has started
+    l = await C.deskList(db);
+    assert.deepEqual(l.bill.map((x) => x.id), ['a']);
+    assert.deepEqual(l.upcoming.map((x) => x.id), ['b']);
+  } finally { C._clock(null); }
+  assert.ok(html.includes('FAMUP=(o.upcoming||[])') && html.includes('${agenda}${famUpHtml()}'));
+});
+
+test('Texts on the player card: one player is read, not the whole list', async () => {
+  const db = fakeDb({ 'players/p1': { name: 'Leo Sample', status: 'active', group: 'as' }, 'players/p1/private/contact': { guardian: 'Pat Sample', phone: '(561) 555-0142' }, 'players/p1/private/sms': { optIn: true, at: 5, source: 'enroll' },
+    'players/p2': { name: 'Other Sample', status: 'active' }, 'players/p9': { name: 'Old Sample', status: 'finished' } });
+  const r = await SMS.recipient(db, 'p1');
+  assert.equal(r.id, 'p1'); assert.equal(r.parent, 'Pat Sample'); assert.equal(r.optIn, true); assert.ok(r.phone);
+  assert.equal(await SMS.recipient(db, 'p9'), null); assert.equal(await SMS.recipient(db, 'nobody'), null);
+  const all = await SMS.recipients(db); assert.deepEqual(all.find((x) => x.id === 'p1'), r, 'the same line as on the whole list');
+});
+
+test("Today's exceptions: failed charges count unpaid invoices, and list unassigned > 48h and no card on file", () => {
+  const fn = html.slice(html.indexOf('async function exceptionsModal('), html.indexOf('box.innerHTML=h;try{loadFamPv'));
+  assert.ok(fn.includes("if(!LIVE){try{LIVE=await liveApi('/api/admin/overview')}catch(e){}}"));
+  assert.ok(fn.includes('LIVE.openInvoices') && fn.includes("'Failed charges'"));
+  assert.ok(fn.includes("'Unassigned for more than 48 hours'") && fn.includes('48*36e5'));
+  assert.ok(fn.includes("'No card on file'") && !fn.includes('Not on this screen yet'));
+});
+
+test("Coaches' work has no report card column or total; the Players tab says Level B", () => {
+  const fn = html.slice(html.indexOf('async function coachWorkModal('), html.indexOf('async function coachWorkModal(') + 4000);
+  assert.ok(!/report card/i.test(fn.slice(0, fn.indexOf('notCounted') > 0 ? fn.indexOf('notCounted') : 3000)));
+  assert.ok(html.includes("'Level '+p.level"));
+});
