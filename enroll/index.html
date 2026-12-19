@@ -310,6 +310,11 @@ function bind(){
 function validate(){const app=$('#app');let ok=true;const fields={'player.first':e.player.first,'player.last':e.player.last,'player.dob':e.player.dob,'parent.name':e.parent.name,'parent.email':e.parent.email,'parent.phone':e.parent.phone};
   for(const f in fields){const v=fields[f];const i=app.querySelector(`[data-f="${f}"]`);const bad=!v||(f==='parent.email'&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))||(f==='parent.phone'&&v.replace(/\D/g,'').length<10);if(i)i.classList.toggle('err',bad);if(bad)ok=false}
   if(!ok){toast('Fill in the highlighted fields to continue.');return false}
+  /* Dec 19, 2026 (App Testing, row 331): a camp is for an age group. A birthday outside it is said once, with the way on: the family can
+     pick the camp that fits, or pay again to keep this one (a coach may have agreed to it). Nothing is blocked. */
+  {const Cc=e.camp?CAT.camps.find(x=>x.id===e.camp):null;const m=Cc?String(Cc.ages||'').match(/(\d+)\s*[–-]\s*(\d+)/):null;const u=Cc?String(Cc.ages||'').match(/(\d+)\s*&\s*under/i):null;const lo=m?Number(m[1]):0,hi=m?Number(m[2]):u?Number(u[1]):99;
+    const b=/^\d{4}-\d{2}-\d{2}$/.test(e.player.dob||'')?new Date(e.player.dob+'T12:00:00'):null;if(Cc&&b&&(m||u)){const t=new Date();let age=t.getFullYear()-b.getFullYear();if(t.getMonth()<b.getMonth()||(t.getMonth()===b.getMonth()&&t.getDate()<b.getDate()))age--;
+      const key=e.camp+'|'+e.player.dob;if((age<lo||age>hi)&&e.ageSaid!==key){e.ageSaid=key;toast(`${Cc.name} is for ${String(Cc.ages).replace(/^Ages /,'ages ')}. ${e.player.first||'This player'} is ${age}. Pick the camp for that age, or tap again to keep this one.`);return false}}}
   if(!e.agree||(e.kind==='monthly'&&(!e.authorize||!e.sameMonth))){toast(e.kind==='monthly'?'Tick the three boxes: the agreement, the monthly charge, and the same-month rule.':'Accept the enrollment agreement to continue.');return false}
   return true}
 /* The card on file, in one tap (Dec 17, 2026, brief c-1): a signed-in parent with a card on the account pays a monthly plan here,

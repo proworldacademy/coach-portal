@@ -6,13 +6,14 @@ const fs = require('node:fs'); const path = require('node:path');
 const page = fs.readFileSync(path.join(__dirname, '..', '..', 'family', 'index.html'), 'utf8');
 
 test('F-70: the court heading says "open at", never "free at" (a court costs $20 an hour)', () => {
-  assert.equal((page.match(/<h3>Court · open at /g) || []).length, 2);
+  /* Dec 19, 2026 (R-053): Book a private no longer has a court step at all; Reserve a court keeps its own */
+  assert.equal((page.match(/<h3>Court · open at /g) || []).length, 1); assert.ok(!page.includes('data-bk-pickcourt>Change court'), 'no Change court in Book a private'); assert.ok(page.includes('The academy assigns the court.'));
   assert.ok(!/<h3>[^<]*free at/i.test(page));
 });
 
 test('F-46: a waiting list of times or courts says what is loading', () => {
   assert.equal((page.match(/Loading times…/g) || []).length, 2);
-  assert.equal((page.match(/Loading courts…/g) || []).length, 2);
+  assert.equal((page.match(/Loading courts…/g) || []).length, 1); assert.equal((page.match(/Checking the courts…/g) || []).length, 1);
 });
 
 test('F-47: the answer after canceling a court stays 8 seconds', () => {
