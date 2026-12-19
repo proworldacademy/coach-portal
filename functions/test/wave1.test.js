@@ -103,7 +103,7 @@ test('Promo codes: an owner makes one; the check and the count of uses hold the 
 test('Messages: a Coach chats tab; reading stays with directors and owners; the list for the page is kept 45 seconds, sends read fresh', async () => {
   assert.ok(html.includes("['coachchats','Coach chats']") && html.includes('function drawCoachChats('));
   const fn = html.slice(html.indexOf('function drawCoachChats('), html.indexOf('/* ---- Compose ---- */'));
-  assert.ok(fn.includes('me.owner||me.director') && fn.includes('/portal#/messages'));
+  assert.ok(fn.includes("liveApi('/api/coach/readable')") && fn.includes('/portal#/messages'));
   const db = fakeDb({ 'players/p1': { name: 'Leo Sample', status: 'active' } });
   const a = await SMS.recipientsForList(db); db._docs.set('players/p2', { name: 'New Sample', status: 'active' });
   assert.equal((await SMS.recipientsForList(db)).length, a.length, 'the kept copy');
@@ -111,4 +111,25 @@ test('Messages: a Coach chats tab; reading stays with directors and owners; the 
   SMS.listChanged(); assert.equal((await SMS.recipientsForList(db)).length, a.length + 1);
   const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
   assert.ok(/route === 'POST \/admin\/text'[\s\S]{0,700}SMS\.recipients\(ctx\.db\)/.test(idx), 'a single text still reads the consent fresh');
+});
+
+test("Who reads the coaches' chats: owners and directors always; an administrator unless an owner switched it off; the front desk only if an owner switched it on", async () => {
+  const A = require('../lib/admin');
+  assert.equal(A.mayReadChats('director', {}, 'd@x.test'), true); assert.equal(A.mayReadChats('owner', {}, 'o@x.test'), true);
+  assert.equal(A.mayReadChats('admin', {}, 'a@x.test'), true); assert.equal(A.mayReadChats('admin', { 'a@x.test': false }, 'a@x.test'), false);
+  assert.equal(A.mayReadChats('desk', {}, 'f@x.test'), false); assert.equal(A.mayReadChats('desk', { 'f@x.test': true }, 'F@x.test'), true);
+  assert.equal(A.mayReadChats('coach', { 'c@x.test': true }, 'c@x.test'), false, 'never a coach');
+  const db = fakeDb({ 'staff/a@x.test': { name: 'Ada Admin', role: 'admin', active: true }, 'staff/f@x.test': { name: 'Fay Desk', role: 'desk', active: true }, 'staff/c@x.test': { name: 'Cy Coach', role: 'coach', active: true, pages: ['coach-portal'] }, 'staff/d@x.test': { name: 'Di Director', role: 'director', active: true } });
+  const owner = { owner: true, email: 'o@x.test' };
+  await assert.rejects(() => A.setChatReader(db, { admin: true, director: true, email: 'a@x.test' }, { email: 'f@x.test', on: true }), /owner/i);
+  await assert.rejects(() => A.setChatReader(db, Object.assign({ viewing: true }, owner), { email: 'f@x.test', on: true }), /owner/i);
+  await assert.rejects(() => A.setChatReader(db, owner, { email: 'c@x.test', on: true }), /administrators and the front desk/);
+  await A.setChatReader(db, owner, { email: 'f@x.test', on: true }); await A.setChatReader(db, owner, { email: 'a@x.test', on: false });
+  const l = await A.chatReaderList(db, owner); assert.deepEqual(l.people.map((p) => p.email + ':' + p.on), ['a@x.test:false', 'f@x.test:true']);
+  assert.deepEqual(await A.chatReaders(db), { 'f@x.test': true, 'a@x.test': false });
+  const r = await A.readable(db, { email: 'f@x.test', canReadChats: true }); assert.deepEqual(r.coaches.map((c) => c.id), ['c@x.test'], 'coaches only: no director, admin or desk');
+  assert.deepEqual(await A.readable(db, { email: 'a@x.test', canReadChats: false }), { can: false, coaches: [] });
+  await assert.rejects(() => A.readAs({ director: true, canReadChats: false, email: 'a@x.test' }, 'c@x.test'), /switched on/);
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  assert.ok(portal.includes('data-wact="chat-reader"') && portal.includes("api('chatreaders/set'") && portal.includes("WEB.isOwner && s.active === true && ['admin', 'desk'].includes(s.role)"));
 });

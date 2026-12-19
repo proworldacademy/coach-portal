@@ -53,7 +53,7 @@ async function requireCoach(req) {
      nothing else. Anyone who is not an owner sending the header is answered as themselves. */
   const asEmail = String(req.headers['x-view-as'] || '').trim().toLowerCase();
   const viewing = OWNERS.includes(decoded.uid) && asEmail && asEmail !== email && !asEmail.includes('/');
-  if (OWNERS.includes(decoded.uid) && !viewing) { const name = decoded.name || email; return { uid: decoded.uid, email, name, firstName: first(name), coachAs: '', keys: [fold(first(name))].filter(Boolean), role: 'owner', owner: true, admin: true, director: true }; }
+  if (OWNERS.includes(decoded.uid) && !viewing) { const name = decoded.name || email; return { uid: decoded.uid, email, name, firstName: first(name), coachAs: '', keys: [fold(first(name))].filter(Boolean), role: 'owner', owner: true, admin: true, director: true, canReadChats: true }; }
   const doc = await require('firebase-admin/firestore').getFirestore().doc('staff/' + (viewing ? asEmail : email)).get();
   const rec = doc.exists ? doc.data() : null;
   if (viewing) {
@@ -68,7 +68,36 @@ async function requireCoach(req) {
   if (!active || !(rec.owner === true || pages.includes('coach-portal') || pages.includes('backend'))) throw S.err(403, 'access', 'Your access does not include the Coach Portal.');
   const isAdmin = rec.owner === true || rec.role === 'admin'; const role = String(rec.role || 'coach').toLowerCase();
   const name = rec.name || decoded.name || email;
-  return { uid: decoded.uid, email, name, firstName: first(name), coachAs: String(rec.coachAs || ''), justcallNumber: String(rec.justcallNumber || ''), keys: [rec.coachAs, first(name)].map(fold).filter(Boolean), role, owner: rec.owner === true, admin: isAdmin, director: isAdmin || role === 'director' };
+  /* Who may read the coaches' one-to-one chats with families (owner, Dec 19, 2026: "directors, owners, and admins ... make it individual,
+     where we can toggle on and off, from the owner side"). Owners and directors: always. An administrator: yes unless an owner
+     switched that person off. The front desk: no unless an owner switched that person on. Reading only, as before. */
+  let canReadChats = rec.owner === true || role === 'director';
+  if (!canReadChats && (role === 'admin' || role === 'desk')) canReadChats = mayReadChats(role, await chatReaders(require('firebase-admin/firestore').getFirestore()), email);
+  return { uid: decoded.uid, email, name, firstName: first(name), coachAs: String(rec.coachAs || ''), justcallNumber: String(rec.justcallNumber || ''), keys: [rec.coachAs, first(name)].map(fold).filter(Boolean), role, owner: rec.owner === true, admin: isAdmin, director: isAdmin || role === 'director', canReadChats };
+}
+/* the owners' switches, one per person: settings/chatReaders { people: { '<e-mail>': true | false } }; written by the engine only */
+async function chatReaders(db) { try { const s = await db.doc('settings/chatReaders').get(); return (s.exists && (s.data() || {}).people) || {}; } catch (e) { return {}; } }
+/* pure: the rule for one person */
+function mayReadChats(role, people, email) { const v = (people || {})[String(email || '').toLowerCase()]; return role === 'owner' || role === 'director' ? true : role === 'admin' ? v !== false : role === 'desk' ? v === true : false; }
+async function setChatReader(db, who, body) {
+  if (!who || !who.owner || who.viewing) throw S.err(403, 'owner', 'Only an owner decides who reads the coaches\' chats.');
+  const email = String((body && body.email) || '').trim().toLowerCase(); if (!email || email.includes('/')) throw S.err(400, 'email', 'Who?');
+  const d = await db.doc('staff/' + email).get(); const rec = d.exists ? d.data() : null; const role = String((rec && rec.role) || 'coach').toLowerCase();
+  if (!rec || rec.owner === true || !['admin', 'desk'].includes(role)) throw S.err(400, 'role', 'The switch is for administrators and the front desk. Directors and owners always read; coaches read their own.');
+  const on = body.on === true; await db.doc('settings/chatReaders').set({ people: { [email]: on }, at: Date.now(), by: who.email }, { merge: true });
+  return { ok: true, email, on };
+}
+/* for the owners' screen: every administrator and front desk login, and where the switch stands */
+async function chatReaderList(db, who) {
+  if (!who || !who.owner) throw S.err(403, 'owner', 'Owners only.');
+  const people = await chatReaders(db); const staff = (await db.collection('staff').get()).docs.map((x) => Object.assign({ id: x.id }, x.data() || {}));
+  return { people: staff.filter((s) => s.active === true && s.owner !== true && ['admin', 'desk'].includes(String(s.role || '').toLowerCase())).map((s) => ({ email: s.id, name: s.name || s.id, role: s.role, on: mayReadChats(s.role, people, s.id) })).sort((a, b) => a.name.localeCompare(b.name)) };
+}
+/* for the Messages page: may I read the coaches' chats, and which coaches */
+async function readable(db, who) {
+  if (!who || !who.canReadChats || who.viewing) return { can: false, coaches: [] };
+  const staff = (await db.collection('staff').get()).docs.map((x) => Object.assign({ id: x.id }, x.data() || {}));
+  return { can: true, coaches: staff.filter((r) => r.active === true && r.owner !== true && !['admin', 'director', 'desk'].includes(String(r.role || '').toLowerCase()) && (!Array.isArray(r.pages) || r.pages.includes('coach-portal')) && r.id !== who.email).map((r) => ({ id: r.id, name: r.name || r.id })).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 /* A director reads one coach's chats (Nov 17, 2026 — Antonio: "click on a coach, and on that coach see the messages"). The answer is
    that coach's own view, marked `viewing`, which index.js lets read and nothing else. A director may read a coach, not another
@@ -76,7 +105,8 @@ async function requireCoach(req) {
 async function readAs(who, asEmail) {
   const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); const first = (n) => String(n || '').trim().split(/\s+/)[0] || '';
   const email = String(asEmail || '').trim().toLowerCase();
-  if (!who || !who.director || !email || email.includes('/')) throw S.err(403, 'director', 'Only a director can read a coach\'s chats.');
+  const may = who && (who.canReadChats === undefined ? who.director : who.canReadChats);   // canReadChats: the owners' switch per person (Dec 19); a caller without it is judged as before
+  if (!may || !email || email.includes('/')) throw S.err(403, 'director', 'Reading a coach\'s chats is for the directors, the owners and the people an owner switched on.');
   const doc = await require('firebase-admin/firestore').getFirestore().doc('staff/' + email).get(); const rec = doc.exists ? doc.data() : null;
   const pg = rec && Array.isArray(rec.pages) ? rec.pages : ['coach-portal', 'tryouts']; const rl = String((rec && rec.role) || 'coach').toLowerCase();
   if (!rec || rec.active !== true || rec.owner === true || !pg.includes('coach-portal')) throw S.err(404, 'coach', 'That coach is not on the Coach Portal.');
@@ -176,4 +206,4 @@ async function requireMarketing(req) {
   return { uid: decoded.uid, email, name: rec.name || decoded.name || email, owner: rec.owner === true, admin: rec.owner === true || rec.role === 'admin', marketing: true };
 }
 
-module.exports = { OWNERS, requireStaff, requireCoach, requireTeam, requireMarketing, requireBilling, overview, chargeOnFile, planOf, readAs };
+module.exports = { chatReaders, mayReadChats, setChatReader, chatReaderList, readable, OWNERS, requireStaff, requireCoach, requireTeam, requireMarketing, requireBilling, overview, chargeOnFile, planOf, readAs };

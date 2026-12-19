@@ -2107,8 +2107,11 @@ async function renderMessages(app){
 
 /* ---- Coach chats (R-038, row 331): the one-to-one chats between a coach and a parent. They are read in the Coach Portal, where a
    director or an owner picks the coach; who may read them is not changed here. ---- */
-function drawCoachChats(app,body){const me=window.PWCTX||{};const may=!!(me.owner||me.director);
-  body.innerHTML=`<section class="section" style="margin-top:22px"><h2>Coach and parent chats</h2><p class="muted" style="max-width:640px">Each coach has a private chat with each family, in the app and by text. Threads, on this page, shows the group threads and what Admin sent.</p>${may?`<p style="max-width:640px">You can read every coach's chats: open Messages in the Coach Portal and choose the coach under "Chats". It is reading only; the family and the coach see nothing.</p><div class="actions" style="justify-content:flex-start"><a class="btn" href="/portal#/messages" target="_blank" rel="noopener">Read a coach's chats</a></div>`:`<p style="max-width:640px">Reading a coach's chats is for the directors and the owners. If you need one read, ask a director.</p>`}</section>`}
+let CHATREAD=null;
+function drawCoachChats(app,body){
+  const paint=()=>{const may=CHATREAD?CHATREAD.can===true:null;const me=window.PWCTX||{};
+    body.innerHTML=`<section class="section" style="margin-top:22px"><h2>Coach and parent chats</h2><p class="muted" style="max-width:640px">Each coach has a private chat with each family, in the app and by text. Threads, on this page, shows the group threads and what Admin sent.</p>${may===null?'<p class="muted">Checking…</p>':may?`<p style="max-width:640px">You can read every coach's chats: open Messages in the Coach Portal and choose the coach under "Chats". It is reading only; the family and the coach see nothing.</p><div class="actions" style="justify-content:flex-start"><a class="btn" href="/portal#/messages" target="_blank" rel="noopener">Read a coach's chats</a></div>`:`<p style="max-width:640px">Reading the coaches' chats is switched off for your login. An owner switches it on, per person.</p>`}${me.owner?`<p class="muted mini" style="max-width:640px;margin-top:14px">Owners: who reads the coaches' chats is one switch per administrator and front desk login, on <a href="/portal#/staff" target="_blank" rel="noopener">Staff &amp; access</a> in the Coach Portal ("Reads coach chats: ON / OFF"). Directors and owners always read.</p>`:''}</section>`};
+  paint();if(!CHATREAD)liveApi('/api/coach/readable').then(o=>{CHATREAD=o||{can:false};if(MSG.tab==='coachchats'&&body.isConnected)paint()}).catch(()=>{CHATREAD={can:false};if(body.isConnected)paint()})}
 
 /* ---- Compose ---- */
 function drawCompose(app,body){
