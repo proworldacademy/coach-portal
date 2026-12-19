@@ -74,3 +74,41 @@ test('To charge: Send payment link, Use pack and Waive sit next to Charge; none 
   assert.ok(fn.includes("liveApi('/api/admin/text'") && fn.includes("'sms:'") && fn.includes("'mailto:'"));
   assert.ok(!/notify\('SMS',phoneFmt\(e\.phone\)/.test(html), 'a guest is never texted by the engine on posting');
 });
+
+test('Promo codes: an owner makes one; the check and the count of uses hold the last day and the limit', async () => {
+  const P = require('../lib/promo'); const db = fakeDb({}); const owner = { owner: true, email: 'o@example.test', name: 'Olive Owner' }; const desk = { role: 'desk', email: 'd@example.test' };
+  await assert.rejects(() => P.add(db, desk, { code: 'TOUR25', kind: 'percent', value: 25, expires: '2027-03-01' }, '2027-01-10'), /owner/i);
+  await assert.rejects(() => P.add(db, owner, { code: 'AB', kind: 'percent', value: 25, expires: '2027-03-01' }, '2027-01-10'), /4 letters/);
+  await assert.rejects(() => P.add(db, owner, { code: 'TOUR25', kind: 'percent', value: 120, expires: '2027-03-01' }, '2027-01-10'), /100/);
+  await assert.rejects(() => P.add(db, owner, { code: 'TOUR25', kind: 'percent', value: 25, expires: '2027-01-01' }, '2027-01-10'), /past/);
+  const a = await P.add(db, owner, { code: ' tour-25 ', kind: 'percent', value: 25, expires: '2027-03-01', maxUses: 1, note: 'Touring players' }, '2027-01-10');
+  assert.equal(a.code.code, 'TOUR25'); assert.equal(a.code.words, '25% off'); assert.equal(a.code.state, 'running');
+  await assert.rejects(() => P.add(db, owner, { code: 'TOUR25', kind: 'amount', value: 50, expires: '2027-03-01' }, '2027-01-10'), /exists/);
+  let c = await P.check(db, 'tour25', '2027-01-10', 120000); assert.equal(c.ok, true); assert.equal(c.offCents, 30000); assert.equal(c.payCents, 90000);
+  assert.equal((await P.check(db, 'NOPE', '2027-01-10')).ok, false);
+  assert.equal((await P.check(db, 'TOUR25', '2027-03-02')).why, 'expired');
+  await P.redeem(db, 'TOUR25', '2027-01-10', { player: 'p1', email: 'pat@example.test' });
+  assert.equal((await P.check(db, 'TOUR25', '2027-01-11')).why, 'used_up');
+  await assert.rejects(() => P.redeem(db, 'TOUR25', '2027-01-11', {}), /no longer/);
+  await P.add(db, owner, { code: 'FLAT50', kind: 'amount', value: 50, expires: '2027-06-01' }, '2027-01-10');
+  c = await P.check(db, 'FLAT50', '2027-01-10', 3000); assert.equal(c.offCents, 3000, 'never more than the price'); assert.equal(c.payCents, 0);
+  await assert.rejects(() => P.end(db, desk, { code: 'FLAT50' }, '2027-01-10'), /owner/i);
+  await P.end(db, owner, { code: 'FLAT50' }, '2027-01-10'); assert.equal((await P.check(db, 'FLAT50', '2027-01-10')).why, 'ended');
+  const l = await P.list(db, '2027-01-11'); assert.equal(l.codes.length, 2); assert.equal(l.counts.running, 0); assert.equal(l.counts.used, 1);
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(idx.includes("'POST /admin/promos/add'") && idx.includes("'POST /admin/promos/end'"));
+  assert.ok(html.includes('id="pm-add"') && html.includes("liveApi('/api/admin/promos')"));
+  assert.ok(!/stripe\.|chargeOnFile|createMonthlySession/.test(fs.readFileSync(path.join(__dirname, '..', 'lib', 'promo.js'), 'utf8').replace("require('./stripe')", '')), 'the promo file never touches the payment account');
+});
+
+test('Messages: a Coach chats tab; reading stays with directors and owners; the list for the page is kept 45 seconds, sends read fresh', async () => {
+  assert.ok(html.includes("['coachchats','Coach chats']") && html.includes('function drawCoachChats('));
+  const fn = html.slice(html.indexOf('function drawCoachChats('), html.indexOf('/* ---- Compose ---- */'));
+  assert.ok(fn.includes('me.owner||me.director') && fn.includes('/portal#/messages'));
+  const db = fakeDb({ 'players/p1': { name: 'Leo Sample', status: 'active' } });
+  const a = await SMS.recipientsForList(db); db._docs.set('players/p2', { name: 'New Sample', status: 'active' });
+  assert.equal((await SMS.recipientsForList(db)).length, a.length, 'the kept copy');
+  assert.equal((await SMS.recipients(db)).length, a.length + 1, 'a send reads fresh');
+  SMS.listChanged(); assert.equal((await SMS.recipientsForList(db)).length, a.length + 1);
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+  assert.ok(/route === 'POST \/admin\/text'[\s\S]{0,700}SMS\.recipients\(ctx\.db\)/.test(idx), 'a single text still reads the consent fresh');
+});
