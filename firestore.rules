@@ -128,8 +128,10 @@ service cloud.firestore {
       allow delete: if portal() && admin();
       // Parent name, email and phone: from Monday (the sync), from the enrollment page (the engine) or typed at the front desk.
       // Opened behind a button on the player's page, never shown in lists.
+      // R-052 (Dec 19, 2026): private/care holds the emergency contact and the medical note a parent wrote at enrollment. It is
+      // read by owners, administrators and the front desk only (deskSide). A coach reads the contact documents, never this one.
       match /private/{doc} {
-        allow read: if runs() || portal() || backend();
+        allow read: if runs() || (doc != 'care' && (portal() || backend())) || (doc == 'care' && deskSide());
         allow write: if runs() || (backend()
           && request.resource.data.keys().hasOnly(['guardian', 'email', 'phone', 'dob', 'source', 'updatedAt', 'mondayId', 'syncedAt']));
       }

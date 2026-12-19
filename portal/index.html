@@ -2027,6 +2027,30 @@ const PW_CONFIG = {
     try { const o = await api('weeknotes/save', { player: pid, worked: d.worked, win: d.win, next: d.next }); const w = wknOf(pid); if (w && o && o.note) w.note = o.note; if (WKN.data) { WKN.data.done = WKN.data.players.filter((x) => x.note).length; WKN.data.due = WKN.data.players.length - WKN.data.done; }
       WKN.open = ''; WKN.saving = false; softRender(); toast(o && o.told ? 'Saved. The family was told.' : 'Saved.'); }
     catch (e) { WKN.saving = false; WKN.msg = (e && e.message) || 'Not saved. Try again.'; softRender(); } });
+  /* R-041, the monthly quick follow-up: once a month the assigned coach has one short exchange with the family (a call, a word at
+     pick-up, a message) and logs it here in one line. A record for the coach and for Admin; nothing is sent to the family. */
+  const FUP = { data: null, busy: false, at: 0, open: '', draft: { how: '', note: '' }, saving: false, msg: '' };
+  function fupLoad(force) { if (EDITION !== 'web' || FUP.busy || (!force && FUP.at && Date.now() - FUP.at < 120000)) return; FUP.busy = true;
+    api('followups', {}).then((o) => { FUP.data = o && Array.isArray(o.players) ? o : null; }, () => {}).then(() => { FUP.busy = false; FUP.at = Date.now(); if ((S.route.view === 'players' || S.route.view === 'home') && !FUP.open && !WKN.open && !RCD.open) softRender(); }); }
+  const fupOf = (pid) => (FUP.data ? FUP.data.players.find((x) => x.id === pid) : null);
+  function fupRow(p) {
+    const d = FUP.data; const w = fupOf(p.id); if (!d || !w) return ''; const f = w.followUp; const kid = esc(String(p.name || '').split(' ')[0] || 'the player'); const mon = esc(String(d.monthLabel || '').split(' ')[0]);
+    if (FUP.open !== p.id) return `<div class="mpnote">${f ? `<span class="chip st-done">${mon} follow-up done</span><span class="wn-said">${esc(f.howWords)} · ${esc(f.note)}</span><button type="button" class="wn-btn" data-fu-open="${esc(p.id)}">Edit</button>` : `<span class="chip st-missing">${mon} follow-up due</span><span class="wn-said">One short talk with ${kid}'s family this month.</span><button type="button" class="wn-btn" data-fu-open="${esc(p.id)}">Log it</button>`}</div>`;
+    const dr = FUP.draft;
+    return `<div class="mpnote"><form data-fu-form="${esc(p.id)}" onsubmit="return false"><b>${esc(d.monthLabel)} follow-up · ${esc(p.name)}</b><div class="rc-scale" role="group" aria-label="How you talked">${d.how.map((h) => `<button type="button" data-fu-how="${h.id}" aria-pressed="${dr.how === h.id}" style="width:auto;padding:0 14px">${esc(h.label)}</button>`).join('')}</div>
+      <label>One line: what you talked about<textarea data-fu-f="note" data-dictate="in" maxlength="${d.max || 300}" rows="2" placeholder="How ${kid} is doing, what the family asked, what you agreed.">${esc(dr.note || '')}</textarea></label>
+      <div class="wn-acts"><button type="button" class="wn-btn pri" data-fu-save="${esc(p.id)}"${FUP.saving ? ' disabled' : ''}>${FUP.saving ? 'Saving…' : 'Save the follow-up'}</button><button type="button" class="wn-btn" data-fu-cancel="1">Cancel</button><span class="muted" role="status">${esc(FUP.msg || 'For you and Admin. Nothing is sent to the family.')}</span></div></form></div>`;
+  }
+  document.addEventListener('input', (ev) => { const t = ev.target; const k = t && t.getAttribute && t.getAttribute('data-fu-f'); if (k) FUP.draft[k] = t.value; });
+  document.addEventListener('click', async (ev) => { const t = ev.target.closest && ev.target.closest('[data-fu-open],[data-fu-cancel],[data-fu-save],[data-fu-how]'); if (!t) return;
+    if (t.hasAttribute('data-fu-how')) { FUP.draft.how = t.getAttribute('data-fu-how'); t.parentNode.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === t))); return; }
+    if (t.hasAttribute('data-fu-open')) { const pid = t.getAttribute('data-fu-open'); const w = fupOf(pid); const f = (w && w.followUp) || {}; FUP.open = pid; WKN.open = ''; RCD.open = ''; FUP.draft = { how: f.how || '', note: f.note || '' }; FUP.msg = ''; softRender(); return; }
+    if (t.hasAttribute('data-fu-cancel')) { FUP.open = ''; FUP.msg = ''; softRender(); return; }
+    const pid = t.getAttribute('data-fu-save'); if (FUP.saving) return; const d = FUP.draft;
+    if (!d.how) { FUP.msg = 'A call, in person or a message?'; softRender(); return; } if (String(d.note || '').trim().length < 3) { FUP.msg = 'Write one line about the talk.'; softRender(); return; }
+    FUP.saving = true; FUP.msg = ''; softRender();
+    try { const o = await api('followups/save', { player: pid, how: d.how, note: d.note }); const w = fupOf(pid); if (w && o && o.followUp) w.followUp = o.followUp; if (FUP.data) { FUP.data.done = FUP.data.players.filter((x) => x.followUp).length; FUP.data.due = FUP.data.players.length - FUP.data.done; } FUP.open = ''; FUP.saving = false; softRender(); toast('Saved.'); }
+    catch (e) { FUP.saving = false; FUP.msg = (e && e.message) || 'Not saved. Try again.'; softRender(); } });
   /* R-042, the end-of-semester report card: technique, tactics, fitness and attitude from 1 to 5, one comment, one goal. Written here by the
      coach in the last weeks of the semester; Admin releases it to the parent, and until then the family sees nothing. */
   const RCD = { data: null, busy: false, at: 0, open: '', draft: { scores: {} }, saving: false, msg: '' };
@@ -2061,7 +2085,7 @@ const PW_CONFIG = {
       const calls = [p.phone ? { name: p.parent || 'Parent', phone: p.phone } : null].concat(p.more || []).filter(Boolean);
       return `<div class="mprow"><button type="button" class="mpname" ${goAttr({ view: 'player', pid: p.id })}><span class="ava">${esc(initials(p.name))}</span><span><b>${esc(p.name)}</b><small>${esc([p.program, p.plan].filter(Boolean).join(' · ') || 'No plan on file')}</small></span></button>
         <div class="mpfacts"><span>${p.days && p.days.length ? esc(p.days.join(' · ')) + (p.time ? ' · ' + esc(p.time) : '') : 'No days on file'}</span>${left ? `<span>${esc(left)}</span>` : ''}</div>
-        <div class="mpcall">${calls.length ? calls.map((c) => `<a class="mptel" href="tel:${esc(c.phone)}"><small>${esc(c.name)}</small>${esc(mypTel(c.phone))}</a>`).join('') : '<span class="muted">No parent phone on file</span>'}</div>${wknRow(p)}${rcdRow(p)}</div>`; }).join('');
+        <div class="mpcall">${calls.length ? calls.map((c) => `<a class="mptel" href="tel:${esc(c.phone)}"><small>${esc(c.name)}</small>${esc(mypTel(c.phone))}</a>`).join('') : '<span class="muted">No parent phone on file</span>'}</div>${wknRow(p)}${rcdRow(p)}${fupRow(p)}</div>`; }).join('');
     return `<div class="sect"><h2>My players</h2><span class="muted">${d.players.length} · plan, days, sessions left, parent to call${WKN.data && WKN.data.players.length ? ` · <b>weekly notes: ${WKN.data.done} of ${WKN.data.players.length} written</b>` : ''}</span></div><div class="mplist">${rows}</div>`;
   }
   function contactChip(p) {
@@ -3283,7 +3307,7 @@ const PW_CONFIG = {
     const today = a2today() ? `<div class="a2k-today">${a2today()}</div>` : '';
     const mineIds = new Set(mineP.map((p) => p.id)); const log = S.assess.filter((a) => WEB.isDirector || mineIds.has(a.playerId)).slice(0, 8).map((a) => rowAssess(a, true, false)).join('');
     if (S.route.view === 'players') {
-      mypLoad(); wknLoad(); rcdLoad();
+      mypLoad(); wknLoad(); rcdLoad(); fupLoad();
       /* Players (the whiteboard, Nov 13): the list of players. A coach sees their own, one line each; a director the groups. */
       const head = `<div class="head"><div><div class="lbl">${WEB.isDirector ? 'Every group' : 'Your players'} · ${day}</div><h1 class="title">Play<em>ers.</em></h1>
         <ul class="sub lines"><li><b class="n">${WEB.isDirector ? act.length : mineP.length}</b> active ${(WEB.isDirector ? act.length : mineP.length) === 1 ? 'player' : 'players'}</li>${WEB.isDirector ? `<li><b class="n">${qd}</b> of ${qt} ${esc(q)} 3-month reports done</li>` : ''}</ul></div></div>`;

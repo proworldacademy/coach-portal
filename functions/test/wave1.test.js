@@ -181,3 +181,33 @@ test('The walk-in record of an Admin drop-in: kept for a family billed in the ap
   assert.equal(w.inApp, true); assert.ok(w.pay.amount > 0);
   if (W.AUTO.auto_charge === true) { assert.ok(w.pay.sent.includes('notice')); assert.match(mails[0].text, /charged this evening/); }
 });
+
+test('R-041: the monthly follow-up is logged by the player\'s coach, one per month; R-044 counts it and the replies waiting', async () => {
+  const F = require('../lib/followup'); const CW = require('../lib/coachwork');
+  const db = fakeDb({ 'players/p1': { name: 'Leo Sample', status: 'active', coach: 'Kim', group: 'as' }, 'players/p2': { name: 'Mia Sample', status: 'active', coach: 'Kim', group: 'as' }, 'players/p3': { name: 'Ada Other', status: 'active', coach: 'Lou', group: 'as' },
+    'coachThreads/p1': { playerId: 'p1', convs: { '0100': { lastOutAt: 1000, lastReplyAt: Date.parse('2027-01-10T12:00:00Z') }, '0109': { lastOutAt: 5000, lastReplyAt: 4000 } } } });
+  const owner = { owner: true, email: 'o@x.test', name: 'Olive Owner' };
+  await assert.rejects(() => F.save(db, owner, { player: 'p1', how: 'fax', note: 'Talked about the serve.' }, '2027-01-12'), /call, in person or a message/);
+  await assert.rejects(() => F.save(db, owner, { player: 'p1', how: 'call', note: '' }, '2027-01-12'), /one line/i);
+  await assert.rejects(() => F.save(db, owner, { player: 'zz', how: 'call', note: 'Hello there' }, '2027-01-12'), /not on the roster/);
+  const a = await F.save(db, owner, { player: 'p1', how: 'call', note: '  Talked about   the serve. ' }, '2027-01-12', { now: 111 });
+  assert.equal(a.followUp.month, '2027-01'); assert.equal(a.followUp.note, 'Talked about the serve.'); assert.equal(a.followUp.howWords, 'Call'); assert.equal(a.followUp.coach, 'Kim');
+  const b = await F.save(db, owner, { player: 'p1', how: 'person', note: 'At pick-up, all good.' }, '2027-01-20', { now: 222 });
+  assert.equal(b.followUp.at, 111); assert.equal(b.followUp.editedAt, 222); assert.equal(db._docs.get('followUps/2027-01_p1').how, 'person', 'one per player per month');
+  assert.equal((await F.doneIn(db, '2027-02')).size, 0, 'a new month starts empty');
+  const v = await CW.view(db, '2027-01-21', { now: Date.parse('2027-01-12T12:00:00Z') }); const kim = v.coaches.find((c) => c.coach === 'Kim');
+  assert.equal(kim.followUps, 1); assert.equal(kim.followUpsDue, 1); assert.equal(kim.waiting, 1, 'only the chat where the family wrote last'); assert.equal(kim.oldestWaitHours, 48);
+  assert.equal(v.totals.followUps, 1); assert.equal(v.totals.waiting, 1); assert.equal(v.monthLabel, 'January 2027');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'followup.js'), 'utf8'); assert.ok(!/phone|email:/.test(src.replace(/who\.email/g, '').replace(/No phone number, no e-mail address/, '')));
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  assert.ok(portal.includes('${wknRow(p)}${rcdRow(p)}${fupRow(p)}') && portal.includes("api('followups/save'") && portal.includes('Nothing is sent to the family.'));
+  assert.ok(html.includes('Replies waiting') && html.includes('c.followUps||0'));
+});
+
+test('R-052: the medical note is read by the front desk side only: the access rule, and only Admin\'s player card shows it', () => {
+  const rules = fs.readFileSync(path.join(__dirname, '..', '..', 'firestore.rules'), 'utf8');
+  assert.ok(rules.includes("allow read: if runs() || (doc != 'care' && (portal() || backend())) || (doc == 'care' && deskSide());"));
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  assert.ok(!portal.includes('private/care'), 'the Coach Portal never asks for it');
+  assert.ok(html.includes("DB.fs.doc('players/'+pid+'/private/care')") && html.includes('Admin only, never shown to coaches'));
+});

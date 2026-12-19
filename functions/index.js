@@ -520,6 +520,9 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* R-028 My players: the caller's own players with plan, days, sessions left and the parent to call. No money fields. */
       if (route === 'POST /coach/myplayers') return send(res, 200, await require('./lib/myplayers').list(ctx.db, who));
       /* R-040: the weekly note from the assigned coach (worked on / a win / next). The family is told only once the owners switch that on. */
+      /* R-041: the monthly quick follow-up per child, logged by the coach in one line */
+      if (route === 'POST /coach/followups') return send(res, 200, await require('./lib/followup').mine(ctx.db, who));
+      if (route === 'POST /coach/followups/save') return send(res, 200, await require('./lib/followup').save(ctx.db, who, b));
       if (route === 'POST /coach/weeknotes') return send(res, 200, await require('./lib/weeknote').mine(ctx.db, who));
       /* Owner, Dec 18, 2026 (Parents chat, with a word to Coaches and Admin in the Changelog): a weekly note NEVER e-mails the family. It is kept behind the
          bell in the app, and the phone is buzzed only for a family that left "Coach notes" on in its notification settings. */

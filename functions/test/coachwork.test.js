@@ -16,8 +16,8 @@ test('per coach: notes for four weeks, families reached this week, report cards;
   const kim = v.coaches.find((c) => c.coach === 'Kim'), lee = v.coaches.find((c) => c.coach === 'Lee');
   assert.deepEqual([kim.players, kim.notes, kim.reached, kim.cards, kim.released, kim.notesDue, kim.reachDue], [2, [1, 2, 0, 0], 1, 1, 0, 1, 1]);
   assert.deepEqual([lee.players, lee.notes, lee.reached, lee.cards, lee.released], [1, [0, 0, 0, 0], 1, 1, 1]);
-  assert.equal(v.coaches[0].coach, 'Kim'); assert.deepEqual(v.totals, { players: 3, notes: 1, reached: 2, cards: 2, released: 1 });
-  assert.equal(v.notCounted.length, 2); assert.match(v.notCounted.join(' '), /monthly follow-up/); assert.match(v.notCounted.join(' '), /reply time/);
+  assert.equal(v.coaches[0].coach, 'Kim'); assert.deepEqual(v.totals, { players: 3, notes: 1, reached: 2, cards: 2, released: 1, followUps: 0, waiting: 0 });
+  assert.equal(v.notCounted.length, 1); assert.match(v.notCounted.join(' '), /average reply time/);   // R-041 is built (Dec 19): the follow-ups and the replies waiting are counted
   assert.equal(db._writes.length, 0, 'read only');
 });
 test('the Admin page has the button and the route is for Admin', () => {
