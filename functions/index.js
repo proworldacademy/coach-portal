@@ -538,6 +538,14 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'GET /admin/comp') return send(res, 200, await require('./lib/comp').list(ctx.db));
       /* R-013, the register of named discounts: a record; a charge changes only through /apply below (owners). The front desk,
          administrators, Billing and owners read it and write a line down; only an owner approves, declines or ends one. */
+      /* Promo codes the owners make (row 332). A record and a check only: the enrollment checkout is what takes the amount off. */
+      if (route === 'GET /admin/promos' || route === 'POST /admin/promos/add' || route === 'POST /admin/promos/end') {
+        const PROMO = require('./lib/promo');
+        if (!PROMO.canRead(who)) throw S.err(403, 'desk', 'That list is for the front desk and the owners.');
+        if (route === 'GET /admin/promos') return send(res, 200, await PROMO.list(ctx.db, CAL.todayET()));
+        if (route === 'POST /admin/promos/add') return send(res, 200, await PROMO.add(ctx.db, who, b, CAL.todayET()));
+        return send(res, 200, await PROMO.end(ctx.db, who, b, CAL.todayET()));
+      }
       if (route === 'GET /admin/discounts' || route === 'POST /admin/discounts/add' || route === 'POST /admin/discounts/decide' || route === 'POST /admin/discounts/end' || route === 'POST /admin/discounts/apply') {
         if (!(who.owner || who.admin || who.billing || who.role === 'desk')) throw S.err(403, 'desk', 'That list is for the front desk and the owners.');
         const DISC = require('./lib/discounts');
@@ -693,7 +701,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         return send(res, 200, Object.assign({ ok: true }, out));
       }
       // Messages: texts to families from the front desk (owners, administrators, the front desk; coaches read the history of their groups)
-      if (route === 'GET /admin/sms/recipients') { SMS.requireTexting(who); return send(res, 200, { who: { email: who.email, name: who.name, texting: who.texting }, line: await SMS.line(ctx.db), settings: await SMS.settings(ctx.db), players: await SMS.recipients(ctx.db) }); }
+      if (route === 'GET /admin/sms/recipients') { SMS.requireTexting(who); const [line, settings, players] = await Promise.all([SMS.line(ctx.db), SMS.settings(ctx.db), SMS.recipientsForList(ctx.db)]); return send(res, 200, { who: { email: who.email, name: who.name, texting: who.texting }, line, settings, players }); }
       if (route === 'GET /admin/sms/history') return send(res, 200, Object.assign({ texting: who.texting }, await SMS.history(ctx.db, who, req.query || {})));
       if (route === 'GET /admin/sms/player') { const pid = S.clean(req.query.id, 60); const r = await SMS.recipient(ctx.db, pid); const h = await SMS.history(ctx.db, who, { player: pid, limit: 20 }); return send(res, 200, { recipient: r, logs: h.logs, batches: h.batches }); }
       if (route === 'POST /admin/sms/settings') { SMS.requireTexting(who); return send(res, 200, await SMS.saveSettings(ctx.db, b, who.email)); }

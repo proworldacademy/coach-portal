@@ -150,6 +150,12 @@ async function recipients(db) {
   out.sort((a, b) => a.name.localeCompare(b.name));
   return out;
 }
+/* The list for the Messages page only: kept for 45 seconds, because building it reads two documents per player (some 600 reads)
+   and the page asked for it on every visit (row 331: "loads slowly"). A consent change clears it. Sending never uses this copy:
+   every send and every single text reads the consent fresh. */
+let LISTC = null;
+async function recipientsForList(db) { if (LISTC && LISTC.db === db && Date.now() - LISTC.at < 45000) return LISTC.rows; const rows = await recipients(db); LISTC = { db, at: Date.now(), rows }; return rows; }
+function listChanged() { LISTC = null; }
 /* one line of the texting list, from the player record, its two private documents and the Play by Point roster */
 function rowOf(p, pv, sw) {
     pv = pv || {}; const sms = pv.sms || {}; const contact = pv.contact || {};
@@ -172,6 +178,7 @@ async function recipient(db, pid) {
 
 /* ---- consent ---- */
 async function setOptIn(db, pid, on, opts) {
+  listChanged();
   opts = opts || {};
   pid = String(pid || '').trim(); if (!/^[a-z0-9-]{1,60}$/.test(pid)) throw S.err(400, 'player', 'A player id is required.');
   const snap = await db.doc('players/' + pid).get(); if (!snap.exists) throw S.err(404, 'player', 'No such player.');
@@ -183,7 +190,7 @@ async function setOptIn(db, pid, on, opts) {
 }
 /* Owners only: the active families gave the academy their mobile for exactly these updates (Play by Point, Monday). This marks every
    active player with a number and no consent record yet as opted in, source 'playbypoint', with the owner's name and the time. */
-async function optInRoster(db, who) {
+async function optInRoster(db, who) { listChanged();
   const rows = (await recipients(db)).filter((r) => r.status === 'active' && r.phone && r.valid && !r.optInAt && !r.optOut);
   let n = 0; for (const r of rows) { await setOptIn(db, r.id, true, { source: 'playbypoint', by: who.email, phone: r.phone }); n++; }
   return { optedIn: n, players: rows.map((r) => r.id) };
@@ -429,4 +436,4 @@ async function handleEvent(db, body) {
   return out;
 }
 
-module.exports = { justcallSend, findId, shapeOf, settings, saveSettings, hideBatch, threadAction, line, requireTexting, recipients, recipient, setOptIn, optInRoster, consentFromSession, switchMatch, switchIndex, send, testSend, continueBatch, retryBatch, history, webhook, signatureOk, segments, render, gsmSafe, placeholdersIn, validPhone, e164, DEFAULT_TEMPLATES, FOOTER, PLACEHOLDERS, _useFetch };
+module.exports = { recipientsForList, listChanged, justcallSend, findId, shapeOf, settings, saveSettings, hideBatch, threadAction, line, requireTexting, recipients, recipient, setOptIn, optInRoster, consentFromSession, switchMatch, switchIndex, send, testSend, continueBatch, retryBatch, history, webhook, signatureOk, segments, render, gsmSafe, placeholdersIn, validPhone, e164, DEFAULT_TEMPLATES, FOOTER, PLACEHOLDERS, _useFetch };
