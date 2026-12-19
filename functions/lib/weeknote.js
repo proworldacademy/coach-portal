@@ -22,7 +22,18 @@ const line = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice
 const weekOf = (today) => CAL.addDays(today, -((CAL.dow(today) + 6) % 7));   // the Monday of this week
 const idOf = (week, pid) => `${week}_${pid}`;
 const first = (v) => String(v || '').trim().split(/\s+/)[0] || '';
-const shape = (x) => ({ player: x.player || '', name: x.name || '', week: x.week || '', worked: x.worked || '', win: x.win || '', next: x.next || '', coach: x.coach || '', byName: x.byName || '', at: x.at || 0, editedAt: x.editedAt || 0 });
+/* R-048 (Plan, Section 2): a short video clip or a drill, attached to the note as a LINK the coach pastes from the phone (a shared
+   Google Drive, Google Photos, iCloud or YouTube link). The app has no file storage of its own, so a clip is not uploaded here;
+   that needs Firebase Storage switched on for the project first. Only an https link to one of the hosts below is kept. */
+const CLIP_HOSTS = ['drive.google.com', 'docs.google.com', 'photos.app.goo.gl', 'photos.google.com', 'youtu.be', 'youtube.com', 'www.youtube.com', 'm.youtube.com', 'icloud.com', 'www.icloud.com', 'share.icloud.com', 'vimeo.com', 'www.vimeo.com'];
+function clipOf(v) {
+  const raw = String(v == null ? '' : v).trim(); if (!raw) return '';
+  let u = null; try { u = new URL(raw); } catch (e) { throw S.err(400, 'clip', 'That does not look like a link. Paste the share link of the video.'); }
+  if (u.protocol !== 'https:' || raw.length > 400) throw S.err(400, 'clip', 'The link must start with https and be a normal share link.');
+  if (!CLIP_HOSTS.includes(u.hostname.toLowerCase())) throw S.err(400, 'clip', 'Use a share link from Google Drive, Google Photos, iCloud, YouTube or Vimeo.');
+  return u.toString();
+}
+const shape = (x) => ({ player: x.player || '', name: x.name || '', week: x.week || '', worked: x.worked || '', win: x.win || '', next: x.next || '', clip: x.clip || '', coach: x.coach || '', byName: x.byName || '', at: x.at || 0, editedAt: x.editedAt || 0 });
 
 async function notifyOn(db) { try { const d = await db.doc('settings/weekNotes').get(); return !!(d.exists && (d.data() || {}).notify === true); } catch (e) { return false; } }
 async function setNotify(db, who, b) {
@@ -52,18 +63,19 @@ async function save(db, who, b, today, deps) {
   const snap = await db.doc('players/' + pid).get(); if (!snap.exists) throw S.err(404, 'player', 'That player is not on the roster.');
   const p = Object.assign({ id: pid }, snap.data() || {});
   const r = await reach(db, who); if (!r.all && !helps(p, r.keys)) throw S.err(403, 'coach', 'The weekly note is written by the player\'s coach.');
-  const worked = line(b.worked), win = line(b.win), next = line(b.next);
+  const worked = line(b.worked), win = line(b.win), next = line(b.next); const clip = clipOf(b.clip);
   if (!worked) throw S.err(400, 'worked', 'Write what you worked on this week.');
   if (!win && !next) throw S.err(400, 'more', 'Add a win or what is next, so the family has more than one line.');
   const ref = db.doc('weekNotes/' + idOf(week, pid)); const before = await ref.get(); const was = before.exists ? (before.data() || {}) : null; const now = (deps && deps.now) || Date.now();
   const doc = { player: pid, name: p.name || '', week, worked, win, next, coach: first(p.coach), by: who.email || '', byName: who.name || '', at: was ? was.at || now : now };
+  if (clip) doc.clip = clip;
   if (was) doc.editedAt = now; if (was && was.toldAt) doc.toldAt = was.toldAt;
   let told = false;
   /* the family hears it once, when the note is first written, and only when the owners switched that on */
   if (!(was && was.toldAt) && deps && deps.tellFamily && await notifyOn(db)) {
     let email = ''; try { const c = await db.doc(`players/${pid}/private/contact`).get(); email = String((c.exists && (c.data() || {}).email) || '').trim().toLowerCase(); } catch (e) { email = ''; }
     if (email) { const kid = first(p.name) || 'your player'; const by = doc.coach ? 'Coach ' + doc.coach : 'the coach';
-      const text = [`This week with ${kid}, from ${by}.`, `Worked on: ${worked}`, win ? `A win: ${win}` : '', next ? `Next: ${next}` : ''].filter(Boolean).join('\n');
+      const text = [`This week with ${kid}, from ${by}.`, `Worked on: ${worked}`, win ? `A win: ${win}` : '', next ? `Next: ${next}` : '', clip ? `Video: ${clip}` : ''].filter(Boolean).join('\n');
       try { await deps.tellFamily(email, { title: `${kid}'s week, from ${by}`, text }); doc.toldAt = now; told = true; } catch (e) { /* the note is kept; the app shows it */ } }
   }
   await ref.set(doc);
@@ -86,4 +98,4 @@ async function overview(db, today, week) {
     notes: Array.from(notes.values()).sort((a, b) => b.at - a.at).slice(0, 200) };
 }
 
-module.exports = { mine, save, forPlayer, overview, notifyOn, setNotify, weekOf, MAX };
+module.exports = { clipOf, CLIP_HOSTS, mine, save, forPlayer, overview, notifyOn, setNotify, weekOf, MAX };
