@@ -19,10 +19,11 @@ test('row 332: a drop-in walk-in with no card on file gets the link by e-mail at
   const o2 = await WP.prepare(db2, 'w2', d2); assert.deepEqual(o2.sent, ['email', 'text']); assert.equal(o2.amount, 85); assert.match(d2.log.text[0][1], /Reply STOP/);
 });
 
-test('row 332: a card on file sends nothing; a guest with no e-mail reads "not known" and still gets a link Admin can pass on; other billing is left alone', async () => {
+test('row 332: a card on file gets the heads-up, not a link; a guest with no e-mail reads "not known" and still gets a link Admin can pass on; other billing is left alone', async () => {
   const db = fakeDb({ 'coachWalkins/w1': walk(), 'coachWalkins/g1': walk({ pid: 'guest-ann', guest: true, name: 'Ann Guest', session: '10U Advanced' }), 'coachWalkins/f1': walk({ billing: 'free', status: 'needs_approval' }), 'coachWalkins/x1': walk({ guest: true, session: 'Adult clinic' }) });
   const d = deps({ card: async () => ({ last4: '4242' }) }); const a = await WP.prepare(db, 'w1', d);
-  assert.equal(a.card, 'on_file'); assert.deepEqual(a.sent, []); assert.equal(d.log.mail.length, 0);
+  assert.equal(a.card, 'on_file'); assert.deepEqual(a.sent, ['notice']); assert.equal(d.log.mail.length, 1); assert.match(d.log.mail[0].text, /as a drop-in: \$125\. Your card on file is charged this evening\./); assert.match(d.log.mail[0].text, /needs the OK of your child's coach or a director first/); assert.doesNotMatch(d.log.mail[0].text, /pay\/walkin/, 'no payment link when a card is on file');
+  await WP.prepare(db, 'w1', d); assert.equal(d.log.mail.length, 1, 'told once');
   const g = deps({ contact: async () => ({}) }); const b = await WP.prepare(db, 'g1', g);
   assert.equal(b.card, 'unknown'); assert.equal(b.amount, 85); assert.match(b.link, /w=g1&k=/); assert.equal(g.log.mail.length, 0);
   assert.equal((await WP.prepare(db, 'f1', deps())).skipped, 'not a drop-in');
@@ -53,4 +54,27 @@ test('row 332: a promo code is checked before anything is charged', async () => 
   await assert.rejects(() => CHECKOUT.promoFor({ promo: 'X' }, {}, 15000), /cannot be used here/);
   const page = require('fs').readFileSync(require('path').join(__dirname, '../../enroll/index.html'), 'utf8');
   assert.match(page, /Promo code \(optional\)/); assert.match(page, /\/api\/promo\/check/); assert.match(page, /body\.promo=e\.promo\.code/);
+});
+
+test('owner, Dec 19: a drop-in walk-in with a card on file is charged that evening, once, and the parent is told; nothing else is charged', async () => {
+  const today = '2026-12-19'; const card = { customer: 'cus_1', pm: 'pm_1', brand: 'Visa', last4: '4242' }; const charges = []; const told = []; const desk = [];
+  const db = fakeDb({ 'coachWalkins/a': walk(), 'coachWalkins/pk': walk({ billing: 'package', status: 'to_take' }), 'coachWalkins/fr': walk({ billing: 'free', status: 'needs_approval' }), 'coachWalkins/sw': walk({ swap: true }),
+    'coachWalkins/old': walk({ date: '2026-12-10' }), 'coachWalkins/untold': walk({ pay: { sent: [] } }), 'coachWalkins/tf': walk({ name: 'Leo Marlowe', pid: 'p9' }) });
+  const d = deps({ card: async () => card, tell: async (e, m) => { told.push([e, m.title]); }, tellDesk: async (l) => { desk.push(l); },
+    contact: async (w) => (w.pid === 'p9' ? { email: 'testfamily@proworldacademy.com', name: 'Daniel Marlowe', program: 'afterschool' } : { email: 'parent@example.com', name: 'Dana Sample', program: 'afterschool' }),
+    charge: async (x) => { charges.push(x); return { id: 'pi_' + charges.length, status: 'succeeded', amount: x.test ? x.testCents : 12500 }; } });
+  for (const id of ['a', 'sw', 'tf']) await WP.prepare(db, id, d);          // the coach added them today: the parents were told
+  assert.match(d.log.mail[0].subject, /joined a session today/);
+  const out = await WP.chargeDue(db, d, today);
+  assert.equal(out.charged, 2); assert.deepEqual(charges.map((c) => c.key).sort(), ['walkin_a', 'walkin_tf']); assert.equal(out.cents, 12500 + 100, 'the App Testing family pays the $1 test amount');
+  const a = (await db.doc('coachWalkins/a').get()).data(); assert.equal(a.status, 'billed'); assert.equal(a.billedBy, 'auto charge'); assert.equal(a.pay.intent, 'pi_1');
+  assert.match(d.log.mail[d.log.mail.length - 1].text + d.log.mail[d.log.mail.length - 2].text, /\$125 was charged to your Visa ending 4242 for Leo's drop-in session on Sat, Dec 19 \(Afterschool\)/);
+  assert.ok(told.some((t) => t[1] === 'Drop-in session charged')); assert.equal(desk.length, 1);
+  for (const id of ['pk', 'fr', 'sw', 'old', 'untold']) assert.notEqual((await db.doc('coachWalkins/' + id).get()).data().status, 'billed', id + ' is not charged');
+  const again = await WP.chargeDue(db, d, today); assert.equal(again.charged, 0); assert.equal(charges.length, 2, 'a second run charges nothing');
+  // a declined card: the walk-in stays to charge, the parent gets the payment link, and it is tried one more evening only
+  const db2 = fakeDb({ 'coachWalkins/x': walk() }); const d2 = deps({ card: async () => card, charge: async () => { throw new Error('Your card was declined.'); } });
+  await WP.prepare(db2, 'x', d2); const o2 = await WP.chargeDue(db2, d2, today); assert.equal(o2.failed, 1);
+  const x = (await db2.doc('coachWalkins/x').get()).data(); assert.equal(x.status, 'to_bill'); assert.equal(x.pay.auto.tried, 1); assert.ok(x.pay.sent.includes('email')); assert.match(d2.log.mail[d2.log.mail.length - 1].text, /pay\/walkin\?w=x/);
+  await WP.chargeDue(db2, d2, today); assert.equal((await WP.chargeDue(db2, d2, today)).failed, 0, 'not tried a third time');
 });

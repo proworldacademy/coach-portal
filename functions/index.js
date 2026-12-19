@@ -109,6 +109,12 @@ function walkDeps(db, stripe) {
     card: (email) => S.cardOnFile(stripe, email),
     mail: (m) => MAIL.send(db, m),
     text: (to, body) => NOTIFY.text(db, to, body),
+    tell: async (email, m) => { try { await PUSH.send(db, [email], m); } catch (e) { /* no phone on */ } try { await NOTICES.personal(db, email, m); } catch (e) { /* the bell misses one line */ } },
+    tellDesk: (lines) => NOTIFY.slack(db, 'desk', '*Walk-ins* — drop-ins charged this evening', lines, { team: 'billing' }),
+    /* the evening charge of a drop-in walk-in: the catalog price, checked against Stripe; the App Testing family pays the small test amount */
+    charge: async (x) => { const { price } = await S.oneTimeLine(stripe, x.lookup); const amount = x.test ? x.testCents : price.unit_amount;
+      const pi = await stripe.paymentIntents.create({ amount, currency: 'usd', customer: x.customer, payment_method: x.pm, payment_method_types: ['card'], off_session: true, confirm: true, description: String(x.description).slice(0, 1000), metadata: x.meta, receipt_email: x.email }, { idempotencyKey: x.key });
+      return { id: pi.id, status: pi.status, amount: pi.amount }; },
     session: (sid) => stripe.checkout.sessions.retrieve(sid),
     makeSession: async (x) => { const { price } = await S.oneTimeLine(stripe, x.lookup); let customer = null; if (x.email) { try { customer = await S.findOrCreateCustomer(stripe, { email: x.email, name: x.parent, phone: x.phone }); } catch (e) { customer = null; } }
       return CHECKOUT.openCheckout(stripe, Object.assign(customer ? { customer: customer.id, customer_update: { name: 'auto', address: 'auto' } } : { customer_creation: 'always' }, { mode: 'payment', line_items: [{ price: price.id, quantity: 1 }], payment_method_types: ['card'],
@@ -591,6 +597,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /admin/reportcard/release') { const tf = schedDeps(ctx.db).tellFamily; const out = await require('./lib/reportcard').release(ctx.db, who, b, CAL.todayET(), { tellFamily: (email, m) => tf(email, { subject: 'ProWorld: ' + m.title, text: m.text + '\n\nProWorld Academy', push: { title: m.title, body: m.text.replace(/\n/g, ' ').slice(0, 180), url: '/family', tag: 'reportcard' } }) }); logger.info('report card ' + (b.back === true ? 'taken back' : 'released'), { by: who.email, player: out.card.player, term: out.card.term, told: out.told }); return send(res, 200, out); }
       /* row 332: one walk-in's payment line for Admin (card on file or not, the link, sent or not); `again` sends the link once more */
       if (route === 'POST /admin/walkin/pay') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); const out = await WALKPAY.look(ctx.db, S.clean(b.id, 200), walkDeps(ctx.db, stripe), { again: b.again === true }); logger.info('walk-in payment line', { by: who.email, id: out.id, card: out.card, again: b.again === true, sent: out.sent }); return send(res, 200, out); }
+      /* the evening walk-in charge, run now by an owner or an administrator (the same run as 8 PM; a walk-in is never charged twice) */
+      if (route === 'POST /admin/walkin/autocharge') { if (!(who.owner || who.admin)) throw S.err(403, 'admin', 'Owners and administrators only.'); const out = await WALKPAY.chargeDue(ctx.db, walkDeps(ctx.db, stripe), CAL.todayET()); logger.info('walk-in charges run by hand', { by: who.email, charged: out.charged, failed: out.failed, cents: out.cents }); return send(res, 200, out); }
       if (route === 'GET /admin/coachwork') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); return send(res, 200, await require('./lib/coachwork').view(ctx.db, CAL.todayET())); }
       if (route === 'GET /admin/weeknotes') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); return send(res, 200, await require('./lib/weeknote').overview(ctx.db, CAL.todayET(), S.clean(req.query.week, 12))); }
       if (route === 'GET /admin/exceptions') return send(res, 200, await require('./lib/exceptions').day(ctx.db, S.clean(req.query.date, 12)));
@@ -1095,6 +1103,12 @@ exports.dailyBilling = onSchedule({ schedule: '5 5 * * *', timeZone: CAL.TZ, reg
 });
 
 /* The nightly copy of the whole database to the backups bucket (lib/backup.js). 04:40 ET, after the billing run. */
+/* 8:00 PM: the drop-in walk-ins of the day are charged to the card on file (owner, Dec 19, 2026). No retry by the scheduler: a run that
+   failed half way is picked up by the next evening's run, which also looks at yesterday. */
+exports.walkinCharges = onSchedule({ schedule: `0 ${WALKPAY.AUTO.charge_hour || 20} * * *`, timeZone: CAL.TZ, region: REGION, secrets: [STRIPE_SECRET_KEY], retryCount: 0, timeoutSeconds: 300, memory: '256MiB' }, async () => {
+  try { const key = STRIPE_SECRET_KEY.value(); const db = DB.get(); const out = await WALKPAY.chargeDue(db, walkDeps(db, S.stripeFor(key)), CAL.todayET()); logger.info('walk-in charges', { looked: out.looked, charged: out.charged, failed: out.failed, skipped: out.skipped, cents: out.cents, off: !!out.off }); }
+  catch (e) { logger.error('walkinCharges failed', { message: e.message }); }
+});
 exports.nightlyBackup = onSchedule({ schedule: '40 4 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 2, timeoutSeconds: 300, memory: '256MiB' }, async () => {
   try { const out = await BACKUP.run((l) => logger.info('backup: ' + l)); logger.info('nightlyBackup started', out); }
   catch (e) { logger.error('nightlyBackup failed', { message: e.message }); throw e; }

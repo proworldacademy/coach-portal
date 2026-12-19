@@ -24,6 +24,12 @@
     "remove_day": 15,
     "remove": "Enrollment cancelled and the spot released; returning = pay the balance and re-enroll (prorated from the return date)."
   },
+  "walkins": {
+    "rule": "Owner, Dec 19, 2026: a walk-in needs the OK of the child's coach or a director first. A drop-in walk-in a coach adds is charged to the card on file that evening, with nobody pressing Charge; the parent is told when the child is added and again when the card is charged. No card on file: the parent gets a payment link. Never for a pack session, a free or try-out session, or a wrong-day player approved as a swap.",
+    "auto_charge": true,
+    "charge_hour": 20,
+    "test_charge_usd": 1
+  },
   "privates": {
     "rule": "A private lesson's price per hour, by coach, as set in Play by Point (Manage Pros, read Dec 16, 2026). Shown to the parent when booking; nothing is charged at booking, the academy bills the card on file after the lesson. A coach not listed here shows hour_usd.",
     "hour_usd": 150,
