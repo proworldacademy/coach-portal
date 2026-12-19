@@ -211,3 +211,16 @@ test('R-052: the medical note is read by the front desk side only: the access ru
   assert.ok(!portal.includes('private/care'), 'the Coach Portal never asks for it');
   assert.ok(html.includes("DB.fs.doc('players/'+pid+'/private/care')") && html.includes('Admin only, never shown to coaches'));
 });
+
+test('R-048: a weekly note can carry a video clip as a share link; only https links to known video hosts are kept', async () => {
+  const W = require('../lib/weeknote');
+  assert.equal(W.clipOf(''), ''); assert.equal(W.clipOf('https://youtu.be/abc123'), 'https://youtu.be/abc123');
+  assert.match(W.clipOf('https://drive.google.com/file/d/1AbC/view?usp=sharing'), /^https:\/\/drive\.google\.com\//);
+  assert.throws(() => W.clipOf('http://youtu.be/abc'), /https/); assert.throws(() => W.clipOf('javascript:alert(1)'), /https|link/); assert.throws(() => W.clipOf('https://evil.example/x'), /share link from/); assert.throws(() => W.clipOf('not a link'), /link/);
+  const db = fakeDb({ 'players/p1': { name: 'Leo Sample', status: 'active', coach: 'Kim', group: 'as' } }); const owner = { owner: true, email: 'o@x.test', name: 'Olive Owner' };
+  const a = await W.save(db, owner, { player: 'p1', worked: 'Serve toss', win: 'Ten in a row', clip: 'https://youtu.be/abc123' }, '2027-01-12');
+  assert.equal(a.note.clip, 'https://youtu.be/abc123');
+  const b = await W.save(db, owner, { player: 'p1', worked: 'Serve toss', win: 'Ten in a row' }, '2027-01-12'); assert.equal(b.note.clip, '', 'saved again without a link: the clip is gone');
+  await assert.rejects(() => W.save(db, owner, { player: 'p1', worked: 'Serve toss', win: 'x', clip: 'https://evil.example/x' }, '2027-01-12'), /share link from/);
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); assert.ok(portal.includes('data-wn-f="clip"') && portal.includes("clip: d.clip || ''"));
+});
