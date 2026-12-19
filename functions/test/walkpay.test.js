@@ -43,7 +43,7 @@ test('row 332: the link opens a Checkout under the family, a wrong key opens not
 });
 
 /* Promo codes at checkout (row 332): the one-time paths take the amount off; a code that does not work stops the payment. */
-test('row 332: a promo code is checked before anything is charged, and never applies to a monthly plan', async () => {
+test('row 332: a promo code is checked before anything is charged', async () => {
   const CHECKOUT = require('../lib/checkout');
   const ok = { promo: { check: async (code, cents) => ({ ok: true, code: 'TOUR20', words: '20% off', offCents: Math.round(cents * 0.2), payCents: cents - Math.round(cents * 0.2) }) } };
   const r = await CHECKOUT.promoFor({ promo: 'tour20' }, ok, 15000); assert.equal(r.offCents, 3000); assert.equal(r.payCents, 12000);
@@ -51,7 +51,6 @@ test('row 332: a promo code is checked before anything is charged, and never app
   await assert.rejects(() => CHECKOUT.promoFor({ promo: 'OLD' }, { promo: { check: async () => ({ ok: false, message: 'That code is past its last day.' }) } }, 15000), /past its last day\. Nothing was charged/);
   await assert.rejects(() => CHECKOUT.promoFor({ promo: 'FREE' }, { promo: { check: async (c, cents) => ({ ok: true, code: 'FREE', words: '100% off', offCents: cents, payCents: 0 }) } }, 15000), /nothing is left to pay/);
   await assert.rejects(() => CHECKOUT.promoFor({ promo: 'X' }, {}, 15000), /cannot be used here/);
-  await assert.rejects(() => CHECKOUT.createMonthlySession({}, { promo: 'TOUR20', player: { first: 'A', last: 'B' }, parent: { name: 'P', email: 'p@example.com', phone: '5615550100' }, agree: true, authorize: true }, {}), /packs, single sessions and camps/);
   const page = require('fs').readFileSync(require('path').join(__dirname, '../../enroll/index.html'), 'utf8');
   assert.match(page, /Promo code \(optional\)/); assert.match(page, /\/api\/promo\/check/); assert.match(page, /body\.promo=e\.promo\.code/);
 });

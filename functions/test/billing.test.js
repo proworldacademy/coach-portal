@@ -746,3 +746,34 @@ test('row 332: a promo code on a one-time purchase: the card on file is charged 
   const cp = s2._calls.find((c) => c.name === 'coupons.create').args; assert.equal(cp.amount_off, 2500); assert.equal(cp.max_redemptions, 1); assert.equal(cp.duration, 'once');
   const cs = s2._calls.find((c) => c.name === 'checkout.sessions.create').args.params; assert.equal(cs.discounts.length, 1); assert.equal(cs.metadata.promo, 'TOUR20'); assert.equal(o2.quote.dueCents, 10000);
 });
+
+test('owner, Dec 19: a promo code on a monthly plan. A one-time code comes off the first payment only; an ongoing code comes off every charge', async () => {
+  const codes = { WEEK50: { kind: 'amount', value: 50, words: '$50 off', lasts: 'once' }, STAR20: { kind: 'percent', value: 20, words: '20% off', lasts: 'always' } }; const used = [];
+  const promo = { promo: { check: async (code) => { const c = codes[String(code).toUpperCase()]; return c ? Object.assign({ ok: true, code: String(code).toUpperCase() }, c) : { ok: false, message: 'That code is not known.' }; }, redeem: async (code) => { used.push(code); } } };
+  const base = Object.assign({ kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13 }, family);
+  // one time: the start month is $50 lower, the plan has no discount
+  const s1 = fakeStripe({ prices: PRICES, products: PRODUCTS }); const c1 = await S.findOrCreateCustomer(s1, family.parent); const card1 = { customer: c1.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' };
+  const o1 = await CHECKOUT.payMonthlyOnFile(s1, Object.assign({}, base, { promo: 'week50', idempotency: 'p1' }), promo, card1);
+  const pi1 = s1._calls.find((c) => c.name === 'paymentIntents.create').args.params; assert.equal(pi1.amount, 60065 - 5000); assert.equal(pi1.metadata.promo, 'WEEK50'); assert.equal(pi1.metadata.promo_lasts, 'once');
+  const sub1 = s1._calls.find((c) => c.name === 'subscriptions.create').args.params; assert.equal(sub1.discounts, undefined, 'used up on the first payment');
+  assert.equal(o1.quote.promo.offCents, 5000); assert.deepEqual(used, ['WEEK50']);
+  // ongoing: the start month is 20% lower and the plan carries the coupon for every charge
+  const s2 = fakeStripe({ prices: PRICES, products: PRODUCTS }); const c2 = await S.findOrCreateCustomer(s2, family.parent); const card2 = { customer: c2.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' };
+  await CHECKOUT.payMonthlyOnFile(s2, Object.assign({}, base, { promo: 'STAR20', idempotency: 'p2' }), promo, card2);
+  assert.equal(s2._calls.find((c) => c.name === 'paymentIntents.create').args.params.amount, Math.round(60065 * 0.8));
+  const cp = s2._calls.find((c) => c.name === 'coupons.create').args; assert.equal(cp.percent_off, 20); assert.equal(cp.duration, 'forever'); assert.equal(cp.id, 'promo_star20_always_percent20');
+  assert.deepEqual(s2._calls.find((c) => c.name === 'subscriptions.create').args.params.discounts, [{ coupon: 'promo_star20_always_percent20' }]);
+  // the payment page: the start month is charged lower, and the plan made after the payment carries the ongoing coupon
+  const s3 = fakeStripe({ prices: PRICES, products: PRODUCTS });
+  const o3 = await CHECKOUT.createMonthlySession(s3, Object.assign({}, base, { promo: 'STAR20' }), promo);
+  const cs = s3._calls.find((c) => c.name === 'checkout.sessions.create').args.params; assert.equal(cs.line_items[0].price_data.unit_amount, Math.round(60065 * 0.8)); assert.equal(cs.metadata.promo_coupon, 'promo_star20_always_percent20'); assert.equal(o3.quote.promo.lasts, 'always');
+  // a wrong code stops it before any charge
+  const s4 = fakeStripe({ prices: PRICES, products: PRODUCTS }); const c4 = await S.findOrCreateCustomer(s4, family.parent);
+  await assert.rejects(() => CHECKOUT.payMonthlyOnFile(s4, Object.assign({}, base, { promo: 'NOPE' }), promo, { customer: c4.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' }), /not known\. Nothing was charged/);
+  assert.equal(s4._calls.some((c) => c.name === 'paymentIntents.create'), false);
+  // the record keeps how long a code lasts
+  const PROMO = require('../lib/promo'); const { fakeDb } = require('./fake-db'); const db = fakeDb({});
+  await PROMO.add(db, { owner: true, email: 'o@example.com' }, { code: 'star20', kind: 'percent', value: 20, expires: '2027-06-30', lasts: 'always' }, '2026-12-19');
+  await PROMO.add(db, { owner: true, email: 'o@example.com' }, { code: 'week50', kind: 'amount', value: 50, expires: '2027-06-30' }, '2026-12-19');
+  assert.equal((await PROMO.check(db, 'STAR20', '2026-12-19', null)).lasts, 'always'); assert.equal((await PROMO.check(db, 'WEEK50', '2026-12-19', null)).lasts, 'once');
+});
