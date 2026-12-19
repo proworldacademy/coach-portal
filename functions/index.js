@@ -1120,6 +1120,18 @@ exports.nightlyBackup = onSchedule({ schedule: '40 4 * * *', timeZone: CAL.TZ, r
 exports.parentNotices = onSchedule({ schedule: '*/10 * * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 180, memory: '256MiB' }, async () => {
   try { const out = await NOTICES.tick(DB.get()); if (out.sent || out.reminders || out.camps || out.texts || out.error) logger.info('parentNotices', out); }
   catch (e) { logger.error('parentNotices failed', { message: e.message }); }
+  /* R-050: a report a coach sent to the parents since the last look (lib/reportnotice.js): the bell line and a push, once, under the
+     family's "Coach notes" switch; a parent with quiet nights is told after 6 am. */
+  try {
+    const db = DB.get(); const hr = Number(new Intl.DateTimeFormat('en-US', { timeZone: CAL.TZ, hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+    const out = await require('./lib/reportnotice').run(db, {
+      contact: async (pid) => { if (!pid) return {}; const [p, c] = await Promise.all([db.doc('players/' + pid).get(), db.doc(`players/${pid}/private/contact`).get()]); return { email: c.exists ? ((c.data() || {}).email || '') : '', name: p.exists ? ((p.data() || {}).name || '') : '' }; },
+      wants: async (email) => { const f = await db.doc('familyPrefs/' + email).get(); return !(f.exists && (f.data() || {}).notes === false); },
+      quietNow: async (email) => { if (!(hr >= 21 || hr < 6)) return false; const c = await db.doc('clients/' + email).get(); return c.exists && (c.data() || {}).quiet === true; },
+      tell: async (email, m) => { try { await PUSH.send(db, [email], m); } catch (e) { /* no phone on */ } await NOTICES.personal(db, email, m); }
+    }, Date.now());
+    if (out.first || out.told || out.crowd || out.waiting) logger.info('report notices', out);
+  } catch (e) { logger.error('report notices failed', { message: e.message }); }
 });
 /* Private-lesson reminders: the evening before and one hour before, to the family (opted in) and the coach (lib/lessons.js). */
 // the weekly contact tracker: JustCall's texts and calls become the week's ticks (every two hours, 7 AM to 9 PM Delray Beach time)
