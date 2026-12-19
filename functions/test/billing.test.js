@@ -777,3 +777,37 @@ test('owner, Dec 19: a promo code on a monthly plan. A one-time code comes off t
   await PROMO.add(db, { owner: true, email: 'o@example.com' }, { code: 'week50', kind: 'amount', value: 50, expires: '2027-06-30' }, '2026-12-19');
   assert.equal((await PROMO.check(db, 'STAR20', '2026-12-19', null)).lasts, 'always'); assert.equal((await PROMO.check(db, 'WEEK50', '2026-12-19', null)).lasts, 'once');
 });
+
+test('a failed plan charge: the parent gets an e-mail and a bell line once, and no late fee or pause is named while there is none (Dec 19, 2026)', async () => {
+  const w = JOBS.failedWords({ parent: 'Dana Example', player: 'Robin Example', program: 'Afterschool', month: 'February', cents: 98000, url: 'https://invoice.example/i/1' });
+  assert.match(w.subject, /payment for Robin did not go through/); assert.match(w.text, /^Hello Dana,/); assert.match(w.text, /February payment for Robin's Afterschool \(\$980\) did not go through/);
+  assert.match(w.text, /\/family#billing/); assert.match(w.text, /https:\/\/invoice\.example\/i\/1/); assert.match(w.text, /There is no late fee\./); assert.match(w.text, /call Admin at/);
+  for (const s of [w.subject, w.text, w.title, w.body]) { assert.doesNotMatch(s, /\$50|paused|pause on|10th|—/); assert.doesNotMatch(s, /Where Champions/i); }
+  assert.match(JOBS.failedWords({ cents: 90 }).text, /your player's program \(\$0\.90\)/);
+  /* the nightly run tells the family once, by the e-mail on the Stripe customer */
+  const fakeDb = require('./fake-db'); const db = (fakeDb.fakeDb || fakeDb)({});
+  const inv = { id: 'in_fm', object: 'invoice', status: 'open', customer: 'cus_fm', amount_due: 98000, hosted_invoice_url: 'https://invoice.example/i/2', billing_reason: 'subscription_cycle', created: CAL.unixET('2027-02-01', 6, 0), parent: { subscription_details: { subscription: 'sub_fm', metadata: {} } }, metadata: { player: 'Robin Example' }, lines: { data: [] } };
+  const stripe = fakeStripe({ customers: [{ id: 'cus_fm', email: 'dana@example.com', name: 'Dana Example', metadata: {} }], invoices: [inv], subscriptions: [{ id: 'sub_fm', status: 'past_due', customer: 'cus_fm', metadata: {}, items: { data: [] } }] });
+  const told = []; const ctx = { db, tellFamily: async (email, m) => { told.push({ email, m }); } };
+  const r1 = await JOBS.applyLatePolicy(stripe, '2027-02-01', null, ctx); assert.equal(r1.failed.length, 0); assert.equal(told.length, 0, 'not on the day of the charge');
+  const r2 = await JOBS.applyLatePolicy(stripe, '2027-02-02', null, ctx); assert.equal(r2.failed.length, 1);
+  assert.equal(told.length, 1); assert.equal(told[0].email, 'dana@example.com'); assert.match(told[0].m.text, /Robin's program \(\$980\)/); assert.match(told[0].m.body, /There is no late fee\./);
+  await JOBS.applyLatePolicy(stripe, '2027-02-03', null, ctx); assert.equal(told.length, 1, 'told once');
+  /* a mail server that is down does not stop the billing run */
+  const inv2 = Object.assign({}, inv, { id: 'in_fm2', metadata: {} }); const st2 = fakeStripe({ customers: [{ id: 'cus_fm', email: 'dana@example.com', metadata: {} }], invoices: [inv2], subscriptions: [{ id: 'sub_fm', status: 'past_due', customer: 'cus_fm', metadata: {}, items: { data: [] } }] });
+  const r3 = await JOBS.applyLatePolicy(st2, '2027-02-02', null, { db, tellFamily: async () => { throw new Error('mail down'); } }); assert.equal(r3.failed.length, 1); assert.equal(r3.errors.length, 0);
+  /* the default teller: e-mail through the academy mailbox, and the line behind the bell */
+  const MAIL = require('../lib/mail'); const letters = []; MAIL._useTransport(() => ({ sendMail: async (l) => { letters.push(l); } }));
+  const db2 = (fakeDb.fakeDb || fakeDb)({ 'settings/mail': { user: 'box@example.com', pass: 'x' } });
+  const out = await JOBS.tellFamilyOf(db2)('dana@example.com', w); MAIL._useTransport(null);
+  assert.equal(out.mail, true); assert.equal(letters.length, 1); assert.equal(letters[0].to, 'dana@example.com'); assert.equal(out.bell, true);
+});
+
+test('the desk line and the family text about a failed charge name no $50 fee while the late fee is 0', async () => {
+  const NOTIFY = require('../lib/notify'); const ROSTER = require('../lib/roster'); const fakeDb = require('./fake-db');
+  const db = (fakeDb.fakeDb || fakeDb)({ 'settings/notify': { textsOn: true, justcallKey: 'k', justcallSecret: 's', slackDesk: 'https://hooks.example/desk' } });
+  const sent = []; NOTIFY.forget(); NOTIFY._useFetch(async (url, opts) => { sent.push(String(opts.body)); return { ok: true, status: 200, text: async () => '', json: async () => ({}) }; });
+  try { await ROSTER.tell(db, 'failed', null, { phone: '+15615550100', month: 'February', cents: 98000, player: 'Robin Example' }); } finally { NOTIFY._useFetch(null); NOTIFY.forget(); }
+  assert.ok(sent.length >= 1, 'something was sent'); for (const b of sent) { assert.doesNotMatch(b, /\$50|late fee applies|hold on the/); }
+  assert.ok(sent.some((b) => /didn't go through/.test(b)));
+});
