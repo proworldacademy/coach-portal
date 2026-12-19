@@ -305,12 +305,13 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         const tf = schedDeps(ctx.db).tellFamily; const out = await DAYCHANGE.change(stripe, ctx.db, who, pl, b, CAL.todayET(), Object.assign(dd, { tellFamily: (title, text) => tf(who.email, { push: { title, body: text.slice(0, 180), url: '/family', tag: 'plan' }, subject: 'ProWorld: ' + title, text: text + '\n\nProWorld Academy' }), tellDesk: (text) => NOTIFY.slack(ctx.db, 'desk', '*Training days changed by the family*', [text]) }));
         FEED.forget(); FAMILY.forgetParents(); logger.info('family day change', { by: who.email, player: pl.id, days: (out.days || []).join(','), back: !!out.back }); return send(res, 200, out); }
       /* R-040 / R-042 / R-049 (Dec 18, 2026): what the coach wrote, for the child's card on Home. A weekly note shows as soon as the coach
-         saved it (owner, Dec 18: "show the notes on the app only, and only when the coach hits submit"). A report card shows only once
-         Admin released it. Read only. */
+         saved it (owner, Dec 18: "show the notes on the app only, and only when the coach hits submit"). The report card of R-042 was dropped by the owner the
+         same day; it is not sent to a family's page. Read only. */
       if (route === 'POST /family/progress') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const pl = (players || []).find((x) => x.id === S.clean(b.player, 60)); if (!pl) return send(res, 404, { error: 'player', message: 'Which player?' });
-        const WN = require('./lib/weeknote'); const RC = require('./lib/reportcard'); const cards = await RC.forPlayer(ctx.db, pl.id);
+        const WN = require('./lib/weeknote');
         const notes = (await WN.forPlayer(ctx.db, pl.id, 6)).map((n) => ({ at: n.at || 0, week: n.week, worked: n.worked, win: n.win, next: n.next, coach: String(n.coach || n.byName || '').trim().split(/\s+/)[0] || '' }));
-        return send(res, 200, { notes, cards: cards.slice(0, 4).map((c) => ({ term: c.termLabel || c.term, scores: c.scores, comment: c.comment, goal: c.goal, coach: String(c.coach || c.byName || '').trim().split(/\s+/)[0] || '' })), areas: RC.AREAS, areaWords: RC.AREA_W || {} }); }
+        /* No report card (owner, Dec 18, 2026: "we don't need these. Delete the report card."): the family's page gets the weekly notes only. */
+        return send(res, 200, { notes }); }
       /* R-049: the faces of the coaches a family's page shows, and a child's attendance in an earlier month (read only) */
       if (route === 'POST /family/coaches') return send(res, 200, await require('./lib/coachface').faces(ctx.db, b.names));
       if (route === 'POST /family/attendance') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const pl = (players || []).find((x) => x.id === S.clean(b.player, 60)); if (!pl) return send(res, 404, { error: 'player', message: 'Which player?' });
