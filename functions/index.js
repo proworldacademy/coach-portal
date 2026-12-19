@@ -364,7 +364,9 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
          same day; it is not sent to a family's page. Read only. */
       if (route === 'POST /family/progress') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const pl = (players || []).find((x) => x.id === S.clean(b.player, 60)); if (!pl) return send(res, 404, { error: 'player', message: 'Which player?' });
         const WN = require('./lib/weeknote');
-        const notes = (await WN.forPlayer(ctx.db, pl.id, 6)).map((n) => ({ at: n.at || 0, week: n.week, worked: n.worked, win: n.win, next: n.next, coach: String(n.coach || n.byName || '').trim().split(/\s+/)[0] || '' }));
+        /* R-048: the clip a coach attached to the note (a share link; PR 352). It goes to the family only if it still passes the coach side's own check (https, one of the known video hosts) */
+        const clipOk = (v) => { try { return WN.clipOf(v) || ''; } catch (e) { return ''; } };
+        const notes = (await WN.forPlayer(ctx.db, pl.id, 6)).map((n) => ({ at: n.at || 0, week: n.week, worked: n.worked, win: n.win, next: n.next, clip: clipOk(n.clip), coach: String(n.coach || n.byName || '').trim().split(/\s+/)[0] || '' }));
         /* No report card (owner, Dec 18, 2026: "we don't need these. Delete the report card."): the family's page gets the weekly notes only. */
         /* R-046: the progress timeline, by age (lib/timeline.js): the notes, the reports sent to the family, the attendance marks, the start */
         let timeline = null;
