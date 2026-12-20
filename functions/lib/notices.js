@@ -192,6 +192,13 @@ async function tick(db, opts) {
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dateWords = (s) => String(s || '').replace(/\b(20\d\d)-(\d\d)-(\d\d)\b/g, (m, y, mo, d) => (+mo >= 1 && +mo <= 12 && +d >= 1 && +d <= 31 ? `${MON[+mo - 1]} ${+d}, ${y}` : m));
 const cutWords = (s, n) => { s = String(s || ''); if (s.length <= n) return s; const c = s.slice(0, n - 1); const i = c.lastIndexOf(' '); return (i > n * 0.6 ? c.slice(0, i) : c).replace(/[\s,;:(-]+$/, '') + '…'; };
+/* F-119, second pass (Dec 20, 2026): the line a parent gets on the phone and behind the bell is cut on a whole word with the date in
+   words (it was cut at 180 letters wherever that fell: "...before 2027-01"). */
+const pushBody = (s, n) => cutWords(dateWords(String(s || '').replace(/\n/g, ' ')), n || 180);
+/* A notice kept before that fix was stored already cut. When it is read: a text that fills the old limit and stops without a full stop
+   loses a half date at its end and ends with "…". Nothing is rewritten in the database. */
+const tidyCut = (s, limit) => { const raw = String(s || '').trim(); if (raw.length < limit - 3 || /[.!?…)"'”’]$/.test(raw)) return dateWords(raw);
+  return dateWords(raw).replace(/\s*\b20\d\d(-\d{0,2}){0,2}$/, '').replace(/[\s,;:(-]+$/, '') + '…'; };
 async function personal(db, email, m) {
   email = low(email); const title = cutWords(dateWords((m && m.title) || '').trim(), 120); if (!email || !title) return null;
   const now = CLOCK();
@@ -205,7 +212,7 @@ function prefsOf(p) { p = p || {}; return { weather: p.weather !== false, events
 async function forFamily(db, email) {
   email = low(email); const now = CLOCK(); let p = {}; try { const x = await db.doc('familyPrefs/' + email).get(); p = x.exists ? (x.data() || {}) : {}; } catch (e) { p = {}; }
   const items = (await all(db)).filter((x) => x.state === 'sent' && now - x.sentAt < KEEP_DAYS * 864e5 && x.to.includes(email)).sort((a, b) => b.sentAt - a.sentAt).slice(0, 40)
-    .map((x) => ({ id: x.id, title: x.title, body: x.body, kind: x.kind, kindLabel: x.kindLabel, url: x.url, date: x.date, at: x.sentAt, unread: x.sentAt > (p.readAt || 0) }));
+    .map((x) => ({ id: x.id, title: x.personal ? tidyCut(x.title, 120) : x.title, body: x.personal ? tidyCut(x.body, 180) : x.body, kind: x.kind, kindLabel: x.kindLabel, url: x.url, date: x.date, at: x.sentAt, unread: x.sentAt > (p.readAt || 0) }));
   return { items, unread: items.filter((x) => x.unread).length, prefs: prefsOf(p) };
 }
 async function markRead(db, email) { await db.doc('familyPrefs/' + low(email)).set({ readAt: CLOCK() }, { merge: true }); return { ok: true }; }
@@ -215,4 +222,4 @@ async function setPrefs(db, email, body) {
   const x = await db.doc('familyPrefs/' + low(email)).get(); return { ok: true, prefs: prefsOf(x.exists ? x.data() : {}) };
 }
 
-module.exports = { dateWords, cutWords, prefsOf, personal, KINDS, GROUPS, TEMPLATES, CAMP_DAYS, directory, reach, create, count, cancel, list, deliver, tick, settings, saveSettings, forFamily, markRead, setPrefs, _clock: (f) => { CLOCK = f || (() => Date.now()); } };
+module.exports = { dateWords, cutWords, pushBody, tidyCut, prefsOf, personal, KINDS, GROUPS, TEMPLATES, CAMP_DAYS, directory, reach, create, count, cancel, list, deliver, tick, settings, saveSettings, forFamily, markRead, setPrefs, _clock: (f) => { CLOCK = f || (() => Date.now()); } };

@@ -364,7 +364,7 @@ async function grantCredit(db, p, o) {
   return { id, fresh: true, until: monthEnd(date.slice(0, 7)) };
 }
 /* tell a family something about its schedule: push and e-mail, never throwing */
-async function tellOne(opts, email, title, said, tag) { if (!opts || !opts.tell || !email) return; try { await opts.tell(email, { push: { title, body: said.slice(0, 180), url: '/family', tag: tag || 'schedule' }, subject: 'ProWorld: ' + title, text: `${said}\n\nProWorld Academy` }); } catch (e) { console.error('family notice error', e.message); } }
+async function tellOne(opts, email, title, said, tag) { if (!opts || !opts.tell || !email) return; try { await opts.tell(email, { push: { title, body: require('./notices').pushBody(said), url: '/family', tag: tag || 'schedule' }, subject: 'ProWorld: ' + title, text: `${said}\n\nProWorld Academy` }); } catch (e) { console.error('family notice error', e.message); } }
 /* The 25th (brief 2C): every player with a make-up credit not used yet this month gets one reminder, with the last day. `only` limits it
    to some players (the test tool). The family's e-mail comes from the roster feed. */
 async function creditReminders(db, today, tell, o) {
@@ -459,7 +459,7 @@ async function days(db, who, body, players, opts) {
     const when = hit.length === 1 ? `${dowOf(hit[0])} ${sayDay(hit[0])}${tm}` : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])} (${hit.length} sessions)`;
     const got = everyDay(p) ? `${short} trains every day the program runs, so there is no make-up for a missed day.` : isFlex(p) ? 'The session goes back to the package.' : credits.length ? credits.map((c) => `${c.n} make-up credit${c.n === 1 ? '' : 's'} added, use by ${sayDay(c.until)}`).join('; ') + '.' + (late.length ? ` ${late.length} session${late.length === 1 ? '' : 's'} canceled after ${cutoffWords()}: no credit.` : '') : `No make-up credit: canceled after ${cutoffWords()}. The coach knows.`;
     const said = `${short} won't be at ${when}. ${got}`;
-    if (opts.tell) { try { await opts.tell(who.email, { push: { title: `${short}: not coming`, body: said.slice(0, 180), url: '/family', tag: 'away-' + p.id }, subject: `ProWorld: ${short} is marked not coming`, text: `${said}\n\nChanged your mind? Open the app and tap "Coming after all" before the session starts.\n\nProWorld Academy` }); } catch (e) { console.error('family away notice error', e.message); } }
+    if (opts.tell) { try { await opts.tell(who.email, { push: { title: `${short}: not coming`, body: require('./notices').pushBody(said), url: '/family', tag: 'away-' + p.id }, subject: `ProWorld: ${short} is marked not coming`, text: `${said}\n\nChanged your mind? Open the app and tap "Coming after all" before the session starts.\n\nProWorld Academy` }); } catch (e) { console.error('family away notice error', e.message); } }
     return { ok: true, action, dates: hit, late, cutoff: cutoffWords(), credits, noMakeup: everyDay(p), flex: isFlex(p), said };
   }
   if (action === 'back') {
