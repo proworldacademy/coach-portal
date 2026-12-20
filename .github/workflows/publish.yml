@@ -79,6 +79,16 @@ jobs:
         run: npx --yes $FIREBASE_TOOLS deploy --only firestore:rules --project "$PROJECT" --non-interactive --force
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-sa.json
+      - name: Publish the file storage rules (storage.rules)
+        id: storagerules
+        if: steps.key.outputs.present == 'true'
+        continue-on-error: true
+        run: npx --yes $FIREBASE_TOOLS deploy --only storage --project "$PROJECT" --non-interactive --force
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-sa.json
+      - name: Were the storage rules published?
+        if: steps.key.outputs.present == 'true' && steps.storagerules.outcome != 'success'
+        run: echo "::warning::The file storage rules (storage.rules) did not publish from here. Paste storage.rules into Firebase console, Storage, Rules, and press Publish."
       - name: Were the rules published?
         if: steps.key.outputs.present == 'true' && steps.rules.outcome != 'success'
         run: echo "::warning::firestore.rules did not deploy from here (the deploy service account needs the Firebase Rules Admin role). Publish them from Cloud Shell — firebase deploy --only firestore:rules — or paste the file into Firebase console → Firestore → Rules."

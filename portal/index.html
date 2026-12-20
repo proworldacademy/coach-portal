@@ -1790,6 +1790,7 @@ const PDF = (() => {
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-storage-compat.js"></script>
 <!-- /FIREBASE-SDK -->
 <script>
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -3672,15 +3673,48 @@ const PW_CONFIG = {
 
   /* videos */
   const VCATS = ['Forehand', 'Backhand', 'Serve', 'Return', 'Volleys', 'Movement', 'Match Play', 'Fitness', 'Other'];
+  /* R-048, the upload (owner, Dec 19, 2026: "coaches need to be able to upload the video ... open the player, upload a video directly there,
+     and just say forehand, backhand"). The file goes from the phone straight to the app's own storage (clips/<playerId>/<file>), one stroke
+     per clip, 90 seconds at most. The clip is a line in the player's Videos like the linked ones, with the storage path in place of a link.
+     A new clip is for the coaches only: shared is false until the coach taps "Share with the family" (the owner's rule, the same day:
+     "the coach approves and confirms that the parents can see it"). Storage rules: storage.rules. */
+  const CLIP = { MAX_S: 90, MAX_MB: 200, busy: false, pct: 0, msg: '', draft: { category: 'Forehand', note: '' }, playing: {} };
+  const clipStore = () => firebase.app().storage('gs://proworld-coach-portal.firebasestorage.app');
+  const clipSeconds = (file) => new Promise((done) => { try { const v = document.createElement('video'); v.preload = 'metadata'; const u = URL.createObjectURL(file); const end = (n) => { try { URL.revokeObjectURL(u); } catch (e) { /* noop */ } done(n); }; v.onloadedmetadata = () => end(isFinite(v.duration) ? v.duration : 0); v.onerror = () => end(0); setTimeout(() => end(0), 8000); v.src = u; } catch (e) { done(0); } });
+  async function clipUpload(file, pid) {
+    if (!file || CLIP.busy) return; CLIP.msg = '';
+    if (!/^video\//.test(file.type || '')) { CLIP.msg = 'That file is not a video.'; render(); return; }
+    if (file.size > CLIP.MAX_MB * 1024 * 1024) { CLIP.msg = 'That video is too big (' + Math.round(file.size / 1048576) + ' MB). Trim it to one stroke, ' + CLIP.MAX_S + ' seconds at most.'; render(); return; }
+    const secs = await clipSeconds(file);
+    if (secs > CLIP.MAX_S + 2) { CLIP.msg = 'That video is ' + Math.round(secs) + ' seconds. One stroke per clip, ' + CLIP.MAX_S + ' seconds at most: trim it in Photos and try again.'; render(); return; }
+    const ext = ((file.name || '').match(/\.([A-Za-z0-9]{2,5})$/) || [])[1] || (/quicktime/.test(file.type) ? 'mov' : 'mp4'); const name = Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext.toLowerCase(); const path = 'clips/' + pid + '/' + name;
+    CLIP.busy = true; CLIP.pct = 0; render();
+    try {
+      const task = clipStore().ref(path).put(file, { contentType: file.type, customMetadata: { by: WEB.email || '', player: pid } });
+      await new Promise((ok, bad) => task.on('state_changed', (sn) => { const p = sn.totalBytes ? Math.floor(100 * sn.bytesTransferred / sn.totalBytes) : 0; if (p !== CLIP.pct) { CLIP.pct = p; const b = document.querySelector('[data-act="clip-pick"]'); if (b) b.textContent = 'Uploading… ' + p + '%'; } }, bad, ok));
+      const d = new Date(); const cat = CLIP.draft.category || 'Other';
+      await S.db.collection('videos').add({ playerId: pid, path, clip: true, shared: false, seconds: Math.round(secs * 10) / 10, size: file.size, title: cat + ' · ' + d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), category: cat, quarter: qLabel(d).split(' ')[0], year: String(d.getFullYear()), note: String(CLIP.draft.note || '').slice(0, 200), by: WEB.email || '', byName: (WEB.rec && WEB.rec.name) || '', createdAt: Date.now() });
+      CLIP.busy = false; CLIP.draft.note = ''; CLIP.msg = 'Uploaded. Coaches only until you share it.'; toast('Video uploaded.'); render();
+    } catch (e) { CLIP.busy = false; CLIP.msg = /unauthorized|permission/i.test(String(e && (e.code || e.message))) ? 'This login may not upload videos.' : 'The upload did not finish. Check the connection and try again.'; render(); }
+  }
+  document.addEventListener('change', (ev) => { const t = ev.target; if (!t || !t.id) return; if (t.id === 'cu_cat') CLIP.draft.category = t.value; else if (t.id === 'cu_file') { const f = t.files && t.files[0]; const pid = t.getAttribute('data-pid'); t.value = ''; clipUpload(f, pid); } });
+  document.addEventListener('input', (ev) => { const t = ev.target; if (t && t.id === 'cu_note') CLIP.draft.note = t.value; });
   function tabVideos(p) {
     const vs = S.pdata.videos.filter((v) => (!S.ui.vfCat || v.category === S.ui.vfCat) && (!S.ui.vfQ || v.quarter === S.ui.vfQ));
     const yr = new Date().getFullYear(); const cmp = S.ui.compare.map((id) => S.pdata.videos.find((v) => v.id === id)).filter(Boolean);
     const card = (v, big) => `<div class="vcard${S.ui.compare.includes(v.id) ? ' sel' : ''}"><div class="rowx" style="justify-content:space-between"><span class="chip tier">${esc(v.category || 'Other')}</span><span class="muted" style="font-size:12px">${esc(v.quarter || '')} ${esc(v.year || '')}</span></div>
       <h3>${esc(v.title || 'Untitled video')}</h3>${v.note ? `<p>${esc(v.note)}</p>` : ''}
-      <div class="rowx">${safeUrl(v.url) ? `<a class="btn sm ${big ? 'pri' : ''}" href="${esc(safeUrl(v.url))}" target="_blank" rel="noopener noreferrer">Open video</a>` : '<span class="muted">Invalid link</span>'}
+      ${v.path ? `<div class="rowx"><span class="chip ${v.shared ? 'st-done' : 'st-missing'}">${v.shared ? 'Shared with the family' : 'Coaches only'}</span>${v.seconds ? `<span class="muted" style="font-size:12px">${Math.round(v.seconds)} s</span>` : ''}</div>${CLIP.playing[v.id] ? `<video controls playsinline preload="metadata" src="${esc(CLIP.playing[v.id])}" style="width:100%;border-radius:12px;background:#000;max-height:60vh"></video>` : ''}` : ''}
+      <div class="rowx">${v.path ? `<button class="btn sm ${big ? 'pri' : ''}" data-act="clip-play" data-id="${esc(v.id)}">${CLIP.playing[v.id] ? 'Close' : 'Play'}</button>${writable() && !big ? `<button class="btn sm ghost" data-act="clip-share" data-id="${esc(v.id)}">${v.shared ? 'Stop sharing' : 'Share with the family'}</button>` : ''}` : safeUrl(v.url) ? `<a class="btn sm ${big ? 'pri' : ''}" href="${esc(safeUrl(v.url))}" target="_blank" rel="noopener noreferrer">Open video</a>` : '<span class="muted">Invalid link</span>'}
       ${big ? '' : `<button class="btn sm ghost" data-act="cmp" data-id="${esc(v.id)}">${S.ui.compare.includes(v.id) ? 'Remove from compare' : 'Compare'}</button>`}
       ${writable() && !big ? `<button class="btn sm ghost danger" data-act="del-video" data-id="${esc(v.id)}">Delete</button>` : ''}</div></div>`;
-    return `${writable() ? `<form class="panel stack" data-form="add-video" data-pid="${esc(p.id)}" style="margin-bottom:20px"><div class="lbl">Add a video</div><div class="grid2">
+    return `${writable() && EDITION === 'web' ? `<div class="panel stack" style="margin-bottom:20px"><div class="lbl">Upload a video from this phone</div>
+        <p class="hint" style="margin:0">One stroke per clip, up to ${CLIP.MAX_S} seconds. Pick it from the camera roll or record it now. Only coaches see it until you tap "Share with the family".</p>
+        <div class="grid2"><div class="field"><label for="cu_cat">Stroke</label><select id="cu_cat">${VCATS.map((c) => `<option ${CLIP.draft.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+        <div class="field"><label for="cu_note">One line: what to look for (optional)</label><input id="cu_note" type="text" maxlength="200" value="${esc(CLIP.draft.note || '')}"></div></div>
+        <input id="cu_file" type="file" accept="video/*" data-pid="${esc(p.id)}" hidden>
+        <div class="rowx"><button class="btn pri" type="button" data-act="clip-pick"${CLIP.busy ? ' disabled' : ''}>${CLIP.busy ? 'Uploading… ' + CLIP.pct + '%' : 'Choose or record a video'}</button><span class="hint" role="status">${esc(CLIP.msg || '')}</span></div></div>` : ''}
+      ${writable() ? `<form class="panel stack" data-form="add-video" data-pid="${esc(p.id)}" style="margin-bottom:20px"><div class="lbl">Or add a link</div><div class="grid2">
         <div class="field" style="grid-column:1/-1"><label for="v_url">Google Drive link</label><input id="v_url" name="url" type="url" required placeholder="Paste the Google Drive share link (YouTube works too)"></div>
         <div class="field"><label for="v_title">Title</label><input id="v_title" name="title" type="text" placeholder="e.g. Forehand cross-court drill"></div>
         <div class="field"><label for="v_cat">Category</label><select id="v_cat" name="category">${VCATS.map((c) => `<option>${c}</option>`).join('')}</select></div>
@@ -4629,7 +4663,10 @@ const PW_CONFIG = {
     else if (act === 'del-assess' && RPT) twoStep(b, 'da' + RPT.id, async () => { const id = RPT.id, pid = RPT.head.playerId; try { await S.db.doc(`assessments/${id}/body/values`).delete(); await S.db.doc('assessments/' + id).delete(); toast('Assessment deleted.'); go({ view: 'player', pid }); } catch (e) { dbFail(e); } });
     else if (act === 'cmp') { const id = b.getAttribute('data-id'); const i = S.ui.compare.indexOf(id); if (i >= 0) S.ui.compare.splice(i, 1); else { S.ui.compare.push(id); if (S.ui.compare.length > 2) S.ui.compare.shift(); } render(); }
     else if (act === 'cmp-clear') { S.ui.compare = []; render(); }
-    else if (act === 'del-video') twoStep(b, 'dv' + b.getAttribute('data-id'), async () => { try { await S.db.doc('videos/' + b.getAttribute('data-id')).delete(); } catch (e) { dbFail(e); } });
+    else if (act === 'clip-pick') { const f = document.getElementById('cu_file'); if (f) f.click(); }
+    else if (act === 'clip-play') { const id = b.getAttribute('data-id'); const v = S.pdata.videos.find((x) => x.id === id); if (!v || !v.path) return; if (CLIP.playing[id]) { delete CLIP.playing[id]; render(); return; } b.disabled = true; clipStore().ref(v.path).getDownloadURL().then((u) => { CLIP.playing[id] = u; render(); }, () => { b.disabled = false; toast('The video could not be opened.'); }); }
+    else if (act === 'clip-share') { const id = b.getAttribute('data-id'); const v = S.pdata.videos.find((x) => x.id === id); if (!v || !v.path) return; const on = !v.shared; S.db.doc('videos/' + id).update({ shared: on, sharedAt: Date.now(), sharedBy: WEB.email || '' }).then(() => toast(on ? 'Shared: the family can see this clip.' : 'Not shared any more: coaches only.'), dbFail); }
+    else if (act === 'del-video') twoStep(b, 'dv' + b.getAttribute('data-id'), async () => { const id = b.getAttribute('data-id'); const v = S.pdata.videos.find((x) => x.id === id); try { await S.db.doc('videos/' + id).delete(); if (v && v.path) { try { await clipStore().ref(v.path).delete(); } catch (e) { /* the line is gone; the file is removed by hand if this fails */ } } } catch (e) { dbFail(e); } });
     else if (act === 'del-entry') twoStep(b, 'dj' + b.getAttribute('data-id'), async () => { try { await S.db.doc('journal/' + b.getAttribute('data-id')).delete(); } catch (e) { dbFail(e); } });
     else if (act === 'home') { S.ui.back = null; saveUi(); go({ view: 'home' }); }
   });
