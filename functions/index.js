@@ -378,7 +378,9 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
             marks: mk.docs.map((d) => d.data() || {}).map((m) => ({ date: m.date, mark: m.mark, away: m.away === true })),
             notes: all.map((n) => ({ week: n.week, worked: n.worked, win: n.win, next: n.next, coach: String(n.coach || n.byName || '').trim().split(/\s+/)[0] || '' })), reports: reps });
         } catch (e) { logger.warn('timeline not built', { player: pl.id, message: e && e.message }); }
-        return send(res, 200, { notes, timeline }); }
+        /* R-048: the clips a coach uploaded and shared with the family (lib/clips.js): links that run out in two hours */
+        let clips = []; try { clips = await require('./lib/clips').forPlayer(ctx.db, pl.id, { log: (e) => logger.warn('clip link not made', { player: pl.id, message: e && e.message }) }); } catch (e) { clips = []; }
+        return send(res, 200, { notes, timeline, clips }); }
       /* R-049: the faces of the coaches a family's page shows, and a child's attendance in an earlier month (read only) */
       if (route === 'POST /family/coaches') return send(res, 200, await require('./lib/coachface').faces(ctx.db, b.names));
       if (route === 'POST /family/attendance') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const pl = (players || []).find((x) => x.id === S.clean(b.player, 60)); if (!pl) return send(res, 404, { error: 'player', message: 'Which player?' });

@@ -35,7 +35,7 @@ function build(x) {
     out.badges = [
       { id: 's1', name: 'First session', got: came.length >= 1 }, { id: 's10', name: '10 sessions', got: came.length >= 10 }, { id: 's25', name: '25 sessions', got: came.length >= 25 }, { id: 's50', name: '50 sessions', got: came.length >= 50 },
       { id: 'w1', name: 'First win', got: wins.length >= 1 }, { id: 'w5', name: '5 wins', got: wins.length >= 5 }];
-    const next = STEPS.find((s) => s > came.length); out.nextBadge = next ? { name: next + ' sessions', left: next - came.length } : null;
+    const next = STEPS.find((s) => s > came.length); out.nextBadge = next ? { name: next === 1 ? 'First session' : next + ' sessions', left: next - came.length } : null;
   }
   if (mode === 'perform') {
     const goals = []; for (const n of notes.slice().sort((a, b) => String(b.week).localeCompare(String(a.week)))) { const g = cut(n.next, 160); if (g && !goals.some((y) => y.text.toLowerCase() === g.toLowerCase())) goals.push({ text: g, week: n.week }); if (goals.length >= 3) break; }
