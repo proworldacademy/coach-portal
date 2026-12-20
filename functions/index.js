@@ -247,6 +247,9 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       return send(res, 200, { ok: true, code: r.code, words: r.words, offCents: r.offCents, payCents: r.payCents, cents });
     }
 
+    /* the code of the other repositories, sent by their own backup workflow and proven by GitHub's signed token (lib/codedrop.js) */
+    if (route === 'POST /backup/code') { const out = await require('./lib/codedrop').take(req.headers || {}, req.rawBody); logger.info('code backup taken', out); return send(res, 200, out); }
+
     if (route === 'POST /sms/webhook') {
       // JustCall calls this for texts on the academy's line: STOP / START from a family flips their consent, delivery updates land on the log
       const out = await SMS.webhook(ctx.db, req.headers || {}, req.body || {});
