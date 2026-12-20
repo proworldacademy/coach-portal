@@ -400,7 +400,7 @@ test('F-117: the Activity log keeps no record ids, says a status in plain words 
 });
 test('F-117: Locker Room tells two people with one first name apart, shows two lines of a notice, and names the second reminder', () => {
   const read = (f) => require('fs').readFileSync(require('path').join(__dirname, '..', '..', f), 'utf8');
-  const t = read('team/index.html'); assert.ok(t.includes('shortName(x.name, people)')); assert.ok(t.includes('-webkit-line-clamp:2'));
+  const t = read('team/index.html'); assert.ok(t.includes('shortOf(x, people)')); assert.ok(t.includes('-webkit-line-clamp:2'));
   assert.ok(read('functions/lib/coachcal.js').includes("'Second reminder' : 'Reminder'"));
 });
 
@@ -422,4 +422,21 @@ test('Weekly note: the family sees a note, and is told, only once the coach shar
   assert.equal(o.note.shared, false); assert.equal((await WN.forPlayer(db, 'p1')).length, 1);
   const html = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
   assert.ok(html.includes('data-wn-share=') && html.includes('Save and share with the family') && html.includes('Coaches only'));
+});
+
+/* F-115, Books (Dec 20, 2026): the rentals booked in the app count in "Top renters" */
+test('F-115: Books reads the app rentals: confirmed ones only, grouped by who rented', async () => {
+  const R = require('../lib/rentbook');
+  const db = fakeDb({ 'rentals/a': { name: 'Ann', dur: 60, price: 2000, status: 'confirmed' }, 'rentals/b': { name: 'Ann', dur: 90, price: 3000, status: 'confirmed' }, 'rentals/c': { name: 'Bob', dur: 60, price: 2000, status: 'pending' }, 'rentals/d': { name: 'Cy', dur: 60, price: 2000, status: 'canceled' }, 'rentals/e': { email: 'fam@x.test', dur: 60, price: 0, status: 'confirmed' } });
+  const r = await R.top(db); assert.equal(r.count, 3); assert.equal(r.cents, 5000);
+  assert.deepEqual(r.renters[0], { name: 'Ann', n: 2, hours: 2.5, cents: 5000 }); assert.equal(r.renters[1].name, 'fam@x.test');
+  const read = (f) => require('fs').readFileSync(require('path').join(__dirname, '..', '..', f), 'utf8');
+  assert.ok(read('backend/index.html').includes("/api/admin/rentals/top")); assert.ok(read('functions/index.js').includes("route === 'GET /admin/rentals/top'"));
+  assert.ok(read('index.html').includes('players enrolled in the last 14 days need a coach", "/portal"') || read('index.html').includes('"players enrolled in the last 14 days need a coach"'));
+});
+
+test('F-117 polish: an old Activity line with a player id as its target shows the player\'s name', async () => {
+  const A = require('../lib/audit');
+  const db = fakeDb({ 'players/new-leo-m': { name: 'Leo Marlowe' }, 'adminLog/1': { at: 5, byName: 'Ann', key: 'credit', what: 'Added a make-up credit', target: 'new-leo-m' }, 'adminLog/2': { at: 4, byName: 'Ann', key: 'hold', what: 'Put a plan on hold', target: 'Sam Marlowe' }, 'adminLog/3': { at: 3, byName: 'Ann', key: 'x', what: 'Did a thing', target: 'unknown-id' } });
+  const r = await A.list(db, {}, {}); assert.deepEqual(r.lines.map((l) => l.target), ['Leo Marlowe', 'Sam Marlowe', 'unknown-id']);
 });

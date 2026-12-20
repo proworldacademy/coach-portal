@@ -747,6 +747,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /admin/lesson/booked') return send(res, 200, await LESSONS.booked(ctx.db, who, b));        // a private was booked: the coach hears it
       if (route === 'POST /admin/lesson/cancelled') return send(res, 200, await LESSONS.cancelled(ctx.db, who, b));
       if (route === 'GET /admin/backup') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.status()); }                 // the nightly copies of the database
+      if (route === 'GET /admin/rentals/top') { if (!(who.owner || who.admin)) throw S.err(403, 'admin', 'Owners and admins only.'); return send(res, 200, await require('./lib/rentbook').top(ctx.db)); }   // Books: the rentals booked in the app
       if (route === 'GET /admin/backup/state') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.state(ctx.db)); }       // one line per part, for the Dashboard
       if (route === 'POST /admin/backup/drive') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await DRIVECOPY.connect(ctx.db, who, b)); }   // an owner gives the Drive folder
       if (route === 'POST /admin/backup/drive/run') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await DRIVECOPY.run(ctx.db, { maxMs: 40000 })); }   // copy now (a short pass)
