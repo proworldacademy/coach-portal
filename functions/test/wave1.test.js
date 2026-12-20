@@ -334,6 +334,8 @@ test('R-048, the family side: only a clip the coach shared, under that player\'s
   assert.equal(out[0].url, ''); assert.match(out[1].url, /^https:\/\/storage\.example\/clips\/p1\/1-a\.mp4/); assert.equal(out[1].coach, 'Test'); assert.equal(out[1].seconds, 12); assert.equal(out[1].stroke, 'Forehand');
   assert.equal(JSON.stringify(out).includes('clips/p1'), true); assert.equal(JSON.stringify(out).includes('2-b'), false);
   assert.deepEqual(await C.forPlayer(db, 'p2', { sign: async () => 'https://x' }), []);
+});
+
 /* F-116 (Dec 20, 2026): the Admin player card reads the player's walk-in records */
 test('F-116: a player\'s walk-ins come back newest first with the money the 8 PM charge wrote', async () => {
   const ATT = require('../lib/attend');
