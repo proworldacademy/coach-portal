@@ -448,3 +448,16 @@ test('R-042: no report card screen, route or library is left on the coach and Ad
   assert.ok(!fs.existsSync(path.join(__dirname, '..', 'lib', 'reportcard.js')));
   const src = read('functions/index.js'); assert.ok(!src.includes("require('./lib/reportcard')")); assert.ok(src.includes("if (route === 'POST /coach/reportcards') return send(res, 200, { off: true });"), 'an older page still gets a clean "off"');
 });
+
+/* Owner, Dec 20, 2026: a director or admin who also coaches sees My players and writes notes for their own players */
+test('a director or admin who coaches: the engine gives the players on their own name, and the page shows My players first', async () => {
+  const MP = require('../lib/myplayers'); const WN = require('../lib/weeknote'); require('../lib/coachcal')._reset();
+  const db = fakeDb({ 'players/a': { name: 'Ana A', status: 'active', coach: 'Lee Coach' }, 'players/b': { name: 'Ben B', status: 'active', coach: 'Kim' } });
+  const admin = { email: 'lee@x.test', name: 'Lee Coach', keys: ['lee'], admin: true, director: true };
+  assert.deepEqual((await MP.list(db, admin, { today: '2026-12-16' })).players.map((p) => p.name), ['Ana A']);
+  assert.deepEqual((await WN.mine(db, admin, '2026-12-16')).players.map((p) => p.name), ['Ana A']);
+  const o = await WN.save(db, admin, { player: 'a', worked: 'serve', win: 'ace' }, '2026-12-16', { now: 1 }); assert.equal(o.ok !== false, true);
+  await assert.rejects(() => WN.save(db, admin, { player: 'zzz', worked: 'x', win: 'y' }, '2026-12-16', { now: 1 }));
+  const h = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  assert.ok(h.includes('${notice()}${head}${mypSection(false)}${empty}'), 'My players comes first on the director\'s Players page');
+});

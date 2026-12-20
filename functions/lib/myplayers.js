@@ -17,7 +17,9 @@ async function list(db, who, opts) {
   const sc = await SCHED.scope(db, who);
   const keys = (who.owner || who.admin) ? (sc.own ? [sc.own] : []) : sc.keys;
   if (!keys.length) return { today, players: [], note: 'No players are on your name yet.' };
-  const mineIs = (p) => keys.some((k) => CC.sameCoach(p.coach, k) || CC.sameCoach(p.coach2, k));
+  /* the key first, the name on the record second: sameCoach compares the key with the FIRST NAME of the record's coach. The other way
+     round (until Dec 20, 2026) a player whose record says "Lee Coach" in full was nobody's, so that coach saw no players at all. */
+  const mineIs = (p) => keys.some((k) => CC.sameCoach(k, p.coach) || CC.sameCoach(k, p.coach2));
   const mine = (await CC.roster(db)).filter(mineIs).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).slice(0, 80);
   const players = await Promise.all(mine.map(async (p) => {
     const en = p.enroll || {};

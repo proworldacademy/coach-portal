@@ -48,8 +48,8 @@ async function notesOf(db, week) { const out = new Map(); try { (await db.collec
 
 /* whose players may this person write for? → { all: true } or { keys: [coach keys] } */
 async function reach(db, who) { if (who.owner || who.admin) return { all: true, keys: [] }; const sc = await SCHED.scope(db, who); return { all: false, keys: sc.keys || [] }; }
-const helps = (p, keys) => keys.some((k) => CC.sameCoach(p.coach, k) || CC.sameCoach(p.coach2, k) || CC.sameCoach(p.coach3, k));
-const owns = (p, keys) => keys.some((k) => CC.sameCoach(p.coach, k));
+const helps = (p, keys) => keys.some((k) => CC.sameCoach(k, p.coach) || CC.sameCoach(k, p.coach2) || CC.sameCoach(k, p.coach3));
+const owns = (p, keys) => keys.some((k) => CC.sameCoach(k, p.coach));   // key first, the record's name second (see lib/myplayers.js)
 
 /* the coach's list for this week: the players they are the ASSIGNED coach of, each with the note if it is written */
 async function mine(db, who, today) {

@@ -2060,8 +2060,8 @@ const PW_CONFIG = {
   /* The report card (R-042) is gone (owner, Dec 18 and Dec 20, 2026: "removed for good"). Its screen and code were taken out here. */
   function mypSection(main) {
     if (EDITION !== 'web') return ''; const d = MYP.data;
-    if (!d) return main ? '' : (MYP.busy ? '' : '');
-    if (!d.players.length) return '';
+    if (!d) return main ? '' : (MYP.busy ? '<div class="sect"><h2>My players</h2><span class="muted">Loading…</span></div>' : '');
+    if (!d.players.length) return main ? '' : '<div class="sect"><h2>My players</h2><span class="muted">No players are on your name. A player is yours when your name is the coach on their record.</span></div>';
     const rows = d.players.map((p) => { const left = p.pack ? `${p.pack.left} of ${p.pack.of} package sessions left` : (p.left === null || p.left === undefined ? '' : `${p.left} ${p.left === 1 ? 'session' : 'sessions'} left this month`);
       const calls = [p.phone ? { name: p.parent || 'Parent', phone: p.phone } : null].concat(p.more || []).filter(Boolean);
       return `<div class="mprow"><button type="button" class="mpname" ${goAttr({ view: 'player', pid: p.id })}><span class="ava">${esc(initials(p.name))}</span><span><b>${esc(p.name)}</b><small>${esc([p.program, p.plan].filter(Boolean).join(' · ') || 'No plan on file')}</small></span></button>
@@ -3297,7 +3297,10 @@ const PW_CONFIG = {
         if (MYP.data && MYP.data.players.length) return `${notice()}${head}${mypSection(true)}`;
         return `${notice()}${head}${sexBar(mineP)}${rows ? `<div class="list">${rows}</div>` : `<div class="empty">${S.loaded.players ? mineP.length ? 'Nobody under ' + (sexPick() === 'm' ? 'Boys' : 'Girls') + ' yet.' : 'No players are on your name yet. A director puts your name on a player’s record.' : 'Loading…'}</div>`}`;
       }
-      return `${notice()}${head}${empty}${EDITION === 'web' ? syncStrip() + notPlacedPanel() : ''}${mypSection(false)}
+      /* A director or admin who also coaches (owner, Dec 20, 2026: "should definitely see my players and write notes for their own
+         players"): their own players come first on this page, with the weekly note, the follow-up and the parent to call, exactly as
+         a coach sees them. The groups of the whole academy follow. Until Dec 20 this block sat further down the page. */
+      return `${notice()}${head}${mypSection(false)}${empty}${EDITION === 'web' ? syncStrip() + notPlacedPanel() : ''}
         <div class="sect"><h2>Groups</h2><span class="muted">${groups().length} groups · ${act.length} active players</span></div>
         <div class="groups">${cards}</div>
         <div class="sect" style="margin-top:28px"><h2>The numbers</h2></div>
