@@ -23,14 +23,15 @@ const WORDS = {
   'comp/set': 'Flagged a player free, guest or tryout', 'comp/decide': 'Decided a free, guest or tryout player', 'comp/clear': 'Took the free, guest or tryout flag off',
   'promos/add': 'Made a promo code', 'promos/end': 'Ended a promo code',
   'discounts/add': 'Wrote a named discount in the register', 'discounts/decide': 'Decided a named discount', 'discounts/end': 'Ended a named discount', 'discounts/apply': 'Put a named discount on a plan',
-  'court-holds': 'Changed a court hold', 'walkin/decide': 'Decided a free walk-in', 'walkin/settle': 'Settled a walk-in', 'attendance/alerts': 'Switched the attendance reminder',
+  'walkin/decide': 'Decided a free walk-in', 'walkin/settle': 'Settled a walk-in', 'attendance/alerts': 'Switched the attendance reminder',
   'users/ensure': 'Created a sign-in', 'users/reset': 'Sent a sign-in reset', 'users/password': 'Set a sign-in password', inapp: 'Changed an in-app account', 'inapp/invite': 'Invited a family to the app',
   'pbp/apply': 'Imported from Play by Point', 'monday/import': 'Imported contacts', 'renewals/approve': 'Approved renewals', 'renewals/settings': 'Switched renewal approval on or off', 'switch/update': 'Updated the Play by Point switch list', 'switch/import': 'Imported the Play by Point switch list',
   'contacts/sync': 'Synced the contacts', 'contacts/nudge': 'Nudged a family for contact details', backup: 'Ran a backup', 'run-jobs': 'Ran the nightly jobs by hand',
   coachalerts: 'Changed the coach alerts', ai: 'Changed the AI key', 'voice/setup': 'Set up the phone line', 'voice/assign': 'Assigned a phone line', 'mail/test': 'Sent a test e-mail', 'notify-test': 'Sent a test alert'
 };
 /* asked with POST but nothing changes: not an action */
-const READS = new Set(['pbp/preview', 'monday/preview', 'notices/count', 'dictate', 'brain', 'refund/charges', 'users/status', 'portal', 'coachalerts/link', 'activity/note', 'sms/test']);
+/* court-holds (F-109, Dec 20, 2026): the page asks which courts the engine holds on a day; opening Courts wrote "Changed a court hold" twice with no click */
+const READS = new Set(['court-holds', 'pbp/preview', 'monday/preview', 'notices/count', 'dictate', 'brain', 'refund/charges', 'users/status', 'portal', 'coachalerts/link', 'activity/note', 'sms/test']);
 
 const short = (v, n) => S.clean(v, n || 80);
 function describe(route, body, out) {
