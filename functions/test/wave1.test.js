@@ -140,7 +140,7 @@ test('Promo form says how long a code lasts; a court is $20 an hour for everybod
 });
 
 test('To charge: Send payment link shows for every player and reads the family contact when pressed', () => {
-  assert.ok(html.includes('${(p||c.phone||c.email)?`<button class="btn xs ghost" data-paylink='));
+  assert.ok(html.includes('${c.amount>0&&(p||c.phone||c.email)?`<button class="btn xs ghost" data-paylink='));
   const fn = html.slice(html.indexOf("app.querySelectorAll('[data-paylink]')"), html.indexOf("app.querySelectorAll('[data-usepack]')"));
   assert.ok(fn.includes('await loadContact(p.id)') && fn.includes('No phone or e-mail on file'));
 });
@@ -306,4 +306,27 @@ test('R-048 upload: clips live under clips/<player>/, staff only, video files on
   assert.ok(portal.includes('clip: true, shared: false'), 'coaches only until shared');
   assert.ok(portal.includes("data-act=\"clip-share\"") && portal.includes("update({ shared: on, sharedAt: Date.now(), sharedBy: WEB.email || '' })"));
   assert.ok(portal.includes('if (secs > CLIP.MAX_S + 2)'));
+});
+
+/* F-116 (Dec 20, 2026): the Admin player card reads the player's walk-in records */
+test('F-116: a player\'s walk-ins come back newest first with the money the 8 PM charge wrote', async () => {
+  const ATT = require('../lib/attend');
+  const db = fakeDb({
+    'coachWalkins/a': { pid: 'p1', date: '2026-12-18', session: 'Full Time', billing: 'dropin', status: 'billed', billedBy: 'auto charge', pay: { state: 'paid', due: 1, amount: 65, paidCents: 100 } },
+    'coachWalkins/b': { pid: 'p1', date: '2026-12-19', session: 'U14', billing: 'dropin', status: 'to_bill', pay: { state: 'open', amount: 65 } },
+    'coachWalkins/c': { pid: 'p2', date: '2026-12-19', session: 'U14', billing: 'package', status: 'package' },
+  });
+  const r = await ATT.playerWalkins(db, 'p1');
+  assert.equal(r.walkins.length, 2);
+  assert.equal(r.walkins[0].id, 'b'); assert.equal(r.walkins[0].pay.amountCents, 6500);
+  assert.equal(r.walkins[1].pay.paidCents, 100); assert.equal(r.walkins[1].pay.amountCents, 100); assert.equal(r.walkins[1].billedBy, 'auto charge');
+  await assert.rejects(() => ATT.playerWalkins(db, ''));
+});
+test('F-116: the Admin page shows no $0 charge button and reads the walk-in record', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../../backend/index.html'), 'utf8');
+  assert.ok(html.includes('data-clear0'));
+  assert.ok(html.includes('c.amount>0&&p&&p.customer?`<button class="btn xs" data-charge='));
+  assert.ok(html.includes('due.reduce((n,c)=>n+c.amount,0)>0&&p.customer'));
+  assert.ok(html.includes('/api/admin/player/walkins?player='));
+  assert.ok(require('fs').readFileSync(require('path').join(__dirname, '../index.js'), 'utf8').includes("route === 'GET /admin/player/walkins'"));
 });
