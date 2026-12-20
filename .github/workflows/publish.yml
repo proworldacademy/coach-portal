@@ -37,6 +37,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the whole history, for the code backup below
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -52,6 +54,24 @@ jobs:
         run: printf '%s' "$KEY" > "$RUNNER_TEMP/firebase-sa.json"
         env:
           KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PROWORLD_COACH_PORTAL }}
+      # THE CODE BACKUP (owner, Dec 20, 2026; the project page claude/backup-plan.md): on every publish the whole repository, with its
+      # history, is written as one file to the backups bucket (code/coach-portal/<day>-<commit>.bundle). The engine copies it to the
+      # owners' Google Drive every night and prunes old ones. Restore: git clone <file>.bundle. A failure here never stops the publish.
+      - name: Back up the code (one file with the whole history)
+        id: codebackup
+        if: steps.key.outputs.present == 'true' && github.event_name == 'push'
+        continue-on-error: true
+        run: |
+          set -e
+          FILE="$(date -u +%F)-${GITHUB_SHA::7}.bundle"
+          git bundle create "$RUNNER_TEMP/$FILE" --all
+          git bundle verify "$RUNNER_TEMP/$FILE"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/firebase-sa.json" --quiet
+          gcloud storage cp "$RUNNER_TEMP/$FILE" "gs://$PROJECT-backups/code/coach-portal/$FILE" --project "$PROJECT" --quiet
+          echo "Code backup written: code/coach-portal/$FILE ($(du -h "$RUNNER_TEMP/$FILE" | cut -f1))"
+      - name: Was the code backed up?
+        if: steps.key.outputs.present == 'true' && github.event_name == 'push' && steps.codebackup.outcome == 'failure'
+        run: echo "::warning::The code backup did not reach the backups bucket (the deploy service account may need the Storage Object Admin role on it). The publish itself went on."
       - name: Copy the Stripe key into Secret Manager
         if: steps.key.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && inputs.set_stripe_secret
         run: |
