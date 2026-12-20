@@ -42,10 +42,11 @@ test('the copy to Drive: nothing until an owner gives the folder; then each file
   assert.equal(bad.on, false); assert.match(bad.problem, /cannot see that folder/); assert.equal(bad.account, 'engine@x.iam');
   const ok = await D.connect(db, { owner: true, email: 'o@x.test' }, { folder: 'https://drive.google.com/drive/folders/ROOTfolder123?usp=sharing' }, { token: { token: 't', email: 'engine@x.iam' }, drive });
   assert.equal(ok.on, true); assert.equal(ok.folder, 'ROOTfolder123');
-  const r1 = await D.run(db, { bucket: b, drive, now: 5 }); assert.equal(r1.copied, 4); assert.equal(r1.skipped, 0);
+  const vids = fakeBucket({ 'clips/p1/forehand.mp4': 'video', 'clips/_selftest/x.mp4': 'no' });
+  const r1 = await D.run(db, { bucket: b, videoBucket: vids, drive, now: 5 }); assert.equal(r1.copied, 6); assert.equal(r1.skipped, 0);
   const paths = Object.values(drive.items).filter((x) => x.mimeType === 'file').map((x) => drive.path(x.id)).sort();
-  assert.deepEqual(paths, ['Code/coach-portal/2026-12-20-abc1234.bundle', 'Database/2026-12-20T09-40-07/all.overall_export_metadata', 'Database/2026-12-20T09-40-07/all_namespaces/all_kinds/output-0', 'Sign-in accounts/2026-12-20.json']);
-  const r2 = await D.run(db, { bucket: b, drive, now: 6 }); assert.equal(r2.copied, 0); assert.equal(r2.skipped, 4);
+  assert.deepEqual(paths, ['Code/coach-portal/2026-12-20-abc1234.bundle', 'Database/2026-12-20T09-40-07/all.overall_export_metadata', 'Database/2026-12-20T09-40-07/all_namespaces/all_kinds/output-0', require('../lib/restoreguide').NAME, 'Sign-in accounts/2026-12-20.json', 'Videos/p1/forehand.mp4']);
+  const r2 = await D.run(db, { bucket: b, videoBucket: vids, drive, now: 6 }); assert.equal(r2.copied, 0); assert.equal(r2.skipped, 6);
   assert.equal(db._docs.get('settings/backupState').driveAt, 6);
   assert.equal(D.folderId('https://drive.google.com/drive/u/0/folders/0ALSGB4rBAV1-Uk9PVA'), '0ALSGB4rBAV1-Uk9PVA'); assert.equal(D.folderId('hello'), '');
 });
