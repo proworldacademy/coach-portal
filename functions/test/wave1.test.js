@@ -358,3 +358,33 @@ test('F-116: the Admin page shows no $0 charge button and reads the walk-in reco
   assert.ok(html.includes('/api/admin/player/walkins?player='));
   assert.ok(require('fs').readFileSync(require('path').join(__dirname, '../index.js'), 'utf8').includes("route === 'GET /admin/player/walkins'"));
 });
+
+/* F-115 (Dec 20, 2026): the Dashboard */
+test('F-115: the Dashboard strip has one readable copy and the Coach Board tile counts from the roster', () => {
+  const read = (f) => require('fs').readFileSync(require('path').join(__dirname, '..', '..', f), 'utf8');
+  const d = read('shared/design.js'); assert.ok(d.includes('aria-hidden="true" data-copy="1"')); assert.ok(!d.includes('+ one + one +'));
+  const h = read('index.html'); assert.ok(h.includes('if (!p.coach) r.noCoach++')); assert.ok(h.includes('S.players ? S.players.noCoach : b.noCoach')); assert.ok(h.includes('S.players ? S.players.active : b.active'));
+});
+
+/* F-117 (Dec 20, 2026): the Activity log and the Locker Room */
+test('F-117: the Activity log keeps no record ids, says a status in plain words and logs a refund once', async () => {
+  const A = require('../lib/audit');
+  assert.equal(A.describe('POST /admin/refund', { charge: 'ch_3UoY', id: 'ch_3UoYabc123' }, { ask: true }), null);
+  const d = A.describe('POST /admin/refund', { id: 'ch_3UoYabc123' }, { ok: true }); assert.equal(d.target, ''); assert.equal(d.what, 'Refunded a charge');
+  assert.equal(A.describe('POST /admin/request/approve', { id: '6LK01abcDEF2345ghiJK' }, {}).target, '');
+  assert.equal(A.describe('POST /admin/comp/set', { player: 'p1', kind: 'guest' }, { status: 'needs_approval' }).extra, 'guest, waiting for an owner');
+  assert.equal(A.describe('POST /admin/hold', { name: 'Leo Marlowe' }, {}).target, 'Leo Marlowe');
+  assert.equal(A.looksId('new-leo-m'), false); assert.equal(A.looksId('Leo Marlowe 2014'), false);
+  const db = fakeDb({
+    'adminLog/1': { at: 1000, by: 'a@x', byName: 'Ann', key: 'refund', what: 'Refunded a charge', target: 'ch_3UoYabc123', extra: '' },
+    'adminLog/2': { at: 61000, by: 'a@x', byName: 'Ann', key: 'refund', what: 'Refunded a charge', target: 'ch_3UoYabc123', extra: 'succeeded' },
+    'adminLog/3': { at: 90000, by: 'a@x', byName: 'Ann', key: 'comp/set', what: 'Flagged a player free, guest or tryout', target: 'Leo', extra: 'needs_approval' },
+  });
+  const r = await A.list(db, {}, {});
+  assert.equal(r.lines.length, 2); assert.equal(r.lines[0].extra, 'waiting for an owner'); assert.equal(r.lines[1].target, ''); assert.equal(r.lines[1].extra, 'done');
+});
+test('F-117: Locker Room tells two people with one first name apart, shows two lines of a notice, and names the second reminder', () => {
+  const read = (f) => require('fs').readFileSync(require('path').join(__dirname, '..', '..', f), 'utf8');
+  const t = read('team/index.html'); assert.ok(t.includes('shortName(x.name, people)')); assert.ok(t.includes('-webkit-line-clamp:2'));
+  assert.ok(read('functions/lib/coachcal.js').includes("'Second reminder' : 'Reminder'"));
+});

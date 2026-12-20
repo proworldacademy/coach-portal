@@ -259,7 +259,9 @@
     sigs = (list || []).filter((s) => s && s.html);
     const tick = $("#pwd-tick"); if (tick) {
       const one = sigs.map((s) => '<a class="sig" href="' + esc(s.href || "#") + '"' + (s.ext ? ' target="_blank" rel="noopener"' : "") + '><i class="' + esc(s.cls || "ok") + '"></i>' + s.html + "</a>").join("");
-      tick.innerHTML = '<div class="run">' + one + one + "</div>"; tick.hidden = !sigs.length;
+      /* F-115 (Dec 20, 2026): the strip moves, so its words are drawn twice to loop without a gap. The second copy is for the eye only:
+         hidden from screen readers and from the keyboard (a click on it still works). */
+      tick.innerHTML = '<div class="run"><div style="display:flex">' + one + '</div><div style="display:flex" aria-hidden="true" data-copy="1">' + one.replace(/<a class="sig"/g, '<a class="sig" tabindex="-1"') + "</div></div>"; tick.hidden = !sigs.length;
     }
     if (mounted) drawBar();
   }

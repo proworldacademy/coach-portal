@@ -347,7 +347,7 @@ async function chase(db, now, deps, log) {
     const step = chaseStep(x, now, hoursToLesson, Math.floor(n.h)); if (!step) continue;
     const when = whenText(x.date, Number(x.start)); const where = x.court ? ', ' + COURTS.nameOf(x.court) : '';
     try {
-      if (step === 'coach') { await d.ref.set({ nudges: Number(x.nudges || 0) + 1, nudgeAt: now }, { merge: true }); if (deps && deps.tellCoach) await deps.tellCoach(x.coach, `Reminder: you have a private with ${x.playerName}, ${when}${where}. It is confirmed. Open your Calendar and tap Received.`); out.coach++; }
+      if (step === 'coach') { await d.ref.set({ nudges: Number(x.nudges || 0) + 1, nudgeAt: now }, { merge: true }); if (deps && deps.tellCoach) await deps.tellCoach(x.coach, `${Number(x.nudges || 0) >= 1 ? 'Second reminder' : 'Reminder'}: you have a private with ${x.playerName}, ${when}${where}. It is confirmed. Open your Calendar and tap Received.`); out.coach++; }
       else { await d.ref.set({ dirAt: now }, { merge: true }); const dirs = await directorsOf(db, x.coach); const text = `${first(x.coach)} has not marked a private as received: ${x.playerName}, ${when}${where}. It is confirmed with the family. Please make sure ${first(x.coach)} knows.`;
         if (deps && deps.tellDirectors) await deps.tellDirectors(dirs, text, x.coach); out.director++; }
       if (log) log(step + ' ' + d.id);
