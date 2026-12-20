@@ -44,4 +44,15 @@ async function take(headers, bytes, deps) {
   await b.file(name).save(bytes, { contentType: 'application/octet-stream', resumable: false });
   return { ok: true, file: name, bytes: bytes.length };
 }
-module.exports = { take, verify, REPOS, AUDIENCE, ISSUER };
+/* A repository too large for one request (Olivia's is about 28 MB): after the same check of the token, the engine opens an upload
+   in the bucket and hands back its one-time address. The workflow sends the file straight there. The address works for that one
+   file only and names no key. */
+async function start(headers, deps) {
+  const auth = String((headers && (headers.authorization || headers.Authorization)) || ''); const c = await verify(auth.replace(/^Bearer\s+/i, ''), deps);
+  const repo = c.repository.split('/')[1]; const sha = String(c.sha || '').replace(/[^0-9a-f]/g, '').slice(0, 7) || 'unknown';
+  const day = new Date((deps && deps.now) || Date.now()).toISOString().slice(0, 10); const name = `code/${repo}/${day}-${sha}.bundle`;
+  const b = (deps && deps.bucket) || new (require('@google-cloud/storage').Storage)().bucket(require('./backup').BUCKET);
+  const [upload] = await b.file(name).createResumableUpload({ metadata: { contentType: 'application/octet-stream' } });
+  return { ok: true, file: name, upload };
+}
+module.exports = { take, start, verify, REPOS, AUDIENCE, ISSUER };

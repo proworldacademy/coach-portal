@@ -248,6 +248,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
     }
 
     /* the code of the other repositories, sent by their own backup workflow and proven by GitHub's signed token (lib/codedrop.js) */
+    if (route === 'POST /backup/code/start') { const out = await require('./lib/codedrop').start(req.headers || {}); logger.info('code backup upload opened', { file: out.file }); return send(res, 200, out); }
     if (route === 'POST /backup/code') { const out = await require('./lib/codedrop').take(req.headers || {}, req.rawBody); logger.info('code backup taken', out); return send(res, 200, out); }
 
     if (route === 'POST /sms/webhook') {
