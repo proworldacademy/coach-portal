@@ -54,6 +54,7 @@ test('the pieces are wired: routes for owners only, the nightly jobs, the code c
   const read = (f) => require('fs').readFileSync(require('path').join(__dirname, '..', '..', f), 'utf8');
   const src = read('functions/index.js');
   for (const r of ["'GET /admin/backup/state'", "'POST /admin/backup/drive'", "'POST /admin/backup/drive/run'"]) assert.match(src, new RegExp("route === " + r.replace(/[/]/g, '\\/') + "\\) \\{ if \\(!who\\.owner\\)"), r);
+  assert.ok(src.includes('DRIVECOPY.connect(ctx.db, who, b)'), 'the route hands over what was sent (b), as every other route does');
   assert.ok(src.includes('exports.backupToDrive = onSchedule(') && src.includes('BACKUP.accounts('));
   const y = read('.github/workflows/publish.yml'); assert.ok(y.includes('git bundle create') && y.includes('fetch-depth: 0') && y.includes('code/coach-portal/'));
   const h = read('index.html'); assert.ok(h.includes('id="backup-sec"') && h.includes('api("backup/state")'));

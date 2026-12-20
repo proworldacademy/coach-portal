@@ -746,7 +746,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /admin/lesson/cancelled') return send(res, 200, await LESSONS.cancelled(ctx.db, who, b));
       if (route === 'GET /admin/backup') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.status()); }                 // the nightly copies of the database
       if (route === 'GET /admin/backup/state') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.state(ctx.db)); }       // one line per part, for the Dashboard
-      if (route === 'POST /admin/backup/drive') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await DRIVECOPY.connect(ctx.db, who, body)); }   // an owner gives the Drive folder
+      if (route === 'POST /admin/backup/drive') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await DRIVECOPY.connect(ctx.db, who, b)); }   // an owner gives the Drive folder
       if (route === 'POST /admin/backup/drive/run') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await DRIVECOPY.run(ctx.db, { maxMs: 40000 })); }   // copy now (a short pass)
       if (route === 'POST /admin/backup') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.run(log)); }                  // one now
       if (route === 'GET /admin/catalog') return send(res, 200, Object.assign({ mode: mode(key) }, await SYNC.checkCatalog(stripe)));
