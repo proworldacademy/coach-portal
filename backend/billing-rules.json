@@ -69,14 +69,14 @@
     "private_lessons": "Charged to the card on file after the lesson; free to cancel until 24 hours before, later or a no-show is charged.",
     "late_pickup_usd_per_30_min": 30
   },
-  "training_days": "Monday–Friday inside a term, excluding break weeks and any day listed in closed_days. Billing (owners, Dec 17, 2026): a month is charged whole; only a break marked billing: not charged (the summer) reduces a month. Spring break is a normal training week. A late start pays the calendar days left.",
+  "training_days": "Monday–Friday inside a term, excluding break weeks and any day listed in closed_days. Billing (owners, Dec 17, 2026): a month is charged whole, except (owner, Dec 20, 2026) November for the Thanksgiving week and December for the Christmas break: a break with prorated_in takes its weekdays off that month, price × training weekdays ÷ weekdays. The break dates change every year: take them from the Palm Beach school calendar. A break marked billing: not charged (the summer) also reduces a month. January and spring break are not prorated. A late start pays the calendar days left.",
   "terms": [
     {"label": "Fall 2026", "from": "2026-08-10", "to": "2026-12-18"},
     {"label": "Spring 2027", "from": "2027-01-04", "to": "2027-05-28"}
   ],
   "breaks": [
-    {"label": "Thanksgiving break", "from": "2026-11-23", "to": "2026-11-27", "camps": "Thanksgiving camps (sold separately)"},
-    {"label": "Winter break", "from": "2026-12-21", "to": "2027-01-01", "camps": "Winter break camp (sold separately)"},
+    {"label": "Thanksgiving break", "from": "2026-11-23", "to": "2026-11-27", "prorated_in": [11], "camps": "Thanksgiving camps (sold separately)"},
+    {"label": "Winter break", "from": "2026-12-21", "to": "2027-01-01", "prorated_in": [12], "camps": "Winter break camp (sold separately)"},
     {"label": "Summer", "from": "2027-05-29", "to": "2027-08-08", "camps": "Summer camps (sold separately)", "billing": "not charged"}
   ],
   "closed_days": [],
@@ -86,9 +86,9 @@
   },
   "months_2026_27": [
     {"month": "2026-10", "training_days": 22, "weekdays": 22, "factor": 1.0},
-    {"month": "2026-11", "training_days": 16, "weekdays": 21, "factor": 1.0, "break": "Thanksgiving break Nov 23–27: no training, charged whole"},
-    {"month": "2026-12", "training_days": 14, "weekdays": 23, "factor": 1.0, "break": "Winter break from Dec 21 (last training day Dec 18): charged whole; to be reviewed for December 2027"},
-    {"month": "2027-01", "training_days": 20, "weekdays": 21, "factor": 1.0, "break": "Winter break through Jan 1 (first training day Monday Jan 4): charged whole"},
+    {"month": "2026-11", "training_days": 16, "weekdays": 21, "factor": 0.762, "break": "Thanksgiving break Nov 23–27: taken off November (16 of 21 weekdays)"},
+    {"month": "2026-12", "training_days": 14, "weekdays": 23, "factor": 0.609, "break": "Winter break from Dec 21 (last training day Dec 18): taken off December (14 of 23 weekdays)"},
+    {"month": "2027-01", "training_days": 20, "weekdays": 21, "factor": 1.0, "break": "Winter break through Jan 1 (first training day Monday Jan 4): January is charged whole"},
     {"month": "2027-02", "training_days": 20, "weekdays": 20, "factor": 1.0},
     {"month": "2027-03", "training_days": 23, "weekdays": 23, "factor": 1.0},
     {"month": "2027-04", "training_days": 22, "weekdays": 22, "factor": 1.0},

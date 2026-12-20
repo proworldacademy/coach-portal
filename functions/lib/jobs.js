@@ -116,7 +116,7 @@ async function applyBreakCredits(stripe, today, log, ctx) {
         } else {
           const credit = price.unit_amount - charge;
           if (credit <= 0) { report.skipped++; continue; }
-          const breaks = CAL.breaksIn(y, m).filter((b) => b.billing === 'not charged').map((b) => b.label).join(' + ');
+          const breaks = CAL.cutsIn(y, m).map((b) => b.label).join(' + ');
           const from = start && CAL.parts(start).y === y && CAL.parts(start).m === m ? CAL.parts(start).d : 1;
           const lateStart = from > 1 && CAL.ymd(y, m, from) > CAL.firstTrainingDay(CAL.ymd(y, m, 1));
           const lf = lateStart ? from : 1; const days = f.factor < 1 ? `${CAL.billDaysIn(y, m, lf)} of ${f.weekdays} weekdays` : `${CAL.daysInMonth(y, m) - lf + 1} of ${CAL.daysInMonth(y, m)} days`;
@@ -258,11 +258,11 @@ async function releaseHolds(stripe, today, log, ctx) {
 /* The family notices for an upcoming break month — the words the engine texts (and staff can copy) ahead of the 1st. */
 function breakMonthNotice(programShort, priceCents, y, m) {
   const f = CAL.monthFactor(y, m); if (f.factor >= 1) return null;
-  const breaks = CAL.breaksIn(y, m).filter((b) => b.billing === 'not charged');
+  const breaks = CAL.cutsIn(y, m);
   const charge = CAL.monthChargeCents(priceCents, y, m, 1);
   const camps = breaks.map((b) => b.camps || b.camp).filter(Boolean).join(', ');
   if (f.factor === 0) return `${CAL.MONTHS_LONG[m]} has no regular training (${breaks.map((b) => b.label).join(', ')}) — there is no tuition charge on ${CAL.MONTHS[m]} 1. ${camps ? camps.charAt(0).toUpperCase() + camps.slice(1) + ' are booked separately.' : ''}`.trim();
-  return `Heads-up for ${CAL.MONTHS_LONG[m]}: ${breaks.map((b) => b.label + ' (' + b.from.slice(5).replace('-', '/') + '–' + b.to.slice(5).replace('-', '/') + ')').join(' and ')} ${breaks.length > 1 ? 'are' : 'is'} not part of the ${programShort} program, so the ${CAL.MONTHS[m]} 1 charge is prorated: ${f.trainingDays} of ${f.weekdays} weekdays = $${charge / 100} instead of $${priceCents / 100}. The credit shows on the invoice. ${camps ? 'Want to train that week? ' + camps.charAt(0).toUpperCase() + camps.slice(1) + ' are booked separately.' : ''}`.trim();
+  return `Heads-up for ${CAL.MONTHS_LONG[m]}: ${breaks.map((b) => b.label + ' (' + b.from.slice(5).replace('-', '/') + '–' + b.to.slice(5).replace('-', '/') + ')').join(' and ')} ${breaks.length > 1 ? 'are' : 'is'} not part of the ${programShort} program, so the ${CAL.MONTHS[m]} 1 charge is prorated: ${f.trainingDays} of ${f.weekdays} weekdays = $${charge / 100} instead of $${priceCents / 100}. The credit shows on the invoice. ${!camps ? '' : breaks.some((b) => Array.isArray(b.prorated_in)) ? 'Want to train during the break? Sign up for the ' + camps.replace(/ \(sold separately\)/g, '') + ' in the app.' : 'Want to train that week? ' + camps.charAt(0).toUpperCase() + camps.slice(1) + ' are booked separately.'}`.trim();
 }
 
 /* The money of the staff test comes back (owner, Dec 16, 2026: "for everything that we charge, do the refund just so we don't send

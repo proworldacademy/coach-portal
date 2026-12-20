@@ -51,12 +51,19 @@ function isTrainingDay(s) {
 }
 function weekdaysIn(y, m) { let n = 0; for (let d = 1; d <= daysInMonth(y, m); d++) { const w = dow(ymd(y, m, d)); if (w && w < 6) n++; } return n; }
 function trainingDaysIn(y, m, fromDay) { let n = 0; for (let d = fromDay || 1; d <= daysInMonth(y, m); d++) if (isTrainingDay(ymd(y, m, d))) n++; return n; }
-/* What a month costs (owners, Dec 17, 2026: "just calculate everything per month"). A month is charged whole: Thanksgiving, the winter
-   break and a spring-break week take nothing off, and a family away for a week settles it with Admin. Only the summer (and the days
+/* What a month costs (owners, Dec 17, 2026: "just calculate everything per month"). A month is charged whole (since Dec 20, 2026 with
+   two exceptions, November and December: see inProratedBreak below): a spring-break week takes nothing off, and a family away for a week settles it with Admin. Only the summer (and the days
    before a term's first season) is not charged: a month cut by it is price × weekdays charged ÷ weekdays, in whole dollars, as before.
    A late start in a whole month pays the calendar days left, the start day counted (Q39): price × days left ÷ days in the month, to the cent. */
 function inSummer(s) { return RULES.breaks.some((b) => b.billing === 'not charged' && s >= b.from && s <= b.to); }
-function isBillDay(s) { const w = dow(s); return w !== 0 && w !== 6 && !inSummer(s); }
+/* Owner, Dec 20, 2026 (replaces "a month is charged whole" for two months only): November is prorated for the Thanksgiving week and
+   December for the Christmas break, by the share of weekdays: price × training weekdays ÷ weekdays of the month. Every other month
+   stays whole (January too, though the break runs into it). The dates are different every year: they come from the Palm Beach
+   school calendar, written in billing-rules.json as each break's from/to; a break names the month it is taken out of in
+   `prorated_in` (1 to 12). Nothing here knows a date or a number of days. */
+const offFor = (b, s) => Array.isArray(b.prorated_in) && b.prorated_in.includes(parts(s).m + 1);
+function inProratedBreak(s) { return RULES.breaks.some((b) => s >= b.from && s <= b.to && offFor(b, s)); }
+function isBillDay(s) { const w = dow(s); return w !== 0 && w !== 6 && !inSummer(s) && !inProratedBreak(s); }
 function billDaysIn(y, m, fromDay) { let n = 0; for (let d = fromDay || 1; d <= daysInMonth(y, m); d++) if (isBillDay(ymd(y, m, d))) n++; return n; }
 function monthChargeCents(priceCents, y, m, fromDay) {
   const from = fromDay || 1; const bd = billDaysIn(y, m, 1), wk = weekdaysIn(y, m);
@@ -69,7 +76,7 @@ function breaksIn(y, m) { const a = ymd(y, m, 1), z = ymd(y, m, daysInMonth(y, m
 function firstTrainingDay(from) { let s = from; for (let i = 0; i < 400; i++) { if (isTrainingDay(s)) return s; s = addDays(s, 1); } return null; }
 function nextFirst(s) { const { y, m } = parts(s); return ymd(m === 11 ? y + 1 : y, (m + 1) % 12, 1); }
 function monthLabel(y, m) { return MONTHS_LONG[m] + ' ' + y; }
-const summerIn = (y, m) => breaksIn(y, m).filter((b) => b.billing === 'not charged');
+const summerIn = (y, m) => breaksIn(y, m).filter((b) => b.billing === 'not charged' || (Array.isArray(b.prorated_in) && b.prorated_in.includes(m + 1)));   // every break that takes days off this month's price
 function monthNote(y, m) {
   const bd = billDaysIn(y, m, 1), wk = weekdaysIn(y, m);
   if (bd === wk) return '';
@@ -111,5 +118,5 @@ function firstChargeCents(priceCents, date, start) {
   return monthChargeCents(priceCents, p.y, p.m, from);
 }
 
-module.exports = { RULES, TZ, MONTHS, MONTHS_LONG, ymd, parts, dow, daysInMonth, addDays, cmp, todayET, unixET, dateOfUnixET, tzOffsetMinutes,
+module.exports = { cutsIn: summerIn, inProratedBreak, RULES, TZ, MONTHS, MONTHS_LONG, ymd, parts, dow, daysInMonth, addDays, cmp, todayET, unixET, dateOfUnixET, tzOffsetMinutes,
   isTrainingDay, isBillDay, billDaysIn, inTerm, inBreak, weekdaysIn, trainingDaysIn, monthChargeCents, monthCreditCents, monthFactor, breaksIn, firstTrainingDay, nextFirst, monthLabel, monthNote, firstMonthQuote, firstChargeCents };
