@@ -374,6 +374,7 @@ test('F-117: the Activity log keeps no record ids, says a status in plain words 
   assert.equal(A.describe('POST /admin/request/approve', { id: '6LK01abcDEF2345ghiJK' }, {}).target, '');
   assert.equal(A.describe('POST /admin/comp/set', { player: 'p1', kind: 'guest' }, { status: 'needs_approval' }).extra, 'guest, waiting for an owner');
   assert.equal(A.describe('POST /admin/hold', { name: 'Leo Marlowe' }, {}).target, 'Leo Marlowe');
+  assert.equal(A.looksId('YaVvsIVGZmKbJendxjbM'), true);
   assert.equal(A.looksId('new-leo-m'), false); assert.equal(A.looksId('Leo Marlowe 2014'), false);
   const db = fakeDb({
     'adminLog/1': { at: 1000, by: 'a@x', byName: 'Ann', key: 'refund', what: 'Refunded a charge', target: 'ch_3UoYabc123', extra: '' },

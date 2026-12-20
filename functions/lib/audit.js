@@ -36,7 +36,7 @@ const READS = new Set(['court-holds', 'pbp/preview', 'monday/preview', 'notices/
 const short = (v, n) => S.clean(v, n || 80);
 /* F-117 (Dec 20, 2026): the log read "Refunded a charge · ch_3UoY…", "Approved a family request · 6LK01…" and "needs_approval".
    A record's id is not a name: it is left out. A status is written in plain words. */
-const looksId = (v) => { const t = String(v || ''); return /^(ch|pi|py|in|sub|cus|re|cs|pm|il|ii)_/.test(t) || (!/\s/.test(t) && t.length >= 12 && /[0-9]/.test(t) && /[A-Za-z]/.test(t)); };
+const looksId = (v) => { const t = String(v || ''); return /^(ch|pi|py|in|sub|cus|re|cs|pm|il|ii)_/.test(t) || (!/\s/.test(t) && t.length >= 12 && /[0-9]/.test(t) && /[A-Za-z]/.test(t)) || /^[A-Za-z0-9]{20}$/.test(t); };   // the last one: a database id of 20 letters, with or without a digit
 const STATUS = { needs_approval: 'waiting for an owner', to_bill: 'to charge', billed: 'charged', succeeded: 'done', requires_action: 'the bank asked the family to confirm', requires_payment_method: 'card declined', past_due: 'past due', paid: 'paid', open: 'open', void: 'closed', canceled: 'canceled', active: 'active', trialing: 'trial', ok: '' };
 const plain = (v) => String(v || '').split(', ').map((w) => (Object.prototype.hasOwnProperty.call(STATUS, w) ? STATUS[w] : w.replace(/_/g, ' '))).filter(Boolean).join(', ');
 function describe(route, body, out) {
