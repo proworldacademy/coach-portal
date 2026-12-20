@@ -81,7 +81,13 @@ async function list(db, who, q) {
   /* F-117: lines written before the fix are shown the same way: no record ids, plain status words, and the "are you sure" press of a
      refund (same person, same words, within ten minutes of the refund itself) is not shown as a second refund. Nothing is deleted. */
   rows = rows.filter((r, i) => !(r.key === 'refund' && i > 0 && rows[i - 1].key === 'refund' && rows[i - 1].by === r.by && (rows[i - 1].at || 0) - (r.at || 0) < 10 * 60000));
-  return { total: rows.length, lines: rows.slice(0, limit).map((r) => ({ at: r.at || 0, by: r.byName || '', what: r.what || '', target: looksId(r.target) ? '' : (r.target || ''), extra: plain(r.extra) })) };
+  const lines = rows.slice(0, limit).map((r) => ({ at: r.at || 0, by: r.byName || '', what: r.what || '', target: looksId(r.target) ? '' : (r.target || ''), extra: plain(r.extra) }));
+  /* F-117 (row 391): an old line can carry a player's roster id as the "on whom" ("new-leo-m"). A one-word target that is a player's
+     id is shown as the player's name. At most 25 look-ups per reading; nothing is rewritten. */
+  const ids = Array.from(new Set(lines.map((l) => l.target).filter((t) => t && !/\s/.test(t) && /^[a-z0-9][a-z0-9_-]{2,60}$/.test(t)))).slice(0, 25); const names = {};
+  for (const id of ids) { try { const d = await db.doc('players/' + id).get(); const n = d.exists ? (d.data() || {}).name : ''; if (n) names[id] = String(n).slice(0, 80); } catch (e) { /* stays as written */ } }
+  lines.forEach((l) => { if (names[l.target]) l.target = names[l.target]; });
+  return { total: rows.length, lines };
 }
 
 module.exports = { describe, write, note, list, WORDS, READS, looksId, plain };
