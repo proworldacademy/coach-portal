@@ -215,6 +215,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       }
       return send(res, 200, out);
     }
+    /* R-048: a shared clip plays through the engine with a signed two-hour link (lib/clips.js); no sign-in, a <video> cannot send one */
+    if (/^(GET|HEAD) \/clip\/[A-Za-z0-9]{6,40}$/.test(route)) return require('./lib/clips').serve(ctx.db, req, res, route.replace(/^\w+ \/clip\//, ''), { log: (e) => logger.warn('clip not served', { message: e && e.message }) });
     if (route === 'GET /pay/walkin' || route === 'GET /pay/walkin/done') {
       /* the walk-in payment link (row 332): a parent taps it from the e-mail; no sign-in. It opens Stripe's page, never charges by itself. */
       const stripe = S.stripeFor(key); const html = (st, t, l) => res.status(st).set('Cache-Control', 'no-store').set('X-Content-Type-Options', 'nosniff').type('html').send(WALKPAY.page(t, l));

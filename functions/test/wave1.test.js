@@ -318,22 +318,36 @@ test('Batch 13 (F-118, F-119): a drop-in line names the session, a notice says d
   assert.equal(N.cutWords('Short', 120), 'Short');
 });
 
-test('R-048, the family side: only a clip the coach shared, under that player\'s own folder, gets a link; a link that cannot be made shows no link', async () => {
-  const C = require('../lib/clips');
+test('R-048, the family side: only a clip the coach shared, under that player\'s own folder, gets a link; the link is signed, runs out, and dies with "Stop sharing"', async () => {
+  const C = require('../lib/clips'); const { Readable } = require('node:stream');
   const rows = [
-    { id: 'a', playerId: 'p1', clip: true, shared: true, path: 'clips/p1/1-a.mp4', category: 'Forehand', note: 'Low to high', seconds: 12.4, byName: 'Test Coach', createdAt: 5 },
-    { id: 'b', playerId: 'p1', clip: true, shared: false, path: 'clips/p1/2-b.mp4', createdAt: 9 },
-    { id: 'c', playerId: 'p1', clip: true, shared: true, path: 'clips/p2/3-c.mp4', createdAt: 8 },
-    { id: 'd', playerId: 'p1', clip: true, shared: true, path: 'clips/p1/../p2/x.mp4', createdAt: 7 },
-    { id: 'e', playerId: 'p1', shared: true, url: 'https://youtu.be/x', createdAt: 6 },
-    { id: 'f', playerId: 'p1', clip: true, shared: true, path: 'clips/p1/4-f.mov', category: 'Serve', createdAt: 10 }];
-  const db = { collection: () => ({ where: (f, op, pid) => ({ get: async () => ({ docs: rows.filter((r) => r.playerId === pid).map((r) => ({ id: r.id, data: () => r })) }) }) }) };
-  const signed = [];
-  const out = await C.forPlayer(db, 'p1', { sign: async (p) => { signed.push(p); if (/4-f/.test(p)) throw new Error('no'); return 'https://storage.example/' + p + '?sig=1'; } });
-  assert.deepEqual(out.map((x) => x.id), ['f', 'a']); assert.deepEqual(signed.sort(), ['clips/p1/1-a.mp4', 'clips/p1/4-f.mov']);
-  assert.equal(out[0].url, ''); assert.match(out[1].url, /^https:\/\/storage\.example\/clips\/p1\/1-a\.mp4/); assert.equal(out[1].coach, 'Test'); assert.equal(out[1].seconds, 12); assert.equal(out[1].stroke, 'Forehand');
-  assert.equal(JSON.stringify(out).includes('clips/p1'), true); assert.equal(JSON.stringify(out).includes('2-b'), false);
-  assert.deepEqual(await C.forPlayer(db, 'p2', { sign: async () => 'https://x' }), []);
+    { id: 'aaaaaaaa', playerId: 'p1', clip: true, shared: true, path: 'clips/p1/1-a.mp4', category: 'Forehand', note: 'Low to high', seconds: 12.4, byName: 'Test Coach', createdAt: 5 },
+    { id: 'bbbbbbbb', playerId: 'p1', clip: true, shared: false, path: 'clips/p1/2-b.mp4', createdAt: 9 },
+    { id: 'cccccccc', playerId: 'p1', clip: true, shared: true, path: 'clips/p2/3-c.mp4', createdAt: 8 },
+    { id: 'dddddddd', playerId: 'p1', clip: true, shared: true, path: 'clips/p1/../p2/x.mp4', createdAt: 7 },
+    { id: 'eeeeeeee', playerId: 'p1', shared: true, url: 'https://youtu.be/x', createdAt: 6 },
+    { id: 'ffffffff', playerId: 'p1', clip: true, shared: true, path: 'clips/p1/4-f.mov', category: 'Serve', createdAt: 10 }];
+  const db = { collection: () => ({ where: (f, op, pid) => ({ get: async () => ({ docs: rows.filter((r) => r.playerId === pid).map((r) => ({ id: r.id, data: () => r })) }) }), doc: (id) => ({ get: async () => { const r = rows.find((x) => x.id === id); return { exists: !!r, data: () => r }; } }) }) };
+  const key = 'k'.repeat(64); const now = 1000000;
+  const out = await C.forPlayer(db, 'p1', { key, now });
+  assert.deepEqual(out.map((x) => x.id), ['ffffffff', 'aaaaaaaa']);
+  assert.match(out[1].url, /^\/api\/clip\/aaaaaaaa\?e=\d+&s=[A-Za-z0-9_-]{20,}$/); assert.equal(out[1].coach, 'Test'); assert.equal(out[1].seconds, 12); assert.equal(out[1].stroke, 'Forehand');
+  assert.equal(JSON.stringify(out).includes('clips/'), false, 'the storage path never leaves the engine');
+  assert.deepEqual(await C.forPlayer(db, 'p2', { key, now }), []);
+  /* the route */
+  const data = Buffer.from('0123456789');
+  const file = (path) => ({ getMetadata: async () => [{ size: data.length, contentType: 'video/mp4' }], createReadStream: (r) => Readable.from([data.subarray((r && r.start) || 0, r && r.end !== undefined ? r.end + 1 : data.length)]), path });
+  const ask = async (id, q, headers) => { const { Writable } = require('node:stream'); const got = []; const res = new Writable({ write(c, e, cb) { got.push(c); cb(); } }); res.h = {}; res.code = 0; res.status = (c) => { res.code = c; return res; }; res.set = (k, v) => { res.h[k] = v; return res; }; res.type = () => res; res.send = (b) => { res.body = b; return res; };
+    await C.serve(db, { method: 'GET', query: q, headers: headers || {} }, res, id, { key, now, file }); return { code: res.code, h: res.h, body: Buffer.concat(got).toString() }; };
+  const q = Object.fromEntries(new URLSearchParams(out[1].url.split('?')[1]));
+  const all = await ask('aaaaaaaa', q); assert.equal(all.code, 200); assert.equal(all.body, '0123456789'); assert.equal(all.h['Content-Type'], 'video/mp4');
+  const part = await ask('aaaaaaaa', q, { range: 'bytes=2-5' }); assert.equal(part.code, 206); assert.equal(part.body, '2345'); assert.equal(part.h['Content-Range'], 'bytes 2-5/10');
+  assert.equal((await ask('aaaaaaaa', q, { range: 'bytes=50-' })).code, 416);
+  assert.equal((await ask('aaaaaaaa', Object.assign({}, q, { s: q.s.slice(0, -2) + 'xx' }))).code, 404, 'a changed signature');
+  assert.equal((await ask('bbbbbbbb', q)).code, 404, 'a link for one clip does not open another');
+  assert.equal((await ask('aaaaaaaa', { e: String(now - 1), s: q.s })).code, 404, 'run out');
+  rows[0].shared = false; assert.equal((await ask('aaaaaaaa', q)).code, 404, 'stop sharing closes the link at once');
+  assert.deepEqual(C.rangeOf('bytes=-4', 10), { start: 6, end: 9 }); assert.equal(C.rangeOf('', 10), null);
 });
 
 /* F-116 (Dec 20, 2026): the Admin player card reads the player's walk-in records */
