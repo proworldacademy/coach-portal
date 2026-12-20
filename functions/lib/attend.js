@@ -262,4 +262,18 @@ async function marksOn(db, date) {
   return { date: d, marks, walkins, alerts, alertsOn: await alertsOn(db) };
 }
 
-module.exports = { deskWalkin, deskWalkout, deskWhy, roster, mark, marksOn, sweep, dayEnd, alertsOn, setAlerts, staffEmailFor, ALERT_AFTER, DAY_END, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
+/* F-116 (Dec 20, 2026): one player's walk-ins for the Admin player card, newest first. Read only; the money fields are the ones the
+   8 PM charge (walkpay.js, Parents and Payments) writes on the record. */
+async function playerWalkins(db, pid) {
+  const id = S.clean(pid, 200); if (!id) throw S.err(400, 'player', 'Which player?');
+  let docs = []; try { docs = (await db.collection('coachWalkins').where('pid', '==', id).get()).docs; } catch (e) { docs = []; }
+  const cents = (v) => (typeof v === 'number' && isFinite(v) ? Math.round(v) : null);
+  const walkins = docs.map((d) => { const w = d.data() || {}; const pay = w.pay || {};
+    return { id: d.id, date: w.date || '', session: w.session || '', from: w.from || '', billing: w.billing || '', status: w.status || '', desk: w.desk === true,
+      by: w.byName || '', billedBy: w.billedBy || '', at: w.at || 0,
+      pay: { state: pay.state || '', amountCents: cents(pay.due != null ? pay.due * 100 : (pay.amount != null ? pay.amount * 100 : null)), paidCents: cents(pay.paidCents), refundedCents: cents(pay.refundedCents) } }; })
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.at - a.at)).slice(0, 30);
+  return { player: id, walkins };
+}
+
+module.exports = { playerWalkins, deskWalkin, deskWalkout, deskWhy, roster, mark, marksOn, sweep, dayEnd, alertsOn, setAlerts, staffEmailFor, ALERT_AFTER, DAY_END, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
