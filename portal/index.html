@@ -2037,7 +2037,7 @@ const PW_CONFIG = {
      pick-up, a message) and logs it here in one line. A record for the coach and for Admin; nothing is sent to the family. */
   const FUP = { data: null, busy: false, at: 0, open: '', draft: { how: '', note: '' }, saving: false, msg: '' };
   function fupLoad(force) { if (EDITION !== 'web' || FUP.busy || (!force && FUP.at && Date.now() - FUP.at < 120000)) return; FUP.busy = true;
-    api('followups', {}).then((o) => { FUP.data = o && Array.isArray(o.players) ? o : null; }, () => {}).then(() => { FUP.busy = false; FUP.at = Date.now(); if ((S.route.view === 'players' || S.route.view === 'home') && !FUP.open && !WKN.open && !RCD.open) softRender(); }); }
+    api('followups', {}).then((o) => { FUP.data = o && Array.isArray(o.players) ? o : null; }, () => {}).then(() => { FUP.busy = false; FUP.at = Date.now(); if ((S.route.view === 'players' || S.route.view === 'home') && !FUP.open && !WKN.open) softRender(); }); }
   const fupOf = (pid) => (FUP.data ? FUP.data.players.find((x) => x.id === pid) : null);
   function fupRow(p) {
     const d = FUP.data; const w = fupOf(p.id); if (!d || !w) return ''; const f = w.followUp; const kid = esc(String(p.name || '').split(' ')[0] || 'the player'); const mon = esc(String(d.monthLabel || '').split(' ')[0]);
