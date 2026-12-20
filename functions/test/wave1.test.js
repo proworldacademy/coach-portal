@@ -269,7 +269,7 @@ test('R-041: the monthly follow-up is logged by the player\'s coach, one per mon
   assert.equal(v.totals.followUps, 1); assert.equal(v.totals.waiting, 1); assert.equal(v.monthLabel, 'January 2027');
   const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'followup.js'), 'utf8'); assert.ok(!/phone|email:/.test(src.replace(/who\.email/g, '').replace(/No phone number, no e-mail address/, '')));
   const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
-  assert.ok(portal.includes('${wknRow(p)}${rcdRow(p)}${fupRow(p)}') && portal.includes("api('followups/save'") && portal.includes('Nothing is sent to the family.'));
+  assert.ok(portal.includes('${wknRow(p)}${fupRow(p)}') && portal.includes("api('followups/save'") && portal.includes('Nothing is sent to the family.'));
   assert.ok(html.includes('Replies waiting') && html.includes('c.followUps||0'));
 });
 
@@ -439,4 +439,12 @@ test('F-117 polish: an old Activity line with a player id as its target shows th
   const A = require('../lib/audit');
   const db = fakeDb({ 'players/new-leo-m': { name: 'Leo Marlowe' }, 'adminLog/1': { at: 5, byName: 'Ann', key: 'credit', what: 'Added a make-up credit', target: 'new-leo-m' }, 'adminLog/2': { at: 4, byName: 'Ann', key: 'hold', what: 'Put a plan on hold', target: 'Sam Marlowe' }, 'adminLog/3': { at: 3, byName: 'Ann', key: 'x', what: 'Did a thing', target: 'unknown-id' } });
   const r = await A.list(db, {}, {}); assert.deepEqual(r.lines.map((l) => l.target), ['Leo Marlowe', 'Sam Marlowe', 'unknown-id']);
+});
+
+/* R-042 (owner, Dec 18 and Dec 20, 2026): the report card is removed for good on the coach and Admin side */
+test('R-042: no report card screen, route or library is left on the coach and Admin side', () => {
+  const fs = require('fs'); const path = require('path'); const read = (f) => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8');
+  for (const f of ['portal/index.html', 'backend/index.html']) { const h = read(f); assert.ok(!/RCD\.(data|open|draft)|rcdRow\(|rcdLoad\(|reportCardsModal|data-rc-open|reportcards\/save/.test(h), f); }
+  assert.ok(!fs.existsSync(path.join(__dirname, '..', 'lib', 'reportcard.js')));
+  const src = read('functions/index.js'); assert.ok(!src.includes("require('./lib/reportcard')")); assert.ok(src.includes("if (route === 'POST /coach/reportcards') return send(res, 200, { off: true });"), 'an older page still gets a clean "off"');
 });
