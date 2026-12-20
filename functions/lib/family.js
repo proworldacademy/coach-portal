@@ -317,7 +317,7 @@ function makeupsLeft(days, missed, month) {
 function breaksAhead(today) {
   const out = []; const seen = new Set(); let camps = []; try { camps = require('./catalog').campsComing(today); } catch (e) { camps = []; }
   let { y, m } = CAL.parts(today);
-  for (let i = 0; i < 5; i++) { CAL.breaksIn(y, m).forEach((b) => { if (seen.has(b.from) || b.to < today) return; seen.add(b.from); const c = camps.find((x) => x.from <= b.to && x.to >= b.from); out.push({ from: b.from, to: b.to, label: b.label, camp: c ? { title: c.title, id: c.ids[0] } : null }); }); m++; if (m > 11) { m = 0; y++; } }
+  for (let i = 0; i < 5; i++) { CAL.breaksIn(y, m).forEach((b) => { if (seen.has(b.from) || b.to < today) return; seen.add(b.from); const c = camps.find((x) => x.from <= b.to && x.to >= b.from); out.push({ from: b.from, to: b.to, label: b.label, off: Array.isArray(b.prorated_in) && b.prorated_in.length ? CAL.MONTHS_LONG[b.prorated_in[0] - 1] : '', camp: c ? { title: c.title, id: c.ids[0] } : null }); /* off: the month whose price this break is taken out of (owner, Dec 20, 2026) */ }); m++; if (m > 11) { m = 0; y++; } }
   return out;
 }
 function makeupMonths(days, missed, today) {

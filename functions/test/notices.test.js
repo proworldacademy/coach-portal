@@ -131,8 +131,8 @@ test('make-ups: a day away next month gives a make-up for next month, to place a
 
 test('breaks: the family calendar gets the breaks ahead by name, with the camp that runs in them', () => {
   const b = require('../lib/family').breaksAhead('2026-11-23');
-  assert.deepEqual(b[0], { from: '2026-11-23', to: '2026-11-27', label: 'Thanksgiving break', camp: { title: 'Thanksgiving Camp 2026', id: 'tg13' } });
-  assert.equal(b[1].label, 'Winter break'); assert.equal(require('../lib/family').breaksAhead('2026-11-28')[0].label, 'Winter break');
+  assert.deepEqual(b[0], { from: '2026-11-23', to: '2026-11-27', label: 'Thanksgiving break', off: 'November', camp: { title: 'Thanksgiving Camp 2026', id: 'tg13' } });
+  assert.equal(b[1].label, 'Winter break'); assert.equal(b[1].off, 'December'); assert.equal(require('../lib/family').breaksAhead('2026-11-28')[0].label, 'Winter break');
 });
 
 test('a notice for one family is kept behind the bell: only that family sees it, and Admin\'s list of broadcasts does not', async () => {

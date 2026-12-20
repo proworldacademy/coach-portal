@@ -47,7 +47,7 @@ test('a paid enrollment creates the player, the parent details, the note for Mon
   const p = db._docs.get('players/as-ava-t');
   assert.equal(p.name, 'Ava Torres'); assert.equal(p.shortName, 'Ava T.'); assert.equal(p.group, 'as'); assert.equal(p.status, 'active'); assert.equal(p.source, 'enroll'); assert.equal(p.coach, '');
   assert.equal(p.enroll.kind, 'monthly'); assert.equal(p.enroll.program, 'afterschool'); assert.deepEqual(p.enroll.days, ['Mon', 'Wed', 'Fri']); assert.equal(p.enroll.monthly, 980); assert.equal(p.enroll.start, '2026-10-13');
-  assert.equal(p.enroll.subscription, stripe._db.subscriptions[0].id); assert.deepEqual(p.enroll.next, { date: '2026-11-01', cents: 98000 }); assert.equal(p.enroll.hold, false);
+  assert.equal(p.enroll.subscription, stripe._db.subscriptions[0].id); assert.deepEqual(p.enroll.next, { date: '2026-11-01', cents: 74700 });   // November, less the Thanksgiving week assert.equal(p.enroll.hold, false);
   const c = db._docs.get('players/as-ava-t/private/contact');
   assert.deepEqual([c.guardian, c.email, c.phone, c.dob], ['Jane Torres', 'jane.torres@example.com', '(561) 555-0101', '2014-05-02']);
   const ob = [...db._docs.entries()].filter(([k]) => k.startsWith('outbox/')).map(([, v]) => v);
@@ -62,12 +62,12 @@ test('a paid enrollment creates the player, the parent details, the note for Mon
   assert.match(coachBlock, /Group: Afterschool 4PM · no coach yet → assign one and run the first assessment/);
   assert.match(coachBlock, /portal#\/p\/as-ava-t\|Open Ava in the Coach Portal/);
   const deskBlock = sent.find((s) => s.url.endsWith('/desk')).body.blocks[0].text.text;
-  assert.match(deskBlock, /Paid today \$600\.65 · next \$980 on Sun Nov 1 · \$980 a month/);
+  assert.match(deskBlock, /Paid today \$600\.65 · next \$747 on Sun Nov 1 · \$980 a month/);
   assert.match(deskBlock, /Parent: Jane Torres · \(561\) 555-0101 · jane\.torres@example\.com/);
   assert.match(deskBlock, /goes to LEADS → New Requests/);
   const t = texts(sent);
   assert.equal(t.length, 1); assert.equal(t[0].contact_number, '+15615550101'); assert.equal(t[0].justcall_number, '+15614030008');
-  assert.equal(t[0].body, 'ProWorld Academy: Ava is enrolled in Afterschool, 3 days per week (Mon, Wed, Fri), starting Tue Oct 13 at 4:00 PM. Paid today: $600.65. Next: $980 on Sun Nov 1, then $980 on the 1st of each month. Receipts and your card: see the email from Stripe. ' + NOTIFY.SIGN);
+  assert.equal(t[0].body, 'ProWorld Academy: Ava is enrolled in Afterschool, 3 days per week (Mon, Wed, Fri), starting Tue Oct 13 at 4:00 PM. Paid today: $600.65. Next: $747 on Sun Nov 1, then $980 on the 1st of each month. Receipts and your card: see the email from Stripe. ' + NOTIFY.SIGN);
   // the thank-you page opened again and the nightly sweep: nothing is written or sent twice
   const before = db._writes.length; sent.length = 0;
   await CHECKOUT.sessionStatus(stripe, session.id, null, { db, mode: 'test' });
