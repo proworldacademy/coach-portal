@@ -461,3 +461,12 @@ test('a director or admin who coaches: the engine gives the players on their own
   const h = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
   assert.ok(h.includes('${notice()}${head}${mypSection(false)}${empty}'), 'My players comes first on the director\'s Players page');
 });
+
+/* F-114 (owner, Dec 20, 2026): the Admin months table bills by the engine's rule */
+test('F-114: Admin counts billed days like the engine: November and December prorated, January and spring break whole', () => {
+  const h = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
+  assert.equal((h.match(/function billDaysIn\(/g) || []).length, 1);
+  assert.ok(h.includes("camp:'Thanksgiving camps',prorated_in:[11]") && h.includes("camp:'Winter break camp',prorated_in:[12]"));
+  assert.ok(h.includes('const td=billDaysIn(y,m),wk=weekdaysIn(y,m);months.push('), 'the table counts billed days, not training days');
+  const C = require('../lib/calendar'); assert.deepEqual([C.billDaysIn(2026, 10), C.billDaysIn(2026, 11), C.billDaysIn(2027, 0), C.billDaysIn(2027, 2)], [16, 14, 21, 23]);
+});
