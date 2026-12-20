@@ -616,6 +616,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         logger.info('desk walk-in', { by: who.email, id: w.id, kept, why, card: pay ? pay.card : '', sent: pay ? pay.sent : [] });
         return send(res, 200, { ok: true, id: w.id, kept, why, name: w.name, card: pay ? pay.card : 'unknown', cardWords: pay ? pay.cardWords : '', sent: pay ? pay.sent : [], amount: pay ? pay.amount : null, due: pay ? pay.due : null });
       }
+      if (route === 'GET /admin/player/walkins') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); return send(res, 200, await ATTEND.playerWalkins(ctx.db, req.query && req.query.player)); }
       if (route === 'POST /admin/attendance/walkin/undo') return send(res, 200, await ATTEND.deskWalkout(ctx.db, who, b));
       if (route === 'POST /admin/walkin/pay') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); const out = await WALKPAY.look(ctx.db, S.clean(b.id, 200), walkDeps(ctx.db, stripe), { again: b.again === true }); logger.info('walk-in payment line', { by: who.email, id: out.id, card: out.card, again: b.again === true, sent: out.sent }); return send(res, 200, out); }
       /* the evening walk-in charge, run now by an owner or an administrator (the same run as 8 PM; a walk-in is never charged twice) */
