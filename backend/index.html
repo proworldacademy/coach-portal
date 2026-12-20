@@ -513,7 +513,7 @@ const SEMESTER={label:'Fall 2026',end:'Dec 18',endIso:'2026-12-18'};   // the te
 const BILLING={billDay:1,graceUntil:5,lateFee:0,   /* no late fee: owners, Dec 18, 2026 */suspendOn:10,removeOn:15,   // see backend/billing-rules.json
  
   terms:[{label:'Fall 2026',from:'2026-08-10',to:'2026-12-18'},{label:'Spring 2027',from:'2027-01-04',to:'2027-05-28'}],
-  breaks:[{label:'Thanksgiving break',from:'2026-11-23',to:'2026-11-27',camp:'Thanksgiving camps'},{label:'Winter break',from:'2026-12-21',to:'2027-01-01',camp:'Winter break camp'},{label:'Spring break',from:'2027-03-22',to:'2027-03-26',camp:'Spring break camp'},{label:'Summer',from:'2027-05-29',to:'2027-08-08',camp:'Summer camps'}],
+  breaks:[{label:'Thanksgiving break',from:'2026-11-23',to:'2026-11-27',camp:'Thanksgiving camps',prorated_in:[11]},{label:'Winter break',from:'2026-12-21',to:'2027-01-01',camp:'Winter break camp',prorated_in:[12]},{label:'Spring break',from:'2027-03-22',to:'2027-03-26',camp:'Spring break camp'},{label:'Summer',from:'2027-05-29',to:'2027-08-08',camp:'Summer camps'}],
   closed:[]};
 const CAMPS=[
   {id:'tg13',name:'13+ | Thanksgiving Camp 2026',dates:'Nov 23–27 · no camp Thu Nov 26',ages:'Ages 13+',d:'Half day 9–12, full day 9–3: athletic development, tennis, match analysis.',options:[{id:'half',l:'HALF DAY – DROP IN',p:175},{id:'full',l:'FULL DAY',p:275},{id:'half3',l:'3 HALF DAYS',p:450},{id:'half4',l:'4 HALF DAYS',p:550},{id:'full3',l:'3 FULL DAYS',p:715},{id:'full4',l:'4 FULL DAYS',p:895}]},
@@ -666,11 +666,15 @@ function trainingDaysIn(y,m,fromDay){let n=0;const dim=new Date(y,m+1,0).getDate
 /* Owners, Dec 17, 2026: a month is charged whole (Thanksgiving, winter and spring break take nothing off); only the summer is not
    charged. A late start in a whole month pays the calendar days left, the start day counted, to the cent. Same rule as the engine. */
 function inSummer(d){const s=iso(d);return BILLING.breaks.some(b=>b.billing==='not charged'&&s>=b.from&&s<=b.to)}
-function billDaysIn(y,m,fromDay){let n=0;const dim=new Date(y,m+1,0).getDate();for(let i=fromDay||1;i<=dim;i++){const d=new Date(y,m,i);const w=d.getDay();if(w&&w<6&&!inSummer(d))n++}return n}
+/* F-114 (owner, Dec 20, 2026): the days a month is BILLED for. Every weekday counts, except the summer, and except the days of a break
+   in the one month that break is taken out of (Thanksgiving in November, the Christmas break in December; `prorated_in` on the break).
+   January is whole though the break runs into it; spring break takes nothing off. Same rule as the engine (functions/lib/calendar.js, isBillDay). */
+function offBill(d){const s=iso(d),mm=d.getMonth()+1;return BILLING.breaks.some(b=>s>=b.from&&s<=b.to&&(b.billing==='not charged'||b.label==='Summer'||(Array.isArray(b.prorated_in)&&b.prorated_in.includes(mm))))}
+function billDaysIn(y,m,fromDay){let n=0;const dim=new Date(y,m+1,0).getDate();for(let i=fromDay||1;i<=dim;i++){const d=new Date(y,m,i);const w=d.getDay();if(w&&w<6&&!offBill(d))n++}return n}
 function monthCharge(price,y,m,fromDay){const from=fromDay||1;const bd=billDaysIn(y,m,1),wk=weekdaysIn(y,m);if(!bd)return 0;if(bd<wk)return Math.round(price*billDaysIn(y,m,from)/wk);const ft=firstTrainingDay(new Date(y,m,1));if(from<=1||(ft&&ft.getMonth()===m&&from<=ft.getDate()))return price;const dim=new Date(y,m+1,0).getDate();return Math.round(price*100*(dim-from+1)/dim)/100}
 function breaksIn(y,m){const a=new Date(y,m,1),z=new Date(y,m+1,0);return BILLING.breaks.filter(b=>parse(b.from)<=z&&parse(b.to)>=a)}
 function firstTrainingDay(from){let d=new Date(from);for(let i=0;i<400;i++){if(isTrainingDay(d))return d;d=addDays(d,1)}return null}
-function monthNote(y,m){const td=billDaysIn(y,m,1),wk=weekdaysIn(y,m);const sm=breaksIn(y,m).filter(b=>b.billing==='not charged');if(td===wk)return '';if(td===0)return sm.map(b=>b.label).join(' + ')+' — no tuition';return td+' of '+wk+' weekdays · '+sm.map(b=>b.label.toLowerCase()).join(' + ')+' off'}
+function monthNote(y,m){const td=billDaysIn(y,m,1),wk=weekdaysIn(y,m);const sm=breaksIn(y,m).filter(b=>b.billing==='not charged'||b.label==='Summer'||(Array.isArray(b.prorated_in)&&b.prorated_in.includes(m+1)));if(td===wk)return '';if(td===0)return sm.map(b=>b.label).join(' + ')+' — no tuition';return td+' of '+wk+' weekdays · '+sm.map(b=>b.label.toLowerCase()).join(' + ')+' off'}
 function nextChargeText(price,from){const nr=nextRenewal(from);const y=nr.getFullYear(),m=nr.getMonth();const amt=monthCharge(price,y,m,1);if(amt===0){let n=new Date(y,m+1,1),found=false;for(let i=0;i<14;i++){if(monthCharge(price,n.getFullYear(),n.getMonth(),1)>0){found=true;break}n=new Date(n.getFullYear(),n.getMonth()+1,1)}return 'No charge on '+MONTHS[m]+' 1 ('+breaksIn(y,m).map(b=>b.label.toLowerCase()).join(', ')+'). '+(found?'Regular tuition resumes '+MONTHS[n.getMonth()]+' 1.':'Regular tuition resumes with the next term once its dates are published.')}return money(amt)+' on '+MONTHS[m]+' 1'+(amt<price?' ('+monthNote(y,m)+')':'')}
 /* ====================== STATE ======================
    Three layers, so everyone on the team sees the same thing:
@@ -2401,7 +2405,7 @@ if(window.PWAuth&&PWAuth.start){
 /* ---- Billing rules panel: the rules, the break calendar, and a proration calculator for the front desk ---- */
 function renderBillingRules(){
   const months=[];let d=new Date(TODAY.getFullYear(),TODAY.getMonth(),1);const end=parse(BILLING.terms[BILLING.terms.length-1].to);
-  while(d<=end||months.length<3){const y=d.getFullYear(),m=d.getMonth();const td=trainingDaysIn(y,m,1),wk=weekdaysIn(y,m);months.push({y,m,td,wk,note:monthNote(y,m),breaks:breaksIn(y,m)});d=new Date(y,m+1,1);if(months.length>14)break}
+  while(d<=end||months.length<3){const y=d.getFullYear(),m=d.getMonth();const td=billDaysIn(y,m),wk=weekdaysIn(y,m);months.push({y,m,td,wk,note:monthNote(y,m),breaks:breaksIn(y,m)});d=new Date(y,m+1,1);if(months.length>14)break}
   const ex=PROGRAMS.find(p=>p.id==='afterschool')||PROGRAMS[0];const exPlan=ex.plans[0];
   const mrows=months.map(x=>`<tr${x.td<x.wk?' style="background:var(--surface)"':''}><td><b>${MONTHS_LONG[x.m]} ${x.y}</b></td><td>${x.td} of ${x.wk}</td><td>${x.td===x.wk?'<span class="pill ok">full month</span>':x.td===0?'<span class="pill warn">no tuition</span>':'<span class="pill info">'+Math.round(100*x.td/x.wk)+'%</span>'}</td><td>${x.breaks.length?esc(x.breaks.map(b=>b.label+' · '+MONTHS[parse(b.from).getMonth()]+' '+parse(b.from).getDate()+'–'+MONTHS[parse(b.to).getMonth()]+' '+parse(b.to).getDate()).join('; ')):'<span class="muted">—</span>'}</td><td>${money(monthCharge(exPlan.monthly,x.y,x.m,1))}</td></tr>`).join('');
   const progOpts=PROGRAMS.filter(p=>p.plans&&p.plans.length&&!p.hidden).map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
