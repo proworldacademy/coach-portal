@@ -30,7 +30,9 @@ function list(subs, requests, today, opts) {
   const byDate = {}; rows.forEach((r) => { if (r.state === 'charges' && r.date) { const d = byDate[r.date] = byDate[r.date] || { date: r.date, count: 0, cents: 0 }; d.count++; d.cents += r.cents; } });
   const dates = Object.values(byDate).sort((a, b) => a.date.localeCompare(b.date));
   const n = (st) => rows.filter((r) => r.state === st).length;
-  return { today, rows, dates, next: dates.find((d) => d.date >= today) || null,
+  /* F-113 (Dec 20, 2026): the tile counted 5 plans and the list read "No monthly plan on file": the 5 were staff test plans, left out here unless asked for. The list now says how many it left out. */
+  const hiddenTests = opts.tests ? 0 : (subs || []).filter((x) => x && x.status !== 'canceled' && x.status !== 'incomplete_expired' && x.test).length;
+  return { today, rows, dates, hiddenTests, next: dates.find((d) => d.date >= today) || null,
     counts: { charges: n('charges'), waiting: n('waiting'), hold: n('hold'), paused: n('paused'), ending: n('ending'), unpaid: n('unpaid'), withRequest: rows.filter((r) => r.requests.length).length },
     waitingTotal: rows.filter((r) => r.state === 'waiting').reduce((t, r) => t + r.would, 0),
     total: rows.reduce((t, r) => t + r.cents, 0), totalText: usd(rows.reduce((t, r) => t + r.cents, 0)) };
