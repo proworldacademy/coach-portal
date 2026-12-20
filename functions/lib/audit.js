@@ -26,7 +26,7 @@ const WORDS = {
   'walkin/decide': 'Decided a free walk-in', 'walkin/settle': 'Settled a walk-in', 'attendance/alerts': 'Switched the attendance reminder',
   'users/ensure': 'Created a sign-in', 'users/reset': 'Sent a sign-in reset', 'users/password': 'Set a sign-in password', inapp: 'Changed an in-app account', 'inapp/invite': 'Invited a family to the app',
   'pbp/apply': 'Imported from Play by Point', 'monday/import': 'Imported contacts', 'renewals/approve': 'Approved renewals', 'renewals/settings': 'Switched renewal approval on or off', 'switch/update': 'Updated the Play by Point switch list', 'switch/import': 'Imported the Play by Point switch list',
-  'contacts/sync': 'Synced the contacts', 'contacts/nudge': 'Nudged a family for contact details', backup: 'Ran a backup', 'backup/drive': 'Connected the Google Drive folder for the backups', 'backup/drive/run': 'Ran the copy to Google Drive', 'run-jobs': 'Ran the nightly jobs by hand',
+  'contacts/sync': 'Synced the contacts', 'contacts/nudge': 'Nudged a family for contact details', backup: 'Ran a backup', 'backup/drive': 'Connected the Google Drive folder for the backups', 'backup/drive/run': 'Ran the copy to Google Drive', 'backup/stripe/run': 'Ran the Stripe copy for the backup (read only)', 'run-jobs': 'Ran the nightly jobs by hand',
   coachalerts: 'Changed the coach alerts', ai: 'Changed the AI key', 'voice/setup': 'Set up the phone line', 'voice/assign': 'Assigned a phone line', 'mail/test': 'Sent a test e-mail', 'notify-test': 'Sent a test alert'
 };
 /* asked with POST but nothing changes: not an action */

@@ -29,7 +29,7 @@ test('the accounts list: who can sign in, never a password; the Dashboard state 
   const st = await B.state(fakeDb({}), { bucket: b, now });
   const by = Object.fromEntries(st.parts.map((p) => [p.id, p]));
   assert.equal(by.database.late, false); assert.equal(by.database.at, Date.parse('2026-12-20T09:40:07Z')); assert.equal(by.accounts.late, false); assert.equal(by.code.late, false);
-  assert.equal(by.drive.late, true); assert.match(by.drive.note, /not connected yet/); assert.deepEqual(st.late, ['Copy in Google Drive']);
+  assert.equal(by.drive.late, true); assert.match(by.drive.note, /not connected yet/); assert.deepEqual(st.late, ['Stripe (catalog nightly, customers monthly)', 'Copy in Google Drive']);
   const old = await B.state(fakeDb({}), { bucket: b, now: now + 3 * 86400000 }); assert.ok(old.late.includes('Database'), 'a database copy older than 30 hours is behind');
 });
 
@@ -43,10 +43,10 @@ test('the copy to Drive: nothing until an owner gives the folder; then each file
   const ok = await D.connect(db, { owner: true, email: 'o@x.test' }, { folder: 'https://drive.google.com/drive/folders/ROOTfolder123?usp=sharing' }, { token: { token: 't', email: 'engine@x.iam' }, drive });
   assert.equal(ok.on, true); assert.equal(ok.folder, 'ROOTfolder123');
   const vids = fakeBucket({ 'clips/p1/forehand.mp4': 'video', 'clips/_selftest/x.mp4': 'no' });
-  const r1 = await D.run(db, { bucket: b, videoBucket: vids, drive, now: 5 }); assert.equal(r1.copied, 6); assert.equal(r1.skipped, 0);
+  const r1 = await D.run(db, { bucket: b, videoBucket: vids, drive, now: 5 }); assert.equal(r1.copied, 7); assert.equal(r1.skipped, 0);
   const paths = Object.values(drive.items).filter((x) => x.mimeType === 'file').map((x) => drive.path(x.id)).sort();
-  assert.deepEqual(paths, ['Code/coach-portal/2026-12-20-abc1234.bundle', 'Database/2026-12-20T09-40-07/all.overall_export_metadata', 'Database/2026-12-20T09-40-07/all_namespaces/all_kinds/output-0', require('../lib/restoreguide').NAME, 'Sign-in accounts/2026-12-20.json', 'Videos/p1/forehand.mp4']);
-  const r2 = await D.run(db, { bucket: b, videoBucket: vids, drive, now: 6 }); assert.equal(r2.copied, 0); assert.equal(r2.skipped, 6);
+  assert.deepEqual(paths, ['Code/coach-portal/2026-12-20-abc1234.bundle', 'Database/2026-12-20T09-40-07/all.overall_export_metadata', 'Database/2026-12-20T09-40-07/all_namespaces/all_kinds/output-0', require('../lib/restoreguide').NAME, require('../lib/restoreguide').SETTINGS_NAME, 'Sign-in accounts/2026-12-20.json', 'Videos/p1/forehand.mp4']);
+  const r2 = await D.run(db, { bucket: b, videoBucket: vids, drive, now: 6 }); assert.equal(r2.copied, 0); assert.equal(r2.skipped, 7);
   assert.equal(db._docs.get('settings/backupState').driveAt, 6);
   assert.equal(D.folderId('https://drive.google.com/drive/u/0/folders/0ALSGB4rBAV1-Uk9PVA'), '0ALSGB4rBAV1-Uk9PVA'); assert.equal(D.folderId('hello'), '');
 });
@@ -85,4 +85,21 @@ test('the other repositories: a bundle is taken only with GitHub\'s own signed t
   const st = await C.start({ authorization: 'Bearer ' + tokenOf({ repository: 'proworldacademy/proworld-marketing-dashboard' }) }, { keys: [jwk], now, bucket: big });
   assert.equal(st.file, 'code/proworld-marketing-dashboard/2026-12-20-abc1234.bundle'); assert.match(st.upload, /^https:\/\/storage\.example\/upload\/code\//);
   await assert.rejects(() => C.start({ authorization: 'Bearer ' + tokenOf({ ref: 'refs/heads/x' }) }, { keys: [jwk], now, bucket: big }), /main branch/);
+});
+
+test('the Stripe copy: the catalog every night, customers on the first run and on the 1st; read only; each kind pruned by itself', async () => {
+  const X = require('../lib/stripeexport'); const calls = [];
+  const list = (name, rows) => ({ list: (q) => { calls.push(name); return (async function* () { for (const r of rows) yield r; })(); }, create: () => { throw new Error('the backup never writes at Stripe'); } });
+  const stripe = { products: list('products', [{ id: 'prod_1', name: 'U14' }]), prices: list('prices', [{ id: 'price_1', unit_amount: 98000 }]), coupons: list('coupons', []), promotionCodes: list('promos', []), customers: list('customers', [{ id: 'cus_1', email: 'a@x.test' }]), subscriptions: list('subs', [{ id: 'sub_1' }]), invoices: list('invoices', [{ id: 'in_1' }, { id: 'in_2' }]) };
+  const b = fakeBucket({});
+  const r1 = await X.run(stripe, { bucket: b, now: Date.parse('2026-12-20T10:00:00Z') });
+  assert.deepEqual(r1, { day: '2026-12-20', catalog: 2, full: true, customers: 1, subscriptions: 1, invoices: 2 }, 'the first run takes everything');
+  assert.deepEqual(Object.keys(b.objs).sort(), ['stripe/catalog-2026-12-20.json', 'stripe/customers-2026-12-20.json', 'stripe/invoices-2026-12-20.json', 'stripe/subscriptions-2026-12-20.json']);
+  assert.ok(!/last4|\"card\":/.test(JSON.stringify(b.objs)));
+  const r2 = await X.run(stripe, { bucket: b, now: Date.parse('2026-12-21T10:00:00Z') }); assert.equal(r2.full, false, 'a normal night: the catalog only');
+  const r3 = await X.run(stripe, { bucket: b, now: Date.parse('2027-01-01T10:00:00Z') }); assert.equal(r3.full, true, 'the 1st of the month: everything');
+  const names = []; for (let d = 0; d < 45; d++) names.push('stripe/catalog-' + new Date(Date.UTC(2026, 11, 20) - d * 86400000).toISOString().slice(0, 10) + '.json'); names.push('stripe/customers-2026-12-01.json', 'stripe/customers-2026-11-01.json');
+  const gone = X.pruneList(names); assert.equal(gone.filter((n) => /customers/.test(n)).length, 0); assert.equal(names.length - gone.length, 30 + 1 + 2, '30 nightly catalogs, the first of November, and both customer lists');
+  assert.deepEqual(D.placeOf('stripe/catalog-2026-12-20.json'), ['Stripe', 'catalog-2026-12-20.json']);
+  const G = require('../lib/restoreguide'); assert.ok(/STRIPE_SECRET_KEY/.test(G.SETTINGS) && !/sk_live|sk_test|-----BEGIN/.test(G.SETTINGS), 'names only, never a value');
 });

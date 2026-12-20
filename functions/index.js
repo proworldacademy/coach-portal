@@ -750,6 +750,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'GET /admin/rentals/top') { if (!(who.owner || who.admin)) throw S.err(403, 'admin', 'Owners and admins only.'); return send(res, 200, await require('./lib/rentbook').top(ctx.db)); }   // Books: the rentals booked in the app
       if (route === 'GET /admin/backup/state') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.state(ctx.db)); }       // one line per part, for the Dashboard
       if (route === 'POST /admin/backup/drive') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await DRIVECOPY.connect(ctx.db, who, b)); }   // an owner gives the Drive folder
+      if (route === 'POST /admin/backup/stripe/run') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); const X = require('./lib/stripeexport'); return send(res, 200, await X.run(stripe, {})); }   // the Stripe copy, now (read only at Stripe)
       if (route === 'POST /admin/backup/drive/run') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await DRIVECOPY.run(ctx.db, { maxMs: 40000 })); }   // copy now (a short pass)
       if (route === 'POST /admin/backup') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.run(log)); }                  // one now
       if (route === 'GET /admin/catalog') return send(res, 200, Object.assign({ mode: mode(key) }, await SYNC.checkCatalog(stripe)));
@@ -1152,6 +1153,11 @@ async function backupAlarm(text) {
     try { if (emails.length) await PUSH.send(db, emails, { title: 'Backup problem', body: String(text).slice(0, 180), url: '/', tag: 'backup' }); } catch (err) { /* no phone on */ } }
   catch (e) { logger.error('backupAlarm failed', { message: e.message }); }
 }
+/* 05:00 ET: the Stripe copy (lib/stripeexport.js). Read only at Stripe. */
+exports.backupStripe = onSchedule({ schedule: '0 5 * * *', timeZone: CAL.TZ, region: REGION, secrets: [STRIPE_SECRET_KEY], retryCount: 1, timeoutSeconds: 540, memory: '1GiB' }, async () => {
+  try { const X = require('./lib/stripeexport'); const out = await X.run(S.stripeFor(STRIPE_SECRET_KEY.value()), {}); const gone = await X.prune({}); logger.info('backupStripe', Object.assign({ pruned: gone }, out)); }
+  catch (e) { logger.error('backupStripe failed', { message: e.message }); await backupAlarm('The nightly copy of Stripe (catalog, customers) failed: ' + e.message); }
+});
 /* 05:30 ET, after the export has finished: the copy into the owners' Google Drive folder (lib/drivecopy.js). Does nothing until an
    owner has connected the folder. It also checks that last night's database copy really finished. */
 exports.backupToDrive = onSchedule({ schedule: '30 5 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 540, memory: '1GiB' }, async () => {

@@ -97,6 +97,7 @@ function partsOf(x, now) {
     { id: 'database', name: 'Database', every: 'every night', at: dbAt, bytes: db0 ? db0.bytes : 0, late: late(dbAt, 30) },
     { id: 'accounts', name: 'Sign-in accounts', every: 'every night', at: x.accountsAt || 0, bytes: x.accountsBytes || 0, late: late(x.accountsAt, 30) },
     { id: 'code', name: 'Code', every: 'on every publish', at: x.codeAt || 0, bytes: x.codeBytes || 0, late: !x.codeAt, note: x.codeName || '' },
+    { id: 'stripe', name: 'Stripe (catalog nightly, customers monthly)', every: 'every night', at: x.stripeAt || 0, bytes: x.stripeBytes || 0, late: late(x.stripeAt, 30) },
     { id: 'drive', name: 'Copy in Google Drive', every: 'every night', at: x.driveAt || 0, bytes: 0, late: x.driveOn ? late(x.driveAt, 30) : true, note: x.driveOn ? (x.driveError || (x.driveFiles != null ? x.driveFiles + ' files copied last run' : '')) : 'not connected yet: an owner has to give the Drive folder' },
   ];
   return { parts, ok: parts.every((p) => !p.late), late: parts.filter((p) => p.late).map((p) => p.name) };
@@ -107,6 +108,7 @@ async function state(db, deps) {
   try { x.runs = await nights(b, 3); } catch (e) { x.error = e.message; }
   const newest = async (prefix) => { try { const [files] = await b.getFiles({ prefix }); let best = null; for (const f of files) { const t = Date.parse((f.metadata && f.metadata.updated) || '') || 0; if (!best || t > best.t) best = { t, size: Number((f.metadata && f.metadata.size) || 0), name: f.name }; } return best; } catch (e) { return null; } };
   const a = await newest('accounts/'); if (a) { x.accountsAt = a.t; x.accountsBytes = a.size; }
+  const sp = await newest('stripe/catalog-'); if (sp) { x.stripeAt = sp.t; x.stripeBytes = sp.size; }
   const c = await newest('code/'); if (c) { x.codeAt = c.t; x.codeBytes = c.size; x.codeName = c.name.replace(/^code\//, ''); }
   let st = {}, cfg = {}; try { st = (await db.doc('settings/backupState').get()).data() || {}; cfg = (await db.doc('settings/backup').get()).data() || {}; } catch (e) { /* shown as not connected */ }
   x.driveOn = !!cfg.driveFolder; x.driveAt = st.driveAt || 0; x.driveFiles = st.driveFiles; x.driveError = st.driveError || '';

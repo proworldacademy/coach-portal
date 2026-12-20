@@ -25,6 +25,7 @@ function placeOf(name) {
   if (/^20\d\d-\d\d-\d\dT/.test(p[0])) return ['Database'].concat(p);
   if (p[0] === 'accounts' && p.length === 2) return ['Sign-in accounts', p[1]];
   if (p[0] === 'code' && p.length === 3) return ['Code', p[1], p[2]];
+  if (p[0] === 'stripe' && p.length === 2) return ['Stripe', p[1]];
   return null;
 }
 
@@ -82,11 +83,12 @@ async function run(db, deps) {
     const drive = (deps && deps.drive) || driveOf((await tokenOf()).token);
     const [files] = await b.getFiles(); const done = new Set(files.filter((f) => /\.overall_export_metadata$/.test(f.name)).map((f) => f.name.split('/')[0]));
     const lastNights = Array.from(done).sort().reverse().slice(0, (deps && deps.nights) || 3);
-    const pick = files.filter((f) => { const top = f.name.split('/')[0]; return top === 'accounts' || top === 'code' || lastNights.includes(top); })
+    const pick = files.filter((f) => { const top = f.name.split('/')[0]; return top === 'accounts' || top === 'code' || top === 'stripe' || lastNights.includes(top); })
       .sort((a, c) => (a.name < c.name ? 1 : -1))   // newest names first: tonight's before last week's
       .map((f) => ({ name: f.name, size: Number((f.metadata && f.metadata.size) || 0), read: async () => (await f.download())[0] }));
     /* the restore guide, as a plain file at the top of the folder (a new file when its date changes) */
     const G = require('./restoreguide'); pick.unshift({ name: G.NAME, place: [G.NAME], size: G.TEXT.length, read: async () => Buffer.from(G.TEXT, 'utf8') });
+    pick.unshift({ name: G.SETTINGS_NAME, place: [G.SETTINGS_NAME], size: G.SETTINGS.length, read: async () => Buffer.from(G.SETTINGS, 'utf8') });
     /* the coaches' stroke videos (file storage, clips/<player>/<file>): Videos/<player>/<file>. A file over 400 MB is left for a hand copy. */
     try { const vb = (deps && deps.videoBucket) || new (require('@google-cloud/storage').Storage)().bucket(VIDEO_BUCKET); const [vf] = await vb.getFiles({ prefix: 'clips/' });
       vf.forEach((f) => { const p = f.name.split('/'); const size = Number((f.metadata && f.metadata.size) || 0); if (p.length === 3 && p[2] && p[1] !== '_selftest' && size <= 400 * 1048576) pick.push({ name: f.name, place: ['Videos', p[1], p[2]], size, read: async () => (await f.download())[0] }); }); }

@@ -61,4 +61,52 @@ THE ORDER
 WHAT RUNS BY ITSELF AFTER THE REBUILD
   The engine's nightly jobs (billing, reminders, this backup) come back with step 3. Nothing has to be scheduled by hand.
 `;
-module.exports = { DATE, TEXT, NAME: `READ ME FIRST - how to rebuild (${DATE}).txt` };
+/* THE SETTINGS LIST (project page claude/backup-plan.md, point 3): every setting and every secret BY NAME, where it is set and how to
+   make it again. Never a value. Keep it true: when a setting or a secret is added, add its name here and change the date. */
+const SETTINGS_DATE = '2026-12-20';
+const SETTINGS = `PROWORLD: THE SETTINGS AND SECRETS OF THE APP, BY NAME
+Written ${SETTINGS_DATE}. This file never holds a value. To rebuild, each one is made again where it says.
+
+A. SECRETS THAT ARE NOT IN ANY BACKUP (the owners hold them)
+  STRIPE_SECRET_KEY
+      What: the key the engine uses at Stripe (charges, plans, invoices).
+      Where it is set: Google Cloud Secret Manager of the project proworld-coach-portal; also a GitHub repository secret of
+      coach-portal, which the publish workflow can copy into Secret Manager.
+      To make it again: Stripe dashboard, Developers, API keys. Then: firebase functions:secrets:set STRIPE_SECRET_KEY
+  FIREBASE_SERVICE_ACCOUNT_PROWORLD_COACH_PORTAL
+      What: the key of the service account that publishes the app (and writes the code backup).
+      Where it is set: GitHub repository secret of coach-portal.
+      To make it again: Google Cloud console, IAM, Service accounts, the deploy account, Keys, Add key (JSON); paste it as that
+      GitHub secret. It needs the roles to deploy Functions, Hosting, the database and storage rules, and to write in the backups bucket.
+  ASC_KEY_P8
+      What: the App Store Connect key that signs and uploads the iPhone app.
+      Where it is set: GitHub repository secret of coach-portal (the iOS workflows).
+      To make it again: App Store Connect, Users and Access, Integrations, App Store Connect API.
+  The sign-in passwords of people: nowhere. Each person resets their own.
+
+B. SETTINGS KEPT IN THE DATABASE (they come back with the database copy; several of them hold a key)
+  They are documents named settings/<name>. Owners set them on the Admin and Dashboard pages. The names today:
+      ai          the AI used for drafts and answers (holds a key)
+      sms         text messages through JustCall: key, secret, the academy's number, on or off (holds keys)
+      twilio      the older text and call line (may hold keys)
+      mail        outgoing e-mail (may hold a key)
+      apns, push  phone notifications to the iPhone app (hold keys)
+      notify, teamHook   where staff notices are posted (Slack addresses)
+      dictate     voice typing (may hold a key)
+      billing, renewals, rental, capacity, courtPlan, payroll, attendance, rain, coachCal, coachChange,
+      contact, contactSync, notices, weekNotes, chatReaders, turn      the academy's own rules and switches (no keys)
+      backup, backupState   this backup: the Drive folder and the last runs
+  Because of the keys in this group, the backup folder is for the two owners only.
+
+C. SWITCHES ON GOOGLE'S SIDE (made once per project, by an owner)
+  Firebase project proworld-coach-portal on the Blaze plan: Firestore, Authentication (Google and e-mail), Hosting, Functions,
+  Storage (bucket proworld-coach-portal.firebasestorage.app; "Attach permissions" pressed so its rules can read the staff list).
+  Google Drive API: enabled (for the copy to Drive).
+  Shared drive "ProWorld Backups" in the operations@ Drive, with the engine's account as Content manager:
+      999676464496-compute@developer.gserviceaccount.com
+  The two owners' account ids are written in the code (functions/lib/admin.js, firestore.rules, storage.rules).
+
+D. THE OTHER SERVICES (each has its own sign-in; nothing of theirs is a secret of this app unless listed above)
+  Stripe, JustCall, Pipedrive, Zapier, Webflow, Vercel (Olivia runs there; her own keys are set in Vercel), GitHub, Apple.
+`;
+module.exports = { SETTINGS, SETTINGS_NAME: `SETTINGS AND SECRETS - by name, no values (${SETTINGS_DATE}).txt`, DATE, TEXT, NAME: `READ ME FIRST - how to rebuild (${DATE}).txt` };
