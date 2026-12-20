@@ -33,7 +33,11 @@ function clipOf(v) {
   if (!CLIP_HOSTS.includes(u.hostname.toLowerCase())) throw S.err(400, 'clip', 'Use a share link from Google Drive, Google Photos, iCloud, YouTube or Vimeo.');
   return u.toString();
 }
-const shape = (x) => ({ player: x.player || '', name: x.name || '', week: x.week || '', worked: x.worked || '', win: x.win || '', next: x.next || '', clip: x.clip || '', coach: x.coach || '', byName: x.byName || '', at: x.at || 0, editedAt: x.editedAt || 0 });
+/* SHARE WITH THE FAMILY (owner, Dec 19, 2026, 5:53 PM: "Once they are uploaded and edited, whether it's the assessments, the notes, or the
+   videos, there has to be something where the coach approves and confirms that the parents can see it"). A note carries `shared`.
+   The family side (forPlayer) is given only shared notes, and the family's notice goes out when the note is first shared, not when it
+   is first saved. A note written before this rule has no `shared` field: it was already on the family's page, and it stays there. */
+const shape = (x) => ({ player: x.player || '', name: x.name || '', week: x.week || '', worked: x.worked || '', win: x.win || '', next: x.next || '', clip: x.clip || '', coach: x.coach || '', byName: x.byName || '', at: x.at || 0, editedAt: x.editedAt || 0, shared: x.shared !== false, sharedAt: x.sharedAt || 0 });
 
 async function notifyOn(db) { try { const d = await db.doc('settings/weekNotes').get(); return !!(d.exists && (d.data() || {}).notify === true); } catch (e) { return false; } }
 async function setNotify(db, who, b) {
@@ -69,10 +73,12 @@ async function save(db, who, b, today, deps) {
   const ref = db.doc('weekNotes/' + idOf(week, pid)); const before = await ref.get(); const was = before.exists ? (before.data() || {}) : null; const now = (deps && deps.now) || Date.now();
   const doc = { player: pid, name: p.name || '', week, worked, win, next, coach: first(p.coach), by: who.email || '', byName: who.name || '', at: was ? was.at || now : now };
   if (clip) doc.clip = clip;
+  doc.shared = b.share === true ? true : b.share === false ? false : !!(was && was.shared !== false);
+  if (doc.shared) { doc.sharedAt = (was && was.sharedAt) || now; doc.sharedBy = (was && was.sharedBy) || who.name || who.email || ''; }
   if (was) doc.editedAt = now; if (was && was.toldAt) doc.toldAt = was.toldAt;
   let told = false;
-  /* the family hears it once, when the note is first written, and only when the owners switched that on */
-  if (!(was && was.toldAt) && deps && deps.tellFamily && await notifyOn(db)) {
+  /* the family hears it once, when the note is first shared with them, and only when the owners switched that on */
+  if (doc.shared && !(was && was.toldAt) && deps && deps.tellFamily && await notifyOn(db)) {
     let email = ''; try { const c = await db.doc(`players/${pid}/private/contact`).get(); email = String((c.exists && (c.data() || {}).email) || '').trim().toLowerCase(); } catch (e) { email = ''; }
     if (email) { const kid = first(p.name) || 'your player'; const by = doc.coach ? 'Coach ' + doc.coach : 'the coach';
       const text = [`This week with ${kid}, from ${by}.`, `Worked on: ${worked}`, win ? `A win: ${win}` : '', next ? `Next: ${next}` : '', clip ? `Video: ${clip}` : ''].filter(Boolean).join('\n');
@@ -82,9 +88,9 @@ async function save(db, who, b, today, deps) {
   return { ok: true, week, note: shape(doc), told };
 }
 
-/* the newest notes of one player, newest first: for the child's card in the client app and for Admin */
+/* the newest notes of one player that the coach shared with the family, newest first: for the child's card in the client app */
 async function forPlayer(db, pid, n) {
-  const out = []; try { (await db.collection('weekNotes').where('player', '==', String(pid || '')).get()).docs.forEach((d) => out.push(shape(d.data() || {}))); } catch (e) { /* none */ }
+  const out = []; try { (await db.collection('weekNotes').where('player', '==', String(pid || '')).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.shared !== false) out.push(shape(x)); }); } catch (e) { /* none */ }
   return out.sort((a, b) => String(b.week).localeCompare(String(a.week))).slice(0, Math.min(Math.max(Number(n) || 8, 1), 52));
 }
 

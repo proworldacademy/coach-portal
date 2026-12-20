@@ -388,3 +388,23 @@ test('F-117: Locker Room tells two people with one first name apart, shows two l
   const t = read('team/index.html'); assert.ok(t.includes('shortName(x.name, people)')); assert.ok(t.includes('-webkit-line-clamp:2'));
   assert.ok(read('functions/lib/coachcal.js').includes("'Second reminder' : 'Reminder'"));
 });
+
+/* Share with the family (owner, Dec 19, 2026): the weekly note */
+test('Weekly note: the family sees a note, and is told, only once the coach shares it; older notes stay visible', async () => {
+  const WN = require('../lib/weeknote'); const owner = { owner: true, email: 'o@x.test', name: 'Owner' };
+  const db = fakeDb({ 'players/p1': { name: 'Leo Sample', status: 'active', coach: 'Nico' }, 'players/p1/private/contact': { email: 'mum@x.test' }, 'settings/weekNotes': { notify: true },
+    'weekNotes/2026-11-30_p1': { player: 'p1', week: '2026-11-30', worked: 'old note, written before the rule' } });
+  const told = []; const deps = { tellFamily: async (e, m) => { told.push(e); }, now: 5000 };
+  let o = await WN.save(db, owner, { player: 'p1', worked: 'serve', win: 'first ace' }, '2026-12-16', deps);
+  assert.equal(o.note.shared, false); assert.equal(o.told, false); assert.equal(told.length, 0);
+  assert.deepEqual((await WN.forPlayer(db, 'p1')).map((n) => n.week), ['2026-11-30']);
+  o = await WN.save(db, owner, { player: 'p1', worked: 'serve', win: 'first ace', share: true }, '2026-12-16', deps);
+  assert.equal(o.note.shared, true); assert.equal(o.told, true); assert.deepEqual(told, ['mum@x.test']);
+  assert.deepEqual((await WN.forPlayer(db, 'p1')).map((n) => n.week), ['2026-12-14', '2026-11-30']);
+  o = await WN.save(db, owner, { player: 'p1', worked: 'serve and volley', win: 'first ace' }, '2026-12-16', deps);
+  assert.equal(o.note.shared, true); assert.equal(told.length, 1);   // an edit keeps it shared and tells nobody again
+  o = await WN.save(db, owner, { player: 'p1', worked: 'serve and volley', win: 'first ace', share: false }, '2026-12-16', deps);
+  assert.equal(o.note.shared, false); assert.equal((await WN.forPlayer(db, 'p1')).length, 1);
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  assert.ok(html.includes('data-wn-share=') && html.includes('Save and share with the family') && html.includes('Coaches only'));
+});

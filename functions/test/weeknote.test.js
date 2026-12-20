@@ -33,7 +33,9 @@ test('saving: one note per player per week, replaced on a second save; nothing i
   await W.save(db, kim, Object.assign({}, note, { win: 'Won her first tiebreak.' }), '2026-12-18', { now: 2000 });
   const d = db._docs.get('weekNotes/2026-12-14_a'); assert.equal(d.win, 'Won her first tiebreak.'); assert.equal(d.at, 1000); assert.equal(d.editedAt, 2000);
   const m = await W.mine(db, kim, WED); assert.deepEqual([m.done, m.due], [1, 0]); assert.equal(m.players[0].note.win, 'Won her first tiebreak.');
-  await W.save(db, kim, note, '2026-12-22', { now: 3000 }); assert.ok(db._docs.get('weekNotes/2026-12-21_a'), 'the next week is a new note');
+  assert.deepEqual(await W.forPlayer(db, 'a'), [], 'not shared yet: the family sees nothing');
+  await W.save(db, kim, Object.assign({}, note, { share: true }), '2026-12-18', { now: 2500 });
+  await W.save(db, kim, Object.assign({}, note, { share: true }), '2026-12-22', { now: 3000 }); assert.ok(db._docs.get('weekNotes/2026-12-21_a'), 'the next week is a new note');
   assert.deepEqual((await W.forPlayer(db, 'a')).map((x) => x.week), ['2026-12-21', '2026-12-14'], 'newest first, for the child\'s card');
 });
 
@@ -52,7 +54,8 @@ test('telling the family: only an owner switches it on; then one notice, at the 
   const db = fakeDb(seed()); const sent = []; const deps = { tellFamily: async (e, m) => sent.push([e, m]) };
   await assert.rejects(() => W.setNotify(db, kim, { on: true }), /Only an owner/);
   assert.deepEqual(await W.setNotify(db, owner, { on: true }), { on: true });
-  const r = await W.save(db, kim, note, WED, deps); assert.equal(r.told, true); assert.equal(sent.length, 1);
+  const r0 = await W.save(db, kim, note, WED, deps); assert.equal(r0.told, false, 'saved for the coaches only: nobody is told'); assert.equal(sent.length, 0);
+  const r = await W.save(db, kim, Object.assign({}, note, { share: true }), WED, deps); assert.equal(r.told, true); assert.equal(sent.length, 1);
   assert.equal(sent[0][0], 'pat@x.test'); assert.match(sent[0][1].title, /Ana's week, from Coach Kim/); assert.match(sent[0][1].text, /Worked on: Serve toss/); assert.match(sent[0][1].text, /A win: Held/); assert.match(sent[0][1].text, /Next: Second serve/);
   await W.save(db, kim, Object.assign({}, note, { next: 'Returns.' }), WED, deps); assert.equal(sent.length, 1, 'an edit does not write to the family again');
   const r2 = await W.save(db, kim, Object.assign({}, note, { player: 'b' }), WED, deps); assert.equal(r2.told, false, 'no e-mail on file: saved, nobody told'); assert.equal(sent.length, 1);
@@ -68,7 +71,7 @@ test('Admin: per coach, how many notes are in and who is still due', async () =>
 test('the pages: the note is written on the coach\'s My players row; Admin sees who is due; the engine routes are there', () => {
   const fs = require('fs'); const path = require('path'); const root = path.join(__dirname, '..', '..');
   const portal = fs.readFileSync(path.join(root, 'portal', 'index.html'), 'utf8'); const admin = fs.readFileSync(path.join(root, 'backend', 'index.html'), 'utf8'); const src = fs.readFileSync(path.join(root, 'functions', 'index.js'), 'utf8');
-  assert.match(portal, /api\('weeknotes\/save', \{ player: pid, worked: d\.worked, win: d\.win, next: d\.next, clip: d\.clip \|\| '' \}\)/); assert.match(portal, /data-wn-f="\$\{k\}" data-dictate="in"/); assert.match(portal, /\$\{wknRow\(p\)\}/);
+  assert.match(portal, /api\('weeknotes\/save', \{ player: pid, worked: d\.worked, win: d\.win, next: d\.next, clip: d\.clip \|\| '', share \}\)/); assert.match(portal, /data-wn-f="\$\{k\}" data-dictate="in"/); assert.match(portal, /\$\{wknRow\(p\)\}/);
   assert.match(admin, /data-wn-open>Weekly notes<\/button>/); assert.match(admin, /\/api\/admin\/weeknotes/);
   for (const r of ["'POST /coach/weeknotes'", "'POST /coach/weeknotes/save'", "'POST /coach/weeknotes/notify'", "'GET /admin/weeknotes'"]) assert.ok(src.includes('route === ' + r), r);
 });
