@@ -19,10 +19,10 @@ const note = { player: 'a', worked: 'Serve toss and the split step.', win: 'Held
 
 test('the week is its Monday, Sunday included', () => { assert.equal(W.weekOf('2026-12-16'), '2026-12-14'); assert.equal(W.weekOf('2026-12-14'), '2026-12-14'); assert.equal(W.weekOf('2026-12-20'), '2026-12-14'); assert.equal(W.weekOf('2026-12-21'), '2026-12-21'); });
 
-test('a coach sees the players they are the ASSIGNED coach of, with what is due this week', async () => {
+test('a coach sees the players they coach, as first, second or third coach (owner, Dec 20, 2026), with what is due this week', async () => {
   const db = fakeDb(seed()); const m = await W.mine(db, kim, WED);
-  assert.deepEqual(m.players.map((p) => p.name), ['Ana A'], 'a player Kim only helps with is the other coach\'s note');
-  assert.deepEqual([m.week, m.done, m.due, m.notify], ['2026-12-14', 0, 1, false]);
+  assert.deepEqual(m.players.map((p) => p.name), ['Ana A', 'Ben B'], 'Ben is Lee\'s player with Kim as second coach: Kim writes for him too');
+  assert.deepEqual([m.week, m.done, m.due, m.notify], ['2026-12-14', 0, 2, false]);
   const txt = JSON.stringify(m); for (const k of ['5615550101', 'X.test', 'Pat A']) assert.ok(!txt.includes(k), 'no contact detail: ' + k);
 });
 
@@ -32,7 +32,7 @@ test('saving: one note per player per week, replaced on a second save; nothing i
   assert.equal(db._docs.get('weekNotes/2026-12-14_a').worked, note.worked); assert.equal(db._docs.get('weekNotes/2026-12-14_a').coach, 'Kim');
   await W.save(db, kim, Object.assign({}, note, { win: 'Won her first tiebreak.' }), '2026-12-18', { now: 2000 });
   const d = db._docs.get('weekNotes/2026-12-14_a'); assert.equal(d.win, 'Won her first tiebreak.'); assert.equal(d.at, 1000); assert.equal(d.editedAt, 2000);
-  const m = await W.mine(db, kim, WED); assert.deepEqual([m.done, m.due], [1, 0]); assert.equal(m.players[0].note.win, 'Won her first tiebreak.');
+  const m = await W.mine(db, kim, WED); assert.deepEqual([m.done, m.due], [1, 1], 'Ana is written; Ben (Kim is his second coach) is still due'); assert.equal(m.players[0].note.win, 'Won her first tiebreak.');
   assert.deepEqual(await W.forPlayer(db, 'a'), [], 'not shared yet: the family sees nothing');
   await W.save(db, kim, Object.assign({}, note, { share: true }), '2026-12-18', { now: 2500 });
   await W.save(db, kim, Object.assign({}, note, { share: true }), '2026-12-22', { now: 3000 }); assert.ok(db._docs.get('weekNotes/2026-12-21_a'), 'the next week is a new note');

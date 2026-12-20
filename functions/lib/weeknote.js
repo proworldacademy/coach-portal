@@ -55,7 +55,7 @@ const owns = (p, keys) => keys.some((k) => CC.sameCoach(k, p.coach));   // key f
 async function mine(db, who, today) {
   today = today || CAL.todayET(); const week = weekOf(today); const sc = await SCHED.scope(db, who);
   const keys = (who.owner || who.admin) ? (sc.own ? [sc.own] : []) : (sc.keys || []);
-  const list = keys.length ? (await CC.roster(db)).filter((p) => owns(p, keys)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).slice(0, 120) : [];
+  const list = keys.length ? (await CC.roster(db)).filter((p) => helps(p, keys))   /* owner, Dec 20, 2026: the second and the third coach of a player write it too, not only the first */.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).slice(0, 120) : [];
   const notes = await notesOf(db, week);
   const players = list.map((p) => ({ id: p.id, name: p.name || '', coach: first(p.coach), note: notes.get(p.id) || null }));
   return { week, today, max: MAX, notify: await notifyOn(db), players, done: players.filter((p) => p.note).length, due: players.filter((p) => !p.note).length };

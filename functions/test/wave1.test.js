@@ -470,3 +470,16 @@ test('F-114: Admin counts billed days like the engine: November and December pro
   assert.ok(h.includes('const td=billDaysIn(y,m),wk=weekdaysIn(y,m);months.push('), 'the table counts billed days, not training days');
   const C = require('../lib/calendar'); assert.deepEqual([C.billDaysIn(2026, 10), C.billDaysIn(2026, 11), C.billDaysIn(2027, 0), C.billDaysIn(2027, 2)], [16, 14, 21, 23]);
 });
+
+/* Owner, Dec 20, 2026, 5:48 PM: the second and the third coach of a player write the weekly note and the monthly follow-up too */
+test('the second and third coach of a player get the weekly note and the monthly follow-up, and can save them', async () => {
+  const WN = require('../lib/weeknote'); const FU = require('../lib/followup'); require('../lib/coachcal')._reset();
+  const db = fakeDb({ 'players/a': { name: 'Ana A', status: 'active', coach: 'Lee', coach2: 'Kim Coach', coach3: 'Pat' }, 'players/b': { name: 'Ben B', status: 'active', coach: 'Lee' } });
+  const kim = { email: 'kim@x.test', name: 'Kim Coach', keys: ['kim'] }, pat = { email: 'pat@x.test', name: 'Pat', keys: ['pat'] };
+  for (const who of [kim, pat]) {
+    assert.deepEqual((await WN.mine(db, who, '2026-12-16')).players.map((p) => p.name), ['Ana A']);
+    assert.deepEqual((await FU.mine(db, who, '2026-12-16')).players.map((p) => p.name), ['Ana A']);
+  }
+  const o = await WN.save(db, pat, { player: 'a', worked: 'serve', win: 'ace' }, '2026-12-16', { now: 1 }); assert.equal(o.note.worked, 'serve');
+  await assert.rejects(() => WN.save(db, pat, { player: 'b', worked: 'x', win: 'y' }, '2026-12-16', { now: 1 }), /player's coach/);
+});

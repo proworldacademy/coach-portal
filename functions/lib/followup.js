@@ -32,7 +32,7 @@ const owns = (p, keys) => keys.some((k) => CC.sameCoach(k, p.coach));   // key f
 async function mine(db, who, today) {
   today = today || CAL.todayET(); const month = monthOf(today); const sc = await SCHED.scope(db, who);
   const keys = (who.owner || who.admin) ? (sc.own ? [sc.own] : []) : (sc.keys || []);
-  const list = keys.length ? (await CC.roster(db)).filter((p) => owns(p, keys)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).slice(0, 120) : [];
+  const list = keys.length ? (await CC.roster(db)).filter((p) => helps(p, keys))   /* owner, Dec 20, 2026: the second and the third coach of a player write it too, not only the first */.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))).slice(0, 120) : [];
   const got = await ofMonth(db, month);
   const players = list.map((p) => ({ id: p.id, name: p.name || '', followUp: got.get(p.id) || null }));
   return { month, monthLabel: monthLabel(month), today, max: MAX, how: Object.keys(HOW).map((id) => ({ id, label: HOW[id] })), players, done: players.filter((p) => p.followUp).length, due: players.filter((p) => !p.followUp).length };
