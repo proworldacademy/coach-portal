@@ -71,7 +71,13 @@ async function save(db, who, b, today, deps) {
   if (!worked) throw S.err(400, 'worked', 'Write what you worked on this week.');
   if (!win && !next) throw S.err(400, 'more', 'Add a win or what is next, so the family has more than one line.');
   const ref = db.doc('weekNotes/' + idOf(week, pid)); const before = await ref.get(); const was = before.exists ? (before.data() || {}) : null; const now = (deps && deps.now) || Date.now();
-  const doc = { player: pid, name: p.name || '', week, worked, win, next, coach: first(p.coach), by: who.email || '', byName: who.name || '', at: was ? was.at || now : now };
+  /* the coach the family reads on the note is the one who wrote it, when that is the player's second or third coach (App Testing, Dec 20, 2026:
+     a note by the second coach was shown as the first coach's). Anyone else writing (an owner, a director) writes in the first coach's name.
+     A later edit by another coach keeps the name of the one who wrote it. */
+  let own = ''; try { own = (await SCHED.scope(db, who)).own || ''; } catch (e) { own = ''; }
+  const wrote = own ? [p.coach, p.coach2, p.coach3].find((c) => c && CC.sameCoach(own, c)) : '';
+  const credit = (was && was.coach) || first(wrote) || first(p.coach);
+  const doc = { player: pid, name: p.name || '', week, worked, win, next, coach: credit, by: who.email || '', byName: who.name || '', at: was ? was.at || now : now };
   if (clip) doc.clip = clip;
   doc.shared = b.share === true ? true : b.share === false ? false : !!(was && was.shared !== false);
   if (doc.shared) { doc.sharedAt = (was && was.sharedAt) || now; doc.sharedBy = (was && was.sharedBy) || who.name || who.email || ''; }
