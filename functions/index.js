@@ -1157,7 +1157,7 @@ async function backupAlarm(text) {
 exports.backupToDrive = onSchedule({ schedule: '30 5 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 540, memory: '1GiB' }, async () => {
   const db = DB.get();
   try { const st = await BACKUP.state(db); const dbPart = st.parts.find((p) => p.id === 'database'); if (dbPart && dbPart.late) await backupAlarm('Last night\'s copy of the database is missing or did not finish.'); } catch (e) { logger.error('backup state failed', { message: e.message }); }
-  try { const out = await DRIVECOPY.run(db, {}); logger.info('backupToDrive', out); }
+  try { const out = await DRIVECOPY.run(db, { maxMs: 480000 }); logger.info('backupToDrive', out); }
   catch (e) { logger.error('backupToDrive failed', { message: e.message }); await backupAlarm('The copy to Google Drive failed: ' + e.message); }
 });
 

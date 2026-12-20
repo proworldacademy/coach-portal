@@ -52,14 +52,23 @@ async function copyAll(drive, root, objects, opts) {
   const kidsOf = async (id) => { if (!kids[id]) { kids[id] = {}; (await drive.list(id)).forEach((x) => { kids[id][x.name] = x; }); } return kids[id]; };
   const dirOf = async (path) => { let id = root, key = ''; for (const name of path) { key += '/' + name; if (!dirs[key]) { const k = await kidsOf(id); if (k[name] && k[name].mimeType === FOLDER) dirs[key] = k[name].id; else { const made = await drive.mkdir(id, name); dirs[key] = made.id; k[name] = { id: made.id, name, mimeType: FOLDER }; kids[made.id] = {}; } } id = dirs[key]; } return id; };
   const out = { copied: 0, skipped: 0, bytes: 0, left: 0 };
+  /* first, one after the other: where each file goes and whether it is already there (folders are made once). Then the uploads,
+     four at a time: one at a time took about 2.7 seconds a file, too slow for a night of a few hundred files (Dec 20, 2026). */
+  const todo = [];
   for (const o of objects) {
     const place = o.place || placeOf(o.name); if (!place) continue;
     if (Date.now() - t0 > maxMs) { out.left++; continue; }   // the rest goes with the next run
     const dir = await dirOf(place.slice(0, -1)); const fname = place[place.length - 1]; const k = await kidsOf(dir);
     if (k[fname]) { out.skipped++; continue; }
-    const bytes = await o.read(); const made = await drive.put(dir, fname, bytes, /\.json$/.test(fname) ? 'application/json' : /\.txt$/.test(fname) ? 'text/plain' : 'application/octet-stream');
-    k[fname] = { id: made.id, name: fname }; out.copied++; out.bytes += bytes.length;
+    k[fname] = { name: fname, pending: true }; todo.push({ o, dir, fname, k });
   }
+  let next = 0; const errors = [];
+  const worker = async () => { for (;;) { const i = next++; if (i >= todo.length) return; const x = todo[i];
+    if (Date.now() - t0 > maxMs) { out.left++; delete x.k[x.fname]; continue; }
+    try { const bytes = await x.o.read(); const made = await drive.put(x.dir, x.fname, bytes, /\.json$/.test(x.fname) ? 'application/json' : /\.txt$/.test(x.fname) ? 'text/plain' : 'application/octet-stream'); x.k[x.fname] = { id: made.id, name: x.fname }; out.copied++; out.bytes += bytes.length; }
+    catch (e) { delete x.k[x.fname]; errors.push(e); out.left++; } } };
+  await Promise.all(Array.from({ length: Math.min((opts && opts.lanes) || 4, Math.max(1, todo.length)) }, worker));
+  if (errors.length && !out.copied) throw errors[0];   // nothing went through: say why. Some went through: the rest goes next run.
   return out;
 }
 
