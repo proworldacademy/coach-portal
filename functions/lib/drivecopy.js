@@ -3,6 +3,8 @@
      Database/<night>/…           the whole database export of that night (restore: gcloud firestore import)
      Sign-in accounts/<day>.json  who can sign in
      Code/<repo>/<file>.bundle    the code with its whole history (restore: git clone <file>.bundle)
+     Videos/<player>/<file>       the coaches' stroke videos
+     READ ME FIRST - how to rebuild (<date>).txt   the restore guide (lib/restoreguide.js)
    The engine signs in to Drive as its own service account: no key is stored anywhere. For that an owner does two things once, on
    Google's own pages: adds the service account to the Drive folder (a shared drive, as Content manager), and gives the folder's link
    here (POST /admin/backup/drive, owners only; the id is kept in settings/backup.driveFolder). Until then this does nothing.
@@ -11,6 +13,7 @@
 const API = 'https://www.googleapis.com/drive/v3';
 const UP = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true';
 const FOLDER = 'application/vnd.google-apps.folder';
+const VIDEO_BUCKET = 'proworld-coach-portal.firebasestorage.app';
 const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 /* a Drive folder link or a bare id → the id */
@@ -50,11 +53,11 @@ async function copyAll(drive, root, objects, opts) {
   const dirOf = async (path) => { let id = root, key = ''; for (const name of path) { key += '/' + name; if (!dirs[key]) { const k = await kidsOf(id); if (k[name] && k[name].mimeType === FOLDER) dirs[key] = k[name].id; else { const made = await drive.mkdir(id, name); dirs[key] = made.id; k[name] = { id: made.id, name, mimeType: FOLDER }; kids[made.id] = {}; } } id = dirs[key]; } return id; };
   const out = { copied: 0, skipped: 0, bytes: 0, left: 0 };
   for (const o of objects) {
-    const place = placeOf(o.name); if (!place) continue;
+    const place = o.place || placeOf(o.name); if (!place) continue;
     if (Date.now() - t0 > maxMs) { out.left++; continue; }   // the rest goes with the next run
     const dir = await dirOf(place.slice(0, -1)); const fname = place[place.length - 1]; const k = await kidsOf(dir);
     if (k[fname]) { out.skipped++; continue; }
-    const bytes = await o.read(); const made = await drive.put(dir, fname, bytes, /\.json$/.test(fname) ? 'application/json' : 'application/octet-stream');
+    const bytes = await o.read(); const made = await drive.put(dir, fname, bytes, /\.json$/.test(fname) ? 'application/json' : /\.txt$/.test(fname) ? 'text/plain' : 'application/octet-stream');
     k[fname] = { id: made.id, name: fname }; out.copied++; out.bytes += bytes.length;
   }
   return out;
@@ -73,6 +76,12 @@ async function run(db, deps) {
     const pick = files.filter((f) => { const top = f.name.split('/')[0]; return top === 'accounts' || top === 'code' || lastNights.includes(top); })
       .sort((a, c) => (a.name < c.name ? 1 : -1))   // newest names first: tonight's before last week's
       .map((f) => ({ name: f.name, size: Number((f.metadata && f.metadata.size) || 0), read: async () => (await f.download())[0] }));
+    /* the restore guide, as a plain file at the top of the folder (a new file when its date changes) */
+    const G = require('./restoreguide'); pick.unshift({ name: G.NAME, place: [G.NAME], size: G.TEXT.length, read: async () => Buffer.from(G.TEXT, 'utf8') });
+    /* the coaches' stroke videos (file storage, clips/<player>/<file>): Videos/<player>/<file>. A file over 400 MB is left for a hand copy. */
+    try { const vb = (deps && deps.videoBucket) || new (require('@google-cloud/storage').Storage)().bucket(VIDEO_BUCKET); const [vf] = await vb.getFiles({ prefix: 'clips/' });
+      vf.forEach((f) => { const p = f.name.split('/'); const size = Number((f.metadata && f.metadata.size) || 0); if (p.length === 3 && p[2] && p[1] !== '_selftest' && size <= 400 * 1048576) pick.push({ name: f.name, place: ['Videos', p[1], p[2]], size, read: async () => (await f.download())[0] }); }); }
+    catch (e) { /* no videos yet, or the bucket cannot be read: the rest still goes */ }
     const out = await copyAll(drive, root, pick, deps);
     await db.doc('settings/backupState').set({ driveAt: now, driveFiles: out.copied, driveSkipped: out.skipped, driveBytes: out.bytes, driveLeft: out.left, driveError: '' }, { merge: true });
     return Object.assign({ on: true }, out);
