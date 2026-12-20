@@ -1920,7 +1920,7 @@ async function renewalsModal(){
   const all=$('#rn-all');if(all)all.onclick=()=>send({ids:can.map(r=>r.id)},can.length,sum,all,late.length>0);
   box.querySelectorAll('[data-rn-ok]').forEach(b=>b.onclick=()=>{const r=can.find(x=>x.id===b.dataset.rnOk);send({ids:[b.dataset.rnOk]},1,r?(r.would||r.cents):0,b,!!(r&&r.late))});
 }
-/* Coaches' work (R-044): one line per coach: weekly notes for the last four weeks, families reached this week, report cards. Read only. */
+/* Coaches' work (R-044): one line per coach: weekly notes for the last four weeks, families reached this week. Read only. */
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-cw-open]');if(b)coachWorkModal()});
 async function coachWorkModal(){
   openModal(`<h3 style="font-size:28px">Coaches' work</h3><p class="sub">For each coach, on the players they are the assigned coach of: the weekly notes, the families reached this week, the monthly follow-ups, and the parents' messages still waiting for an answer. The coach with the most still to do comes first.</p><div id="cw-body" style="margin-top:14px"><p class="muted">Loading…</p></div><div class="actions"><button class="btn ghost sm" id="m-close">Close</button></div>`);
@@ -1978,27 +1978,7 @@ async function promoBlock(owner){const box=$('#pm-box');if(!box)return;let j=nul
   const ad=$('#pm-add');if(ad)ad.onclick=()=>{ad.disabled=true;call('add',{code:$('#pm-code').value,kind:$('#pm-kind').value,value:$('#pm-value').value,lasts:$('#pm-lasts').value,expires:$('#pm-exp').value,maxUses:$('#pm-max').value,note:$('#pm-note').value},'Code made.')};
   b2.querySelectorAll('[data-pm-end]').forEach(b=>b.onclick=()=>{if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='Tap again to end it';setTimeout(()=>{if(b.isConnected){b.dataset.armed='';b.textContent='End it'}},5000);return}b.disabled=true;call('end',{code:b.dataset.pmEnd},'Ended. It stays in the list.')});
 }
-/* Report cards (R-042): written by the coach at the end of the semester; released to the parent here, one by one or all at once. */
-document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-rc-open]');if(b)reportCardsModal('')});
-let RCN='';
-async function reportCardsModal(){
-  openModal(`<h3 style="font-size:28px">Report cards</h3><p class="sub">End of semester: the assigned coach gives technique, tactics, fitness and attitude a number from 1 to 5, one comment and one goal. The family sees a card only after it is released here.</p><div id="rc-body" style="margin-top:14px"><p class="muted">Loading…</p></div><div class="actions"><button class="btn ghost sm" id="m-close">Close</button></div>`);
-  let j=null,err='';try{j=await liveApi('/api/admin/reportcards')}catch(e){err=e.message}
-  const box=$('#rc-body');if(!box)return;if(!j){box.innerHTML=`<p class="muted">${esc(err||'It did not load. Close and try again.')}</p>`;return}
-  const may=!!(DB.ctx&&(DB.ctx.owner||DB.ctx.admin||DB.ctx.role==='desk'));const sc=c=>(j.areas||[]).map(a=>esc(a.label)+' <b>'+c.scores[a.id]+'</b>').join(' · ');
-  const card=(c,btn)=>`<li style="align-items:flex-start"><span style="flex:1;min-width:0"><b>${esc(c.name)}</b> <span class="muted">· Coach ${esc(c.coach||'?')}</span><br><span class="mini">${sc(c)}<br><b>Comment:</b> ${esc(c.comment)}<br><b>Goal:</b> ${esc(c.goal)}</span></span><span class="acts" style="flex:none">${btn}</span></li>`;
-  let h=`<div style="display:flex;gap:26px;flex-wrap:wrap;margin:0 0 16px"><div><div class="muted mini">${esc(j.termLabel)} · written</div><div style="font-size:34px;font-weight:700;line-height:1.1">${j.written}<span class="muted" style="font-size:16px;font-weight:400"> of ${j.players}</span></div></div><div><div class="muted mini">Waiting to be released</div><div style="font-size:34px;font-weight:700;line-height:1.1;color:${j.waiting.length?'#B42318':'inherit'}">${j.waiting.length}</div></div><div><div class="muted mini">With the families</div><div style="font-size:34px;font-weight:700;line-height:1.1">${j.released.length}</div></div></div>`;
-  if(RCN)h+=`<p role="status" style="margin:0 0 14px;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.05);font-size:14px">${RCN}</p>`;
-  h+=`<div style="margin:0 0 18px"><p class="subhead" style="margin:0 0 6px">Waiting to be released <span class="pill ${j.waiting.length?'warn':'info'}">${j.waiting.length}</span></p>${j.waiting.length?`${may&&j.waiting.length>1?`<p style="margin:0 0 8px"><button class="btn sm" id="rc-all">Release all ${j.waiting.length} to the parents</button></p>`:''}<ul class="lines">${j.waiting.map(c=>card(c,may?`<button class="btn xs" data-rc-rel="${esc(c.player)}">Release</button>`:'')).join('')}</ul><p class="muted mini" style="margin-top:4px">Releasing tells the family once, by notice and e-mail, with the card in the message. Read it first.</p>`:'<p class="muted mini">Nothing waits.</p>'}</div>`;
-  h+=`<details style="margin:0 0 18px"><summary class="subhead" style="cursor:pointer">By coach · who still has cards to write</summary><ul class="lines" style="margin-top:6px">${(j.coaches||[]).map(c=>`<li style="align-items:flex-start"><span style="flex:1;min-width:0"><b>Coach ${esc(c.coach)}</b>${c.due.length?`<br><span class="muted mini">Due: ${c.due.map(esc).join(', ')}</span>`:''}</span><span class="acts" style="flex:none"><span class="pill ${c.done===c.players?'ok':c.done?'info':'warn'}">${c.done} of ${c.players}</span></span></li>`).join('')||'<li class="muted">No player has a coach yet.</li>'}</ul></details>`;
-  h+=`<details><summary class="subhead" style="cursor:pointer">With the families · ${j.released.length}</summary><ul class="lines" style="margin-top:6px">${j.released.map(c=>card(c,may?`<button class="btn xs ghost" data-rc-back="${esc(c.player)}">Take back</button>`:'')).join('')||'<li class="muted">None yet.</li>'}</ul></details>`;
-  box.innerHTML=h;
-  const send=async(ids,back,btn)=>{if(btn.dataset.armed!=='1'){btn.dataset.armed='1';btn.dataset.was=btn.textContent;btn.textContent=back?'Tap again to take it back':'Tap again: the family is told';setTimeout(()=>{if(btn.isConnected&&btn.dataset.armed==='1'){btn.dataset.armed='';btn.textContent=btn.dataset.was}},5000);return}
-    btn.disabled=true;let ok=0,told=0,bad=[];for(const id of ids){try{const o=await liveApi('/api/admin/reportcard/release',{player:id,term:j.term,back:back===true});ok++;if(o&&o.told)told++}catch(e){bad.push(esc(e.message))}}
-    RCN=back?`<b>${ok} taken back.</b> The family no longer sees it.`:`<b>${ok} released.</b> ${told} ${told===1?'family was':'families were'} told.${ok-told>0?' '+(ok-told)+' had no e-mail on file or was told before; released all the same.':''}`;if(bad.length)RCN+=` <b style="color:#B42318">${bad.length} failed:</b> ${bad.join(' · ')}`;reportCardsModal()};
-  const all=$('#rc-all');if(all)all.onclick=()=>send(j.waiting.map(c=>c.player),false,all);
-  box.querySelectorAll('[data-rc-rel]').forEach(b=>b.onclick=()=>send([b.dataset.rcRel],false,b));box.querySelectorAll('[data-rc-back]').forEach(b=>b.onclick=()=>send([b.dataset.rcBack],true,b));
-}
+/* The report card (R-042) is gone (owner, Dec 18 and Dec 20, 2026: "removed for good"). Its Admin screen was taken out here. */
 /* Weekly notes (R-040): who has written this week's note to their families and who has not. Read only, except the owners' switch for telling families. */
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-wn-open]');if(b&&!b.getAttribute('data-wn-open'))weekNotesModal('')});
 async function weekNotesModal(week){
@@ -2429,7 +2409,7 @@ function renderBillingRules(){
   <ul class="facts" style="max-width:none;margin-top:14px">
     <li><b>Bill day</b>Every monthly plan is charged on the 1st for that month, to the card on file. One date for everyone.</li>
     <li><b>Mid-month start</b>Pays only the days left in the month (start day counted), then the full amount from the next 1st. No human proration.</li>
-    <li><b>School breaks</b>A month is billed whole: Thanksgiving, winter and spring break do not change the price. Only the summer is not billed (June and July; May and August by their program weekdays). Camps are sold separately.</li>
+    <li><b>School breaks</b>Every month is billed in full, except two: November is prorated for the Thanksgiving week and December for the Christmas break (the days of the break are taken off that month's price, and the family is offered the camp for those days). No other month changes for a break; spring break does not change the price. The summer is not billed (June and July; May and August by their program weekdays). Camps are sold separately.</li>
     <li><b>Late</b>If a payment does not go through, Stripe retries the card, the family is told and the front desk gets a line. Nothing else is automatic: no late fee, no automatic hold, no automatic release. A person places a hold from Admin.</li>
     <li><b>Cancel or change</b>Any time before the 1st from the family account. The month already billed is not refunded; plan changes are prorated the same way.</li>
     <li><b>One-time items</b>Drop-ins, packs, privates, camps and weekly plans are charged when booked, never on the 1st.</li>

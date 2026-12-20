@@ -542,13 +542,11 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* R-042: the end-of-semester report card, written by the coach here; Admin releases it to the parent (POST /admin/reportcard/release) */
       /* THE REPORT CARD IS OFF (owner, Dec 18, 2026, 9:53 PM: "we don't need these. Delete the report card."; 10:00 PM: "Yes, do it.").
          The four routes answer "off": the coach portal then draws no report card line, no card can be written, and nothing can be released
-         to a family. Done here by the Parents chat at the owner's order; the screens and lib/reportcard.js are Coaches and Admin's to take out. */
+         to a family. Done here by the Parents chat at the owner's order. The screens, lib/reportcard.js and its routes were taken out by
+         Coaches and Admin on Dec 20, 2026; the three answers below stay for a phone that still runs an older page. */
       if (route === 'POST /coach/reportcards') return send(res, 200, { off: true });
       if (route === 'POST /coach/reportcards/save' || route === 'POST /admin/reportcard/release') return send(res, 410, { error: 'off', message: 'The report card was dropped. Nothing was saved or sent.' });
       if (route === 'GET /admin/reportcards') return send(res, 410, { error: 'off', message: 'The report card was dropped.' });
-      /* kept below, unreachable, until Coaches and Admin remove them */
-      if (route === 'POST /coach/reportcards__off') return send(res, 200, await require('./lib/reportcard').mine(ctx.db, who));
-      if (route === 'POST /coach/reportcards/save') { const out = await require('./lib/reportcard').save(ctx.db, who, b, CAL.todayET()); logger.info('report card written', { by: who.email, player: out.card.player, term: out.card.term }); return send(res, 200, out); }
       /* R-045: what the coach said, sorted into the three lines; a draft only, nothing is saved or sent */
       if (route === 'POST /coach/weeknotes/draft') { try { return send(res, 200, await ASSISTANT.noteDraft(ctx.db, b.said, b.kid)); } catch (e) { if (e && e.detail) e.message = `${e.message} [${e.detail}]`; throw e; } }
       if (route === 'POST /coach/weeknotes/overview') { if (!(who.owner || who.admin || who.director)) throw S.err(403, 'director', 'Directors and owners only.'); return send(res, 200, await require('./lib/weeknote').overview(ctx.db, CAL.todayET())); }
@@ -609,8 +607,6 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       const stripe = S.stripeFor(key); const b = req.body || {};
       if (req.method === 'POST') res.__audit = (out) => AUDIT.write(ctx.db, who, route, b, out);
       /* R-029 the daily exceptions screen (read only; the money rows come from the billing data the page already holds) */
-      if (route === 'GET /admin/reportcards') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); return send(res, 200, await require('./lib/reportcard').overview(ctx.db, CAL.todayET(), S.clean(req.query.term, 20))); }
-      if (route === 'POST /admin/reportcard/release') { const tf = schedDeps(ctx.db).tellFamily; const out = await require('./lib/reportcard').release(ctx.db, who, b, CAL.todayET(), { tellFamily: (email, m) => tf(email, { subject: 'ProWorld: ' + m.title, text: m.text + '\n\nProWorld Academy', push: { title: m.title, body: NOTICES.pushBody(m.text), url: '/family', tag: 'reportcard' } }) }); logger.info('report card ' + (b.back === true ? 'taken back' : 'released'), { by: who.email, player: out.card.player, term: out.card.term, told: out.told }); return send(res, 200, out); }
       /* row 332: one walk-in's payment line for Admin (card on file or not, the link, sent or not); `again` sends the link once more */
       /* A drop-in posted on the Admin attendance list gets the same walk-in record as one added on a coach's phone (rows 357, 358):
          the parent's heads-up, the payment link when no card is on file, the 8 PM charge. Kept only for a family billed in the app;
