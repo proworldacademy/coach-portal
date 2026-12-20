@@ -307,3 +307,31 @@ test('R-048 upload: clips live under clips/<player>/, staff only, video files on
   assert.ok(portal.includes("data-act=\"clip-share\"") && portal.includes("update({ shared: on, sharedAt: Date.now(), sharedBy: WEB.email || '' })"));
   assert.ok(portal.includes('if (secs > CLIP.MAX_S + 2)'));
 });
+
+test('Batch 13 (F-118, F-119): a drop-in line names the session, a notice says dates in words and ends on a whole word', () => {
+  const B = require('../lib/billing'); const N = require('../lib/notices');
+  assert.equal(B.dropLabel({ note: 'Walk-in 2026-12-19' }, 'DROP IN · Soccer · Leo Marlowe · walk-in 2026-12-19'), 'Drop-in, Soccer, Sat, Dec 19');
+  assert.equal(B.dropLabel({}, 'DROP IN'), 'Drop-in');
+  assert.equal(N.dateWords('Paid before 2027-01-01, not 2027-13-40'), 'Paid before Jan 1, 2027, not 2027-13-40');
+  const long = 'The plan of Leo changes on the first of the month and the new days are Monday and Wednesday and Friday, as asked on the app by the family today';
+  const cut = N.cutWords(long, 120); assert.ok(cut.length <= 120); assert.match(cut, /…$/); assert.ok(long.startsWith(cut.slice(0, -1) + ' '));
+  assert.equal(N.cutWords('Short', 120), 'Short');
+});
+
+test('R-048, the family side: only a clip the coach shared, under that player\'s own folder, gets a link; a link that cannot be made shows no link', async () => {
+  const C = require('../lib/clips');
+  const rows = [
+    { id: 'a', playerId: 'p1', clip: true, shared: true, path: 'clips/p1/1-a.mp4', category: 'Forehand', note: 'Low to high', seconds: 12.4, byName: 'Test Coach', createdAt: 5 },
+    { id: 'b', playerId: 'p1', clip: true, shared: false, path: 'clips/p1/2-b.mp4', createdAt: 9 },
+    { id: 'c', playerId: 'p1', clip: true, shared: true, path: 'clips/p2/3-c.mp4', createdAt: 8 },
+    { id: 'd', playerId: 'p1', clip: true, shared: true, path: 'clips/p1/../p2/x.mp4', createdAt: 7 },
+    { id: 'e', playerId: 'p1', shared: true, url: 'https://youtu.be/x', createdAt: 6 },
+    { id: 'f', playerId: 'p1', clip: true, shared: true, path: 'clips/p1/4-f.mov', category: 'Serve', createdAt: 10 }];
+  const db = { collection: () => ({ where: (f, op, pid) => ({ get: async () => ({ docs: rows.filter((r) => r.playerId === pid).map((r) => ({ id: r.id, data: () => r })) }) }) }) };
+  const signed = [];
+  const out = await C.forPlayer(db, 'p1', { sign: async (p) => { signed.push(p); if (/4-f/.test(p)) throw new Error('no'); return 'https://storage.example/' + p + '?sig=1'; } });
+  assert.deepEqual(out.map((x) => x.id), ['f', 'a']); assert.deepEqual(signed.sort(), ['clips/p1/1-a.mp4', 'clips/p1/4-f.mov']);
+  assert.equal(out[0].url, ''); assert.match(out[1].url, /^https:\/\/storage\.example\/clips\/p1\/1-a\.mp4/); assert.equal(out[1].coach, 'Test'); assert.equal(out[1].seconds, 12); assert.equal(out[1].stroke, 'Forehand');
+  assert.equal(JSON.stringify(out).includes('clips/p1'), true); assert.equal(JSON.stringify(out).includes('2-b'), false);
+  assert.deepEqual(await C.forPlayer(db, 'p2', { sign: async () => 'https://x' }), []);
+});

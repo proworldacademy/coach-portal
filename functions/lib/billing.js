@@ -18,6 +18,8 @@ const BACK_DAYS = 400;
 const unix = (iso, end) => Math.floor(Date.parse(iso + (end ? 'T23:59:59' : 'T00:00:00') + '-05:00') / 1000);
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 const first = (s) => String(s || '').split(' · ')[0].trim();
+/* F-118 (Dec 20, 2026): a walk-in drop-in reads "Drop-in, Soccer, Sat, Dec 19" in the family's history, not a bare "DROP IN" */
+const dropLabel = (m, desc) => { const parts = String(desc || '').split(' · ').map((x) => x.trim()); const prog = parts[1] && !/^walk-in/i.test(parts[1]) ? parts[1] : ''; const d = (String((m && m.note) || desc || '').match(/\b20\d\d-\d\d-\d\d\b/) || [])[0]; let day = ''; if (d) { try { day = new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); } catch (e) { day = ''; } } return ['Drop-in', prog, day].filter(Boolean).join(', '); };
 const money = (c) => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const catOf = (kind, label, sub) => sub ? 'tuition' : /private|lesson/i.test(String(kind) + ' ' + String(label)) ? 'private' : 'extra';
 /* the days a short billing period covers: "Dec 15 to 17", "Dec 30 to Jan 1"; '' for a period of 20 days or more (a month), or with no dates */
@@ -63,7 +65,7 @@ async function activity(stripe, customers, opts) {
         if (n++ > 300) break;
         if (s.mode !== 'payment' || s.payment_status !== 'paid' || s.invoice || !(s.amount_total > 0) || s.created < created.gte || s.created > created.lte) continue;
         const m = s.metadata || {}; const li = s.line_items && s.line_items.data && s.line_items.data[0];
-        const label = first(li && li.description) || (m.kind === 'court-rental' ? 'Court rental' : 'Payment'); const pi = typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent && s.payment_intent.id) || '';
+        const label = m.kind === 'dropin' ? dropLabel(m, li && li.description) : first(li && li.description) || (m.kind === 'court-rental' ? 'Court rental' : 'Payment'); const pi = typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent && s.payment_intent.id) || '';
         const r = byPi[pi] || {}; if (pi) usedPi.add(pi);
         items.push({ id: s.id, date: CAL.dateOfUnixET(s.created), at: s.created, label: S.clean(label, 120), player: nameOf(m.player), cat: catOf(m.kind, label, false), cents: s.amount_total, refunded: r.refunded || 0, receipt: r.receipt || '', card: r.card || '', number: r.number || '', status: statusOf(s.amount_total, r.refunded) });
       }
@@ -71,7 +73,7 @@ async function activity(stripe, customers, opts) {
     /* a start month paid in the app with the card on file (Dec 17, 2026) has no payment page and no invoice: its charge is the line */
     for (const [pi, r] of Object.entries(byPi)) {
       const ch = r.ch; const m = (ch && ch.metadata) || {}; if (usedPi.has(pi) || !ch || m.paid_with !== 'card-on-file' || !(ch.amount > 0)) continue;
-      const label = m.kind === 'program' ? (first(ch.description) || m.program_name || 'Tuition') + ', first month' : first(ch.description) || 'Payment';
+      const label = m.kind === 'program' ? (first(ch.description) || m.program_name || 'Tuition') + ', first month' : m.kind === 'dropin' ? dropLabel(m, ch.description) : first(ch.description) || 'Payment';
       items.push({ id: ch.id, date: CAL.dateOfUnixET(ch.created), at: ch.created, label: S.clean(label, 120), player: nameOf(m.player), cat: catOf(m.kind, label, true), cents: ch.amount, refunded: r.refunded || 0, receipt: r.receipt || '', card: r.card || '', number: r.number || '', status: statusOf(ch.amount, r.refunded) });
     }
   }
@@ -182,4 +184,4 @@ async function backupSweep(stripe, log) {
   return report;
 }
 
-module.exports = { CATS, activity, pick, totals, pdf, link, payerName, cards, backupStart, backupConfirm, backupRemove, backupSwap, backupSweep, money };
+module.exports = { CATS, activity, pick, totals, pdf, link, payerName, cards, backupStart, backupConfirm, backupRemove, backupSwap, backupSweep, money, dropLabel };

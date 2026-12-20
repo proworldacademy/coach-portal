@@ -188,10 +188,14 @@ async function tick(db, opts) {
 
 /* A notice for one family (Dec 17, 2026): what the app tells a parent by push and e-mail about their own player (a make-up credit, 2
    sessions left in the package, a request approved) is also kept behind the bell, so it can be read again in the app. */
+/* F-119 (Dec 20, 2026): a date reads as words (2027-01-01 is Jan 1, 2027) and a long line ends on a whole word */
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dateWords = (s) => String(s || '').replace(/\b(20\d\d)-(\d\d)-(\d\d)\b/g, (m, y, mo, d) => (+mo >= 1 && +mo <= 12 && +d >= 1 && +d <= 31 ? `${MON[+mo - 1]} ${+d}, ${y}` : m));
+const cutWords = (s, n) => { s = String(s || ''); if (s.length <= n) return s; const c = s.slice(0, n - 1); const i = c.lastIndexOf(' '); return (i > n * 0.6 ? c.slice(0, i) : c).replace(/[\s,;:(-]+$/, '') + '…'; };
 async function personal(db, email, m) {
-  email = low(email); const title = String((m && m.title) || '').trim().slice(0, 120); if (!email || !title) return null;
+  email = low(email); const title = cutWords(dateWords((m && m.title) || '').trim(), 120); if (!email || !title) return null;
   const now = CLOCK();
-  const ref = await db.collection('familyNotices').add({ title, body: String((m && m.body) || '').slice(0, 400), kind: 'news', url: String((m && m.url) || '/family').slice(0, 200), state: 'sent', sentAt: now, at: now, to: [email], personal: true, auto: true });
+  const ref = await db.collection('familyNotices').add({ title, body: cutWords(dateWords((m && m.body) || ''), 400), kind: 'news', url: String((m && m.url) || '/family').slice(0, 200), state: 'sent', sentAt: now, at: now, to: [email], personal: true, auto: true });
   return ref.id;
 }
 
@@ -211,4 +215,4 @@ async function setPrefs(db, email, body) {
   const x = await db.doc('familyPrefs/' + low(email)).get(); return { ok: true, prefs: prefsOf(x.exists ? x.data() : {}) };
 }
 
-module.exports = { prefsOf, personal, KINDS, GROUPS, TEMPLATES, CAMP_DAYS, directory, reach, create, count, cancel, list, deliver, tick, settings, saveSettings, forFamily, markRead, setPrefs, _clock: (f) => { CLOCK = f || (() => Date.now()); } };
+module.exports = { dateWords, cutWords, prefsOf, personal, KINDS, GROUPS, TEMPLATES, CAMP_DAYS, directory, reach, create, count, cancel, list, deliver, tick, settings, saveSettings, forFamily, markRead, setPrefs, _clock: (f) => { CLOCK = f || (() => Date.now()); } };

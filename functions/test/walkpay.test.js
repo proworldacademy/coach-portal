@@ -22,7 +22,7 @@ test('row 332: a drop-in walk-in with no card on file gets the link by e-mail at
 test('row 332: a card on file gets the heads-up, not a link; a guest with no e-mail reads "not known" and still gets a link Admin can pass on; other billing is left alone', async () => {
   const db = fakeDb({ 'coachWalkins/w1': walk(), 'coachWalkins/g1': walk({ pid: 'guest-ann', guest: true, name: 'Ann Guest', session: '10U Advanced' }), 'coachWalkins/f1': walk({ billing: 'free', status: 'needs_approval' }), 'coachWalkins/x1': walk({ guest: true, session: 'Adult clinic' }) });
   const d = deps({ card: async () => ({ last4: '4242' }) }); const a = await WP.prepare(db, 'w1', d);
-  assert.equal(a.card, 'on_file'); assert.deepEqual(a.sent, ['notice']); assert.equal(d.log.mail.length, 1); assert.match(d.log.mail[0].text, /as a drop-in: \$125\. Your card on file is charged this evening\./); assert.match(d.log.mail[0].text, /needs the OK of your child's coach or a director first/); assert.doesNotMatch(d.log.mail[0].text, /pay\/walkin/, 'no payment link when a card is on file');
+  assert.equal(a.card, 'on_file'); assert.deepEqual(a.sent, ['notice']); assert.equal(d.log.mail.length, 1); assert.match(d.log.mail[0].text, /as a drop-in: \$125\. Your card on file is charged this evening \(/); assert.match(d.log.mail[0].text, /needs the OK of your child's coach or a director first/); assert.doesNotMatch(d.log.mail[0].text, /pay\/walkin/, 'no payment link when a card is on file');
   await WP.prepare(db, 'w1', d); assert.equal(d.log.mail.length, 1, 'told once');
   const g = deps({ contact: async () => ({}) }); const b = await WP.prepare(db, 'g1', g);
   assert.equal(b.card, 'unknown'); assert.equal(b.amount, 85); assert.match(b.link, /w=g1&k=/); assert.equal(g.log.mail.length, 0);
