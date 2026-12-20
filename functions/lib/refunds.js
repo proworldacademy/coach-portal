@@ -26,7 +26,9 @@ async function find(stripe, id) {
   if (!ch || ch.status !== 'succeeded') throw S.err(400, 'item', 'That payment did not go through, so there is nothing to refund.');
   if (!customer) customer = idOf(intent.customer);
   let email = ''; try { const c = customer ? await stripe.customers.retrieve(customer) : null; email = lower(c && !c.deleted && c.email); } catch (e) { email = ''; }
-  return { pi, customer, email, label: S.clean(label.split('\n')[0], 120), paid: ch.amount, refunded: ch.amount_refunded || 0 };
+  /* a walk-in drop-in carries the id of its walk-in record (lib/walkpay.js) */
+  const walkin = S.clean((intent.metadata && intent.metadata.walkin) || (ch.metadata && ch.metadata.walkin) || '', 80);
+  return { pi, customer, email, walkin, label: S.clean(label.split('\n')[0], 120), paid: ch.amount, refunded: ch.amount_refunded || 0 };
 }
 
 async function refund(stripe, db, who, body, deps) {
@@ -44,6 +46,13 @@ async function refund(stripe, db, who, body, deps) {
     { idempotencyKey: ['admin-refund', f.pi, f.refunded, cents].join(':') });
   const at = deps && deps.now ? deps.now() : Date.now();
   try { await db.collection('refundLog').add({ at, by: who.email || '', byName: who.name || '', email, item: String(body.id), pi: f.pi, refund: r.id || '', cents, reason, label: f.label, paid: f.paid, before: f.refunded }); } catch (e) { /* the money is back; the note is a record */ }
+  /* A refunded walk-in says so on its own record (Dec 20, 2026, asked by Coaches and Admin): the Admin player card reads pay.refundedCents
+     and shows "charged, then refunded". The record is found by the id the charge carries, or by the payment the record kept. */
+  try {
+    let wid = f.walkin;
+    if (!wid) { const q = await db.collection('coachWalkins').where('pay.intent', '==', f.pi).get(); wid = q.docs && q.docs[0] ? q.docs[0].id : ''; }
+    if (wid && /^[A-Za-z0-9_.:-]+$/.test(wid)) { const ref = db.collection('coachWalkins').doc(wid); const snap = await ref.get(); if (snap.exists) await ref.set({ pay: { refundedCents: f.refunded + cents, refundedAt: at } }, { merge: true }); }
+  } catch (e) { /* the money is back; the walk-in record misses one line */ }
   let told = false;
   try {
     if (deps && deps.tellFamily) {

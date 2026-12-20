@@ -38,3 +38,15 @@ test('R-031: nothing to refund on a payment that failed or is already refunded',
   await assert.rejects(() => REFUNDS.refund(fakeStripe({ paid: 2000, refunded: 2000 }), fakeDb({}), owner, { email: 'parent@example.com', id: 'ch_1', reason: 'Twice' }), /already refunded/);
   await assert.rejects(() => REFUNDS.refund(fakeStripe({ paid: 2000, status: 'failed' }), fakeDb({}), owner, { email: 'parent@example.com', id: 'ch_1', reason: 'Twice' }), /did not go through/);
 });
+
+test('A refunded walk-in says so on its own record: found by the id on the charge, or by the payment the record kept', async () => {
+  const db = fakeDb({ 'coachWalkins/w1': { name: 'Leo Marlowe', status: 'billed', pay: { state: 'paid', intent: 'pi_1', paidCents: 100 } } });
+  const st = fakeStripe({ paid: 100 }); const base = st.paymentIntents.retrieve;
+  st.paymentIntents.retrieve = async () => Object.assign(await base(), { metadata: { kind: 'dropin', walkin: 'w1' } });
+  const out = await REFUNDS.refund(st, db, owner, { email: 'parent@example.com', id: 'ch_1', reason: 'Added by mistake' }, { now: () => 777 });
+  assert.equal(out.ok, true); const w = (await db.doc('coachWalkins/w1').get()).data();
+  assert.equal(w.pay.refundedCents, 100); assert.equal(w.pay.refundedAt, 777); assert.equal(w.pay.paidCents, 100); assert.equal(w.pay.state, 'paid'); assert.equal(w.status, 'billed');
+  /* no id on the charge and no such record: the refund still goes through */
+  const db2 = fakeDb({}); const out2 = await REFUNDS.refund(fakeStripe({ paid: 500 }), db2, owner, { email: 'parent@example.com', id: 'ch_1', reason: 'Rained out' });
+  assert.equal(out2.ok, true);
+});
