@@ -97,3 +97,17 @@ test('R-045, the voice note: what the coach said is sorted into the three lines;
   const fs = require('fs'); const path = require('path'); const root = path.join(__dirname, '..', '..');
   assert.match(fs.readFileSync(path.join(root, 'portal', 'index.html'), 'utf8'), /api\('weeknotes\/draft', \{ said: d\.said, kid:/); assert.match(fs.readFileSync(path.join(root, 'functions', 'index.js'), 'utf8'), /route === 'POST \/coach\/weeknotes\/draft'/);
 });
+
+test('the note names the coach who wrote it: a second coach\'s note is in their name, an owner\'s in the first coach\'s, and an edit keeps it', async () => {
+  const db = fakeDb(seed()); const sent = []; const deps = { tellFamily: async (e, m) => sent.push([e, m]), now: 1000 };
+  db._docs.set('settings/weekNotes', { notify: true }); db._docs.set('players/b/private/contact', { email: 'fam@x.test' });
+  const lee = { email: 'lee@x.test', name: 'Lee Coach', keys: ['lee'] };
+  const r = await W.save(db, kim, Object.assign({}, note, { player: 'b', share: true }), WED, deps);
+  assert.equal(r.note.coach, 'Kim', 'Kim is Ben\'s second coach and wrote it: the family reads Kim, not Lee');
+  assert.equal(sent.length, 1); assert.match(sent[0][1].title, /from Coach Kim$/); assert.match(sent[0][1].text, /from Coach Kim\./);
+  assert.equal((await W.forPlayer(db, 'b'))[0].coach, 'Kim', 'the child\'s card says Kim too');
+  await W.save(db, lee, Object.assign({}, note, { player: 'b', win: 'Edited by the first coach.' }), WED, { now: 2000 });
+  assert.equal(db._docs.get('weekNotes/2026-12-14_b').coach, 'Kim', 'an edit by the first coach keeps the writer\'s name');
+  const o = await W.save(db, owner, Object.assign({}, note, { player: 'c' }), WED, { now: 3000 }); assert.equal(o.note.coach, 'Lee', 'an owner writes in the first coach\'s name');
+  const k = await W.save(db, kim, note, WED, { now: 4000 }); assert.equal(k.note.coach, 'Kim', 'the first coach, as before');
+});
