@@ -60,3 +60,25 @@ test('the pieces are wired: routes for owners only, the nightly jobs, the code c
   const y = read('.github/workflows/publish.yml'); assert.ok(y.includes('git bundle create') && y.includes('fetch-depth: 0') && y.includes('code/coach-portal/'));
   const h = read('index.html'); assert.ok(h.includes('id="backup-sec"') && h.includes('api("backup/state")'));
 });
+
+test('the other repositories: a bundle is taken only with GitHub\'s own signed token, from a listed repository, from main', async () => {
+  const crypto = require('crypto'); const C = require('../lib/codedrop');
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = Object.assign(publicKey.export({ format: 'jwk' }), { kid: 'k1', alg: 'RS256', use: 'sig' });
+  const u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url'); const now = Date.parse('2026-12-20T21:00:00Z');
+  const tokenOf = (claims, key) => { const body = u({ alg: 'RS256', kid: 'k1', typ: 'JWT' }) + '.' + u(Object.assign({ iss: C.ISSUER, aud: C.AUDIENCE, exp: Math.floor(now / 1000) + 300, repository_owner: 'proworldacademy', repository: 'proworldacademy/proworld-concierge', ref: 'refs/heads/main', sha: 'abc1234def' }, claims)); return body + '.' + crypto.createSign('RSA-SHA256').update(body).sign(key || privateKey).toString('base64url'); };
+  const objs = {}; const bucket = { file: (name) => ({ save: async (bytes) => { objs[name] = bytes.length; } }) }; const deps = { keys: [jwk], now, bucket };
+  const bundle = Buffer.concat([Buffer.from('# v2 git bundle\n'), Buffer.alloc(200, 1)]);
+  const ok = await C.take({ authorization: 'Bearer ' + tokenOf({}) }, bundle, deps);
+  assert.deepEqual(ok, { ok: true, file: 'code/proworld-concierge/2026-12-20-abc1234.bundle', bytes: bundle.length }); assert.equal(objs[ok.file], bundle.length);
+  const other = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+  await assert.rejects(() => C.take({ authorization: 'Bearer ' + tokenOf({}, other) }, bundle, deps), /No valid token/);
+  await assert.rejects(() => C.take({}, bundle, deps), /No valid token/);
+  await assert.rejects(() => C.take({ authorization: 'Bearer ' + tokenOf({ repository: 'someone/else', repository_owner: 'someone' }) }, bundle, deps), /not on the backup list/);
+  await assert.rejects(() => C.take({ authorization: 'Bearer ' + tokenOf({ repository: 'proworldacademy/coach-portal' }) }, bundle, deps), /not on the backup list/);
+  await assert.rejects(() => C.take({ authorization: 'Bearer ' + tokenOf({ ref: 'refs/heads/try' }) }, bundle, deps), /main branch/);
+  await assert.rejects(() => C.take({ authorization: 'Bearer ' + tokenOf({ aud: 'something-else' }) }, bundle, deps), /No valid token/);
+  await assert.rejects(() => C.take({ authorization: 'Bearer ' + tokenOf({ exp: Math.floor(now / 1000) - 5 }) }, bundle, deps), /No valid token/);
+  await assert.rejects(() => C.take({ authorization: 'Bearer ' + tokenOf({}) }, Buffer.alloc(300, 2), deps), /not a git bundle/);
+  assert.equal(Object.keys(objs).length, 1, 'nothing was written by a refused request');
+});
