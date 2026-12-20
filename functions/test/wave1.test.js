@@ -268,3 +268,17 @@ test('R-048: a weekly note can carry a video clip as a share link; only https li
   await assert.rejects(() => W.save(db, owner, { player: 'p1', worked: 'Serve toss', win: 'x', clip: 'https://evil.example/x' }, '2027-01-12'), /share link from/);
   const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); assert.ok(portal.includes('data-wn-f="clip"') && portal.includes("clip: d.clip || ''"));
 });
+
+test('R-048 upload: clips live under clips/<player>/, staff only, video files only, 90 seconds; a new clip is not shared until the coach says so', () => {
+  const rules = fs.readFileSync(path.join(__dirname, '..', '..', 'storage.rules'), 'utf8');
+  assert.ok(rules.includes('match /clips/{playerId}/{file}') && rules.includes("request.resource.contentType.matches('video/.*')") && rules.includes('request.resource.size < 200 * 1024 * 1024'));
+  assert.ok(!/allow (read|write|create|delete)[^;]*: if true/.test(rules) && !/allow update/.test(rules), 'nothing is open, and a file is never rewritten');
+  assert.equal((rules.match(/allow /g) || []).length, 3, 'only read, create and delete on clips');
+  for (const id of ['PDKJkouns6g6zA1jrABJijEr3oq2', 'OLWbZu29WVUWUbN8W9HdPpOZgmj2']) assert.ok(rules.includes(id));
+  const fb = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'firebase.json'), 'utf8')); assert.equal(fb.storage.rules, 'storage.rules');
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  assert.ok(portal.includes('firebase-storage-compat.js') && portal.includes("MAX_S: 90") && portal.includes("'clips/' + pid + '/' + name"));
+  assert.ok(portal.includes('clip: true, shared: false'), 'coaches only until shared');
+  assert.ok(portal.includes("data-act=\"clip-share\"") && portal.includes("update({ shared: on, sharedAt: Date.now(), sharedBy: WEB.email || '' })"));
+  assert.ok(portal.includes('if (secs > CLIP.MAX_S + 2)'));
+});

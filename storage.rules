@@ -1,0 +1,32 @@
+// PROWORLD: the rules of the app's file storage (Firebase Storage), switched on Dec 19, 2026 for the coaches' video clips (R-048).
+// Published with the site (firebase deploy --only storage), or paste this file into Firebase console → Storage → Rules → Publish.
+//
+// What it guarantees, whatever a page does:
+//   • Nothing is read or written without signing in with a confirmed account that is on the staff list with access switched on,
+//     and holds the Coach Portal page (or is an owner). The same test as the database rules (firestore.rules).
+//   • The only place files live is clips/<playerId>/<file>: a short video of a stroke, at most 200 MB, a video file and nothing else.
+//   • A family's sign-in is not staff, so it reads nothing here. A family sees a clip a coach shared only through the engine.
+//   • Everything else is refused.
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function verified() {
+      return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider in ['google.com', 'password'];
+    }
+    // the same two owners as firestore.rules and functions/lib/admin.js
+    function owner() { return verified() && request.auth.uid in ['PDKJkouns6g6zA1jrABJijEr3oq2', 'OLWbZu29WVUWUbN8W9HdPpOZgmj2']; }
+    function staffRec() { return firestore.get(/databases/(default)/documents/staff/$(request.auth.token.email.lower())).data; }
+    function onStaff() {
+      return verified() && firestore.exists(/databases/(default)/documents/staff/$(request.auth.token.email.lower())) && staffRec().active == true;
+    }
+    // the Coach Portal page (an older staff record with no page list has it, as in firestore.rules)
+    function portal() { return owner() || (onStaff() && (('pages' in staffRec()) ? ('coach-portal' in staffRec().pages) : true)); }
+
+    match /clips/{playerId}/{file} {
+      allow read: if portal();
+      allow create: if portal() && request.resource.size < 200 * 1024 * 1024 && request.resource.contentType.matches('video/.*');
+      allow delete: if portal();
+    }
+  }
+}
