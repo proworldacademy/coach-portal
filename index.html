@@ -365,11 +365,13 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
       const leg = c ? '<div class="leg"><span><i class="ok"></i>' + c.ok + " ok</span>" + (c.due ? '<span><i class="due"></i>' + c.due + " due</span>" : "") + (c.bad ? '<span><i class="bad"></i>' + c.bad + " problem</span>" : "") + "</div>" : '<div class="leg"><span><i class="none"></i>' + CHECKS.length + " checks</span></div>";
       return open(p) + '<span class="ey"><span>Is everything answering?</span>' + pill + "</span><h3>AI check</h3>" + dots + leg + go(p) + "</a>";
     }
+    /* F-115 (Dec 20, 2026): one count on the whole page. "Active" and "with no coach yet" come from the roster (the same list the strip,
+       the Coaches tile and Admin count), not from the Monday board's own snapshot, which counts fewer players. */
     if (id === "coach-board") {
       const b = S.board, s = S.sync;
       const pill = b ? (b.at ? '<span class="pill mint">synced ' + esc(when(b.at)) + "</span>" : '<span class="pill ghost">no sync yet</span>') : '<span class="pill ghost">loading</span>';
       const big = s && s.bad ? '<div class="big"><span>!</span><small>last sync didn\'t finish</small></div>' : '<div class="big"><span data-n="' + (s ? s.toCheck : 0) + '">0</span><small>to check</small></div>';
-      return open(p) + '<span class="ey"><span>Roster · from Monday</span>' + pill + "</span><h3>Coach Board</h3>" + big + "<p>" + (b ? "<b>" + fmt(b.active) + "</b> active · " + b.coaches + " " + plural(b.coaches, "coach", "coaches") + " · " + b.noCoach + " with no coach yet · " + b.tries + " " + plural(b.tries, "try-out", "try-outs") : esc(p.desc)) + "</p>" + go(p) + "</a>";
+      return open(p) + '<span class="ey"><span>Roster · from Monday</span>' + pill + "</span><h3>Coach Board</h3>" + big + "<p>" + (b ? "<b>" + fmt(S.players ? S.players.active : b.active) + "</b> active · " + b.coaches + " " + plural(b.coaches, "coach", "coaches") + " · " + (S.players ? S.players.noCoach : b.noCoach) + " with no coach yet · " + b.tries + " " + plural(b.tries, "try-out", "try-outs") : esc(p.desc)) + "</p>" + go(p) + "</a>";
     }
     if (id === "tryouts") {
       const t = S.tryouts;
@@ -730,8 +732,8 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
   function loadAll() {
     const has = (id) => ctx.has(id);
     if (wants("players")) quiet(fs.collection("players").where("status", "==", "active").get().then((s) => {
-      const r = { active: 0, groups: {}, noGroup: 0, toAssign: 0 }; const now = Date.now();
-      s.forEach((d) => { const p = d.data() || {}; if (!p.name) return; r.active++; if (p.group) r.groups[p.group] = (r.groups[p.group] || 0) + 1; else r.noGroup++; const en = p.enroll; if (en && en.at && now - en.at < 14 * DAY && !p.coach) r.toAssign++; });
+      const r = { active: 0, groups: {}, noGroup: 0, toAssign: 0, noCoach: 0 }; const now = Date.now();
+      s.forEach((d) => { const p = d.data() || {}; if (!p.name) return; r.active++; if (!p.coach) r.noCoach++; if (p.group) r.groups[p.group] = (r.groups[p.group] || 0) + 1; else r.noGroup++; const en = p.enroll; if (en && en.at && now - en.at < 14 * DAY && !p.coach) r.toAssign++; });
       S.players = r; repaint();
       // the weekly contact tracker: who has not heard from their coach yet this week (Monday to Sunday, keyed by the Monday)
       const wk = (() => { const x = new Date(); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return iso(x); })();

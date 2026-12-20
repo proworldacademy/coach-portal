@@ -34,18 +34,24 @@ const WORDS = {
 const READS = new Set(['court-holds', 'pbp/preview', 'monday/preview', 'notices/count', 'dictate', 'brain', 'refund/charges', 'users/status', 'portal', 'coachalerts/link', 'activity/note', 'sms/test']);
 
 const short = (v, n) => S.clean(v, n || 80);
+/* F-117 (Dec 20, 2026): the log read "Refunded a charge · ch_3UoY…", "Approved a family request · 6LK01…" and "needs_approval".
+   A record's id is not a name: it is left out. A status is written in plain words. */
+const looksId = (v) => { const t = String(v || ''); return /^(ch|pi|py|in|sub|cus|re|cs|pm|il|ii)_/.test(t) || (!/\s/.test(t) && t.length >= 12 && /[0-9]/.test(t) && /[A-Za-z]/.test(t)); };
+const STATUS = { needs_approval: 'waiting for an owner', to_bill: 'to charge', billed: 'charged', succeeded: 'done', requires_action: 'the bank asked the family to confirm', requires_payment_method: 'card declined', past_due: 'past due', paid: 'paid', open: 'open', void: 'closed', canceled: 'canceled', active: 'active', trialing: 'trial', ok: '' };
+const plain = (v) => String(v || '').split(', ').map((w) => (Object.prototype.hasOwnProperty.call(STATUS, w) ? STATUS[w] : w.replace(/_/g, ' '))).filter(Boolean).join(', ');
 function describe(route, body, out) {
   const key = String(route || '').replace(/^POST \/admin\//, '');
   if (READS.has(key)) return null;
   const b = body || {}, o = out || {};
+  if (key === 'refund' && o.ask) return null;   // F-117: the first press only asks "are you sure"; the refund itself is the second press, logged once
   const what = WORDS[key] || (key.startsWith('test/') ? 'Ran a test step (' + key.slice(5) + ')' : 'Admin action: ' + key);
-  const target = short(o.name || o.playerName || b.playerName || b.name || '', 80) || short(b.player || b.pid || b.playerId || b.id || o.id || '', 80);
+  const target = short(o.name || o.playerName || b.playerName || b.name || '', 80) || short(b.player || b.pid || b.playerId || '', 80) || (looksId(b.id || o.id) ? '' : short(b.id || o.id || '', 80));
   const extra = [];
   if (key === 'walkin/decide') extra.push(b.ok === false ? 'declined' : 'approved');
   if (key === 'comp/set' && b.kind) extra.push(String(b.kind).slice(0, 10));
   if (key === 'attendance/alerts') extra.push(b.on === true ? 'on' : 'off');
   if (typeof o.status === 'string' && o.status.length < 30 && key !== 'walkin/decide') extra.push(o.status);
-  return { key, what, target, extra: extra.join(', ') };
+  return { key, what, target, extra: plain(extra.join(', ')) };
 }
 
 async function write(db, who, route, body, out, now) {
@@ -72,7 +78,10 @@ async function list(db, who, q) {
   let rows = []; try { rows = (await db.collection('adminLog').get()).docs.map((d) => d.data() || {}); } catch (e) { rows = []; }
   rows.sort((a, b) => (b.at || 0) - (a.at || 0));
   if (text) rows = rows.filter((r) => [r.byName, r.what, r.target, r.extra].join(' ').toLowerCase().includes(text));
-  return { total: rows.length, lines: rows.slice(0, limit).map((r) => ({ at: r.at || 0, by: r.byName || '', what: r.what || '', target: r.target || '', extra: r.extra || '' })) };
+  /* F-117: lines written before the fix are shown the same way: no record ids, plain status words, and the "are you sure" press of a
+     refund (same person, same words, within ten minutes of the refund itself) is not shown as a second refund. Nothing is deleted. */
+  rows = rows.filter((r, i) => !(r.key === 'refund' && i > 0 && rows[i - 1].key === 'refund' && rows[i - 1].by === r.by && (rows[i - 1].at || 0) - (r.at || 0) < 10 * 60000));
+  return { total: rows.length, lines: rows.slice(0, limit).map((r) => ({ at: r.at || 0, by: r.byName || '', what: r.what || '', target: looksId(r.target) ? '' : (r.target || ''), extra: plain(r.extra) })) };
 }
 
-module.exports = { describe, write, note, list, WORDS, READS };
+module.exports = { describe, write, note, list, WORDS, READS, looksId, plain };
