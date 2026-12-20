@@ -81,4 +81,8 @@ test('the other repositories: a bundle is taken only with GitHub\'s own signed t
   await assert.rejects(() => C.take({ authorization: 'Bearer ' + tokenOf({ exp: Math.floor(now / 1000) - 5 }) }, bundle, deps), /No valid token/);
   await assert.rejects(() => C.take({ authorization: 'Bearer ' + tokenOf({}) }, Buffer.alloc(300, 2), deps), /not a git bundle/);
   assert.equal(Object.keys(objs).length, 1, 'nothing was written by a refused request');
+  const big = { file: (name) => ({ createResumableUpload: async () => ['https://storage.example/upload/' + name] }) };
+  const st = await C.start({ authorization: 'Bearer ' + tokenOf({ repository: 'proworldacademy/proworld-marketing-dashboard' }) }, { keys: [jwk], now, bucket: big });
+  assert.equal(st.file, 'code/proworld-marketing-dashboard/2026-12-20-abc1234.bundle'); assert.match(st.upload, /^https:\/\/storage\.example\/upload\/code\//);
+  await assert.rejects(() => C.start({ authorization: 'Bearer ' + tokenOf({ ref: 'refs/heads/x' }) }, { keys: [jwk], now, bucket: big }), /main branch/);
 });
