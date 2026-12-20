@@ -133,6 +133,14 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
     <div class="lib" id="review" style="display:block"></div>
   </section>
 
+  <!-- The backup (owner, Dec 20, 2026): owners only. One line per part: when it last ran, how big, red when it is behind. -->
+  <section class="sec" id="backup-sec" hidden>
+    <div class="sec-h"><h2>Backup</h2><small id="backup-small">owners only</small></div>
+    <p class="hint" style="margin:0 0 12px">A copy of everything, so the whole system can be rebuilt if an outside service disappears. It runs by itself every night and on every publish.</p>
+    <div id="backup-list"></div>
+    <div id="backup-drive" style="margin-top:12px"></div>
+  </section>
+
   <section class="sec" id="own-sec" hidden>
     <div class="sec-h"><h2>You own it</h2><small>owners and administrators</small></div>
     <div class="own" id="own"></div>
@@ -309,7 +317,7 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
     if (has("coach-portal") && S.board) out.push({ cls: "ok", html: S.board.at ? "Monday sync ran <b>" + esc(when(S.board.at)) + "</b>" : "No Monday sync yet", href: "/portal#/board" });
     if (has("coach-portal") && S.sync && S.sync.toCheck) out.push({ cls: "due", html: "<b>" + S.sync.toCheck + "</b> to check on the board", href: "/portal#/board" });
     if (S.players) out.push({ cls: "ok", html: "<b>" + fmt(S.players.active) + "</b> active players", href: has("coach-portal") ? "/portal" : "/backend" });
-    if (has("coach-portal") && S.players && S.players.toAssign) out.push({ cls: "new", html: "<b>" + S.players.toAssign + "</b> new " + plural(S.players.toAssign, "player needs", "players need") + " a coach", href: "/portal" });
+    if (has("coach-portal") && S.players && S.players.toAssign) out.push({ cls: "new", html: "<b>" + S.players.toAssign + "</b> " + plural(S.players.toAssign, "player", "players") + " enrolled in the last 14 days " + plural(S.players.toAssign, "needs", "need") + " a coach", href: "/portal" });   // F-115: not the same count as "with no coach yet" (every active player without one), so the line says which players it counts
     if (has("coach-portal") && S.contact) out.push({ cls: S.contact.left ? "bad" : "ok", html: S.contact.left ? "<b>" + S.contact.left + "</b> " + plural(S.contact.left, "family", "families") + " still to reach this week" : "every family heard from their coach this week", href: "/portal#/contact" });
     if (has("mkt") && S.weeks && S.weeks.missing) out.push({ cls: "bad", html: "<b>" + S.weeks.missing + " " + plural(S.weeks.missing, "post", "posts") + "</b> missing from the plan", href: "/marketing" });
     if (has("mkt") && S.weeks && S.weeks.waiting) out.push({ cls: "due", html: "<b>" + S.weeks.waiting + " " + plural(S.weeks.waiting, "post", "posts") + "</b> waiting for approval", href: "/marketing" });
@@ -317,6 +325,8 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
     if (has("ai-check") && !REVIEW["ai-check"] && S.checks) out.push({ cls: S.checks.bad ? "due" : S.checks.due ? "due" : "ok", html: S.checks.bad ? "<b>" + S.checks.bad + "</b> AI " + plural(S.checks.bad, "check has", "checks have") + " a problem" : S.checks.due ? "<b>" + S.checks.due + "</b> AI " + plural(S.checks.due, "check", "checks") + " due" : "AI checks <b>all good</b>", href: "/checks" });
     if (ctx && ctx.admin) { const n = requests.filter((r) => r.email && !staff.some((s) => s.id === r.email && s.active === true)).length; if (n) out.push({ cls: "new", html: "<b>" + n + "</b> " + plural(n, "person", "people") + " asked to get in", href: "#people-sec" }); }
     if ((has("tryouts") || has("coach-portal")) && S.tryouts) out.push({ cls: S.tryouts.waiting ? "due" : "ok", html: S.tryouts.waiting ? "<b>" + S.tryouts.waiting + "</b> " + plural(S.tryouts.waiting, "try-out", "try-outs") + " waiting" : "<b>" + S.tryouts.week + "</b> " + plural(S.tryouts.week, "try-out", "try-outs") + " this week", href: "/portal#/tryouts" });
+    /* the backup (owner, Dec 20, 2026): the owners see its state here; red when a part is older than it should be */
+    if (ctx && ctx.owner && S.backup) out.push(S.backup.ok ? { cls: "ok", html: "Backup <b>up to date</b>", href: "#backup-sec" } : { cls: "bad", html: "Backup: <b>" + esc(S.backup.late.join(", ")) + "</b> " + (S.backup.late.length > 1 ? "are" : "is") + " behind", href: "#backup-sec" });
     if (has("backend")) { const d = daysToFirst(); out.push({ cls: "info", html: "bills go out on the <b>1st</b> · " + d + " " + plural(d, "day", "days"), href: "/backend#players" }); }
     if (has("backend") && S.enroll) out.push({ cls: S.enroll.month ? "new" : "ok", html: enrollWords(S.enroll), href: "/backend#players" });
     if (has("backend") && S.family && S.family.open) out.push({ cls: "due", html: "<b>" + S.family.open + "</b> family " + plural(S.family.open, "request", "requests") + " open", href: "/backend" });
@@ -727,9 +737,28 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
   // ── the live numbers, piece by piece (each read only when this person holds the page, each failure silent) ──
   // The AI & Comms Check's items and how often each is due (hours) — the same list as /checks.
   const CHECKS = [["concierge-watchdog", 24], ["coach-digest", 24], ["monday-sync", 24], ["mkt-numbers", 24], ["text-new", 168], ["pipedrive-lead", 168], ["human-takeover", 168], ["text-known", 168], ["website-chat", 168], ["whatsapp", 168], ["instagram", 168], ["messenger", 168], ["portal-ai", 168], ["live-pages", 168], ["justcall-account", 744], ["ai-credit", 744], ["manychat-account", 744]];
-  const repaint = () => { tiles(); paintNeed(); signals(); };
+  const repaint = () => { tiles(); paintNeed(); signals(); backupPaint(); };
+  // ── the backup (owners): its state, and the one box where an owner gives the Google Drive folder ──
+  function backupPaint() {
+    const sec = $("backup-sec"); if (!sec) return; if (!ctx || !ctx.owner) { sec.hidden = true; return; } sec.hidden = false;
+    const b = S.backup; const list = $("backup-list"), dr = $("backup-drive");
+    if (!b) { list.innerHTML = '<p class="hint">' + esc(S.backupErr || "Reading the backup…") + "</p>"; dr.innerHTML = ""; return; }
+    const size = (n) => !n ? "" : n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+    $("backup-small").textContent = b.ok ? "up to date" : b.late.length + " behind";
+    list.innerHTML = '<table class="tablelist" style="width:100%"><tbody>' + b.parts.map((p) => "<tr><td><b>" + esc(p.name) + '</b><br><small class="hint">' + esc(p.every) + "</small></td><td>" + (p.at ? esc(when(p.at)) : "never") + (p.bytes ? " · " + size(p.bytes) : "") + (p.note ? '<br><small class="hint">' + esc(p.note) + "</small>" : "") + '</td><td style="text-align:right"><span class="pill ' + (p.late ? "warn" : "mint") + '">' + (p.late ? "behind" : "ok") + "</span></td></tr>").join("") + "</tbody></table>";
+    if (document.activeElement && document.activeElement.id === "backup-folder") return;   // do not redraw the box while an owner types in it
+    dr.innerHTML = '<label class="hint" for="backup-folder">Google Drive folder for the copy' + (b.driveFolder ? " (connected)" : "") + '</label><div class="rowx" style="gap:8px;margin-top:6px"><input id="backup-folder" type="url" placeholder="Paste the link of the Drive folder" value="' + (b.driveFolder ? "https://drive.google.com/drive/folders/" + esc(b.driveFolder) : "") + '" style="flex:1;min-height:40px;border-radius:12px;border:1px solid rgba(0,0,0,.18);padding:0 12px;font:inherit"><button class="btn sm" id="backup-save" type="button">Connect</button>' + (b.driveFolder ? '<button class="btn sm ghost" id="backup-run" type="button">Copy now</button>' : "") + '</div><small class="hint" id="backup-msg" role="status">' + esc(S.backupMsg || "") + "</small>";
+    $("backup-save").onclick = async () => { const v = $("backup-folder").value.trim(); S.backupMsg = "Checking…"; $("backup-msg").textContent = S.backupMsg;
+      try { const o = await api("backup/drive", { folder: v }); S.backupMsg = o.on ? "Connected to the folder “" + (o.name || "") + "”. The first copy runs tonight, or press Copy now." : (o.problem ? o.problem + (o.account ? " The engine signs in to Drive as " + o.account + "." : "") : "Disconnected."); } catch (e) { S.backupMsg = e.message || "Not saved."; }
+      document.activeElement && document.activeElement.blur(); loadBackup(); };
+    const run = $("backup-run"); if (run) run.onclick = async () => { S.backupMsg = "Copying… this pass takes up to a minute."; $("backup-msg").textContent = S.backupMsg; run.disabled = true;
+      try { const o = await api("backup/drive/run", {}); S.backupMsg = o.copied + " files copied, " + o.skipped + " already there" + (o.left ? ", " + o.left + " left for the next pass." : "."); } catch (e) { S.backupMsg = e.message || "The copy failed."; }
+      loadBackup(); };
+  }
+  function loadBackup() { if (!ctx || !ctx.owner) return; api("backup/state").then((o) => { S.backup = o && o.parts ? o : null; S.backupErr = ""; repaint(); }, (e) => { S.backup = null; S.backupErr = (e && e.message) || "The backup's state could not be read."; repaint(); }); }
   const quiet = (p) => p.catch((e) => { console.warn(e && e.message ? e.message : e); });
   function loadAll() {
+    loadBackup();
     const has = (id) => ctx.has(id);
     if (wants("players")) quiet(fs.collection("players").where("status", "==", "active").get().then((s) => {
       const r = { active: 0, groups: {}, noGroup: 0, toAssign: 0, noCoach: 0 }; const now = Date.now();

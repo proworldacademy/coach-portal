@@ -11,6 +11,7 @@ const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineSecret } = require('firebase-functions/params');
 const logger = require('firebase-functions/logger');
 const BACKUP = require('./lib/backup');
+const DRIVECOPY = require('./lib/drivecopy');
 const LESSONS = require('./lib/lessons');
 const LEDGER = require('./lib/ledger');
 /* the sibling discount an owner set in Admin (settings/billing.siblingPercent); nothing set → the rules file decides */
@@ -744,6 +745,9 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /admin/lesson/booked') return send(res, 200, await LESSONS.booked(ctx.db, who, b));        // a private was booked: the coach hears it
       if (route === 'POST /admin/lesson/cancelled') return send(res, 200, await LESSONS.cancelled(ctx.db, who, b));
       if (route === 'GET /admin/backup') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.status()); }                 // the nightly copies of the database
+      if (route === 'GET /admin/backup/state') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.state(ctx.db)); }       // one line per part, for the Dashboard
+      if (route === 'POST /admin/backup/drive') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await DRIVECOPY.connect(ctx.db, who, body)); }   // an owner gives the Drive folder
+      if (route === 'POST /admin/backup/drive/run') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await DRIVECOPY.run(ctx.db, { maxMs: 40000 })); }   // copy now (a short pass)
       if (route === 'POST /admin/backup') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.run(log)); }                  // one now
       if (route === 'GET /admin/catalog') return send(res, 200, Object.assign({ mode: mode(key) }, await SYNC.checkCatalog(stripe)));
       if (route === 'POST /admin/catalog/sync') {
@@ -1133,7 +1137,25 @@ exports.walkinCharges = onSchedule({ schedule: `0 ${WALKPAY.AUTO.charge_hour || 
 });
 exports.nightlyBackup = onSchedule({ schedule: '40 4 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 2, timeoutSeconds: 300, memory: '256MiB' }, async () => {
   try { const out = await BACKUP.run((l) => logger.info('backup: ' + l)); logger.info('nightlyBackup started', out); }
-  catch (e) { logger.error('nightlyBackup failed', { message: e.message }); throw e; }
+  catch (e) { logger.error('nightlyBackup failed', { message: e.message }); await backupAlarm('The nightly copy of the database did not start: ' + e.message); throw e; }
+  try { const a = await BACKUP.accounts((l) => logger.info('backup: ' + l)); logger.info('nightlyBackup accounts', a); }
+  catch (e) { logger.error('nightlyBackup accounts failed', { message: e.message }); await backupAlarm('The nightly list of sign-in accounts was not written: ' + e.message); }
+});
+/* A failed backup tells the owners the same day (Locker Room direct message and a push), at most once a day per kind of failure. */
+async function backupAlarm(text) {
+  try { const db = DB.get(); const day = CAL.todayET(); const ref = db.doc('settings/backupState'); const st = (await ref.get()).data() || {}; const key = day + '|' + String(text).slice(0, 60);
+    if (st.alarm === key) return; await ref.set({ alarm: key, alarmAt: Date.now() }, { merge: true });
+    const emails = await ownerEmails(db); for (const e of emails) { try { await TEAM.direct(db, e, 'Backup: ' + text); } catch (err) { /* next */ } }
+    try { if (emails.length) await PUSH.send(db, emails, { title: 'Backup problem', body: String(text).slice(0, 180), url: '/', tag: 'backup' }); } catch (err) { /* no phone on */ } }
+  catch (e) { logger.error('backupAlarm failed', { message: e.message }); }
+}
+/* 05:30 ET, after the export has finished: the copy into the owners' Google Drive folder (lib/drivecopy.js). Does nothing until an
+   owner has connected the folder. It also checks that last night's database copy really finished. */
+exports.backupToDrive = onSchedule({ schedule: '30 5 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 540, memory: '1GiB' }, async () => {
+  const db = DB.get();
+  try { const st = await BACKUP.state(db); const dbPart = st.parts.find((p) => p.id === 'database'); if (dbPart && dbPart.late) await backupAlarm('Last night\'s copy of the database is missing or did not finish.'); } catch (e) { logger.error('backup state failed', { message: e.message }); }
+  try { const out = await DRIVECOPY.run(db, {}); logger.info('backupToDrive', out); }
+  catch (e) { logger.error('backupToDrive failed', { message: e.message }); await backupAlarm('The copy to Google Drive failed: ' + e.message); }
 });
 
 /* Every ten minutes (Nov 22, 2026): the parent notifications that were given a time, the reminder the evening before an event, the camp reminders that go by themselves, and the texts still in the queue. */
