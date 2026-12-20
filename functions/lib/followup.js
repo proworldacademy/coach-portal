@@ -25,8 +25,8 @@ const shape = (x) => ({ player: x.player || '', name: x.name || '', month: x.mon
 
 async function ofMonth(db, month) { const out = new Map(); try { (await db.collection('followUps').where('month', '==', month).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.player) out.set(x.player, shape(x)); }); } catch (e) { /* none yet */ } return out; }
 async function reach(db, who) { if (who.owner || who.admin) return { all: true, keys: [] }; const sc = await SCHED.scope(db, who); return { all: false, keys: sc.keys || [] }; }
-const helps = (p, keys) => keys.some((k) => CC.sameCoach(p.coach, k) || CC.sameCoach(p.coach2, k) || CC.sameCoach(p.coach3, k));
-const owns = (p, keys) => keys.some((k) => CC.sameCoach(p.coach, k));
+const helps = (p, keys) => keys.some((k) => CC.sameCoach(k, p.coach) || CC.sameCoach(k, p.coach2) || CC.sameCoach(k, p.coach3));
+const owns = (p, keys) => keys.some((k) => CC.sameCoach(k, p.coach));   // key first, the record's name second (see lib/myplayers.js)
 
 /* the coach's list for this month: the players they are the ASSIGNED coach of, each with the follow-up if it is logged */
 async function mine(db, who, today) {
