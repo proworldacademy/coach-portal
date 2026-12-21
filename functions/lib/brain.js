@@ -76,12 +76,22 @@ function text(b, today) {
   ].filter(Boolean).join('\n\n');
 }
 
+/* HOW SURE THE ASSISTANT WAS (owner, Dec 17, 2026; shown on the Dashboard since Dec 20). The website's assistant rates every answer
+   1 to 7: how much of the family's question it answered, correctly, from facts it has. 1-2 red (could not answer, passed it on),
+   3-5 yellow (part of it), 6-7 green (all of it and sure). It comes with the question (`confidence`), is kept as `conf`, is shown to
+   the owners only and never to a family. It changes no answer here. */
+const confOf = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 7 ? n : 0; };
+const colorOf = (n) => !n ? '' : n <= 2 ? 'red' : n <= 5 ? 'yellow' : 'green';
+const keyOf = (q) => String(q || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/* a test line, not a family (the bots test the channels with lines that say TEST) */
+const isTest = (q) => /\btest\b/i.test(String(q || ''));
 /* a question an assistant could not answer: kept once, counted when it comes back */
-async function wonder(db, q, src) {
+async function wonder(db, q, src, conf) {
   q = clip(q, 240); if (q.length < 6) return { ok: false };
   const b = await get(db, true); const key = q.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); const open = b.open.slice();
   const had = open.find((x) => String(x.q || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === key);
-  if (had) { had.n = (Number(had.n) || 1) + 1; had.at = Date.now(); } else open.unshift({ id: id(), q, at: Date.now(), n: 1, src: src === 'web' ? 'web' : 'app' });
+  const c = confOf(conf);
+  if (had) { had.n = (Number(had.n) || 1) + 1; had.at = Date.now(); if (c) had.conf = c; } else open.unshift(Object.assign({ id: id(), q, at: Date.now(), n: 1, src: src === 'web' ? 'web' : 'app' }, c ? { conf: c } : {}));
   await put(db, { notes: b.notes, learned: b.learned, open: open.slice(0, MAX_OPEN) }, null); return { ok: true };
 }
 
@@ -112,7 +122,8 @@ const topicOf = (q) => { for (const t of TOPICS) if (t[1].test(q)) return t[0]; 
 async function note(db, body) {
   const q = clip((body || {}).q, 240); if (q.length < 3) return { ok: false };
   const ch = ['web', 'whatsapp', 'instagram', 'sms', 'messenger'].includes(String((body || {}).channel)) ? String(body.channel) : 'web';
-  await db.collection('assistantLog').add({ at: Date.now(), day: require('./calendar').todayET(), q, a: '', action: body.handed === true ? 'request' : '', took: 0, src: 'web', channel: ch }); return { ok: true };
+  const c = confOf((body || {}).confidence);
+  await db.collection('assistantLog').add(Object.assign({ at: Date.now(), day: require('./calendar').todayET(), q, a: '', action: body.handed === true ? 'request' : '', took: 0, src: 'web', channel: ch }, c ? { conf: c } : {})); return { ok: true };
 }
 async function review(db, now) {
   now = now || Date.now(); const day = 864e5; const from = now - 7 * day, before = from - 7 * day; const rows = [];
@@ -124,12 +135,21 @@ async function review(db, now) {
   const busiest = Object.keys(days).sort((a, b) => days[b] - days[a])[0] || '';
   const b = await get(db, true); const open = (b.open || []).filter((o) => Number(o.at) >= from);
   const sent = wk.filter((x) => x.action === 'request');
+  /* asked for a person, most recent: no test lines, and the same message once */
+  const seen = new Set(); const sentEx = []; sent.slice().reverse().forEach((x) => { const k = keyOf(x.q); if (!x.q || isTest(x.q) || seen.has(k) || sentEx.length >= 5) return; seen.add(k); sentEx.push(x.q); });
+  /* how sure it was this week: the share of red, yellow and green among the answers that came with a score */
+  const rated = wk.filter((x) => confOf(x.conf)); const cc = { red: 0, yellow: 0, green: 0 }; rated.forEach((x) => { cc[colorOf(confOf(x.conf))]++; });
+  const conf = { rated: rated.length, red: cc.red, yellow: cc.yellow, green: cc.green, avg: rated.length ? Math.round(rated.reduce((n, x) => n + confOf(x.conf), 0) / rated.length * 10) / 10 : null };
   return { from, to: now, total: wk.length, app: wk.filter((x) => x.src !== 'web').length, web: wk.filter((x) => x.src === 'web').length, before: prev.length,
-    toAdmin: sent.length, toAdminEx: sent.slice(-5).reverse().map((x) => x.q).filter(Boolean), booked: (acts.private || 0) + (acts.court || 0) + (acts.camp || 0) + (acts.program || 0), actions: acts,
+    toAdmin: sent.length, toAdminEx: sentEx, conf, booked: (acts.private || 0) + (acts.court || 0) + (acts.camp || 0) + (acts.program || 0), actions: acts,
     topics: Array.from(by.values()).sort((x, y) => y.n - x.n), busiest, unanswered: open.map((o) => ({ q: o.q, n: o.n || 1, src: o.src })), unansweredAll: (b.open || []).length, taught: (b.learned || []).filter((l) => Number(l.at) >= from).length };
 }
 /* One line for the Monday note to the owners. */
 function headline(r) { return `AI review, last 7 days: ${r.total} question${r.total === 1 ? '' : 's'} (${r.app} in the app, ${r.web} on the website and messages), ${r.toAdmin} sent to Admin, ${r.unansweredAll} waiting for an answer from you. Open the Dashboard.`; }
-async function view(db) { const b = await get(db, true); return { notes: b.notes, learned: b.learned, open: b.open, at: b.at, max: MAX_NOTES, maxAnswer: MAX_ANSWER }; }
+async function view(db) { const b = await get(db, true);
+  /* the score of an open question: its own, or the one the same question carried in the log of the last 30 days */
+  const byQ = new Map(); if ((b.open || []).some((o) => !confOf(o.conf))) { try { (await db.collection('assistantLog').where('at', '>=', Date.now() - 30 * 864e5).get()).docs.forEach((d) => { const x = d.data() || {}; const c = confOf(x.conf); if (c) { const k = keyOf(x.q); const h = byQ.get(k); if (!h || x.at > h.at) byQ.set(k, { at: x.at, c }); } }); } catch (e) { /* no scores */ } }
+  const open = (b.open || []).map((o) => { const c = confOf(o.conf) || (byQ.get(keyOf(o.q)) || {}).c || 0; return Object.assign({}, o, c ? { conf: c, color: colorOf(c) } : {}); });
+  return { notes: b.notes, learned: b.learned, open, at: b.at, max: MAX_NOTES, maxAnswer: MAX_ANSWER }; }
 
-module.exports = { get, text, catalog, wonder, admin, view, note, review, headline, topicOf, POLICIES, TAGLINE, MAX_ANSWER, _reset: () => { cache = { at: 0, data: null }; } };
+module.exports = { confOf, colorOf, isTest, get, text, catalog, wonder, admin, view, note, review, headline, topicOf, POLICIES, TAGLINE, MAX_ANSWER, _reset: () => { cache = { at: 0, data: null }; } };

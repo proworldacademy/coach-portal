@@ -636,6 +636,31 @@ test('Dashboard: the questions the AI could not answer sit under "What families 
   const h = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
   const ai = h.indexOf('id="ai-sec"'), lib = h.indexOf('id="lib-sec"'), brain = h.indexOf('id="brain-card"'), people = h.indexOf('id="people-sec"');
   assert.ok(ai > 0 && brain > ai && brain < lib, 'the card is inside the What families asked section'); assert.ok(brain < people);
-  assert.equal(h.split('id="brain-card"').length, 2, 'once on the page'); assert.ok(!h.includes('href="#people-sec">Teach it the answers')); assert.ok(h.includes('href="#brain-card">Teach it the answers'));
+  assert.equal(h.split('id="brain-card"').length, 2, 'once on the page'); assert.ok(!h.includes('href="#people-sec">Teach it the answers')); assert.ok(h.includes('<a class="aiw-go" href="#brain-card">'), 'the button goes to the card where the questions are answered');
   for (const id of ['brain-notes', 'brain-save', 'brain-open', 'brain-learned']) assert.ok(h.indexOf('id="' + id + '"') > ai && h.indexOf('id="' + id + '"') < lib, id);
+});
+
+test('What families asked, cleaned up (owner, Dec 20, 10:19 PM): the AI\'s 1 to 7 score is kept and shown; the questions are listed once; test lines and repeats are out of "passed to a person"', async () => {
+  const { fakeDb } = require('./fake-db'); const B = require('../lib/brain'); B._reset();
+  assert.equal(B.confOf(7), 7); assert.equal(B.confOf('3'), 3); assert.equal(B.confOf(0), 0); assert.equal(B.confOf(9), 0); assert.equal(B.confOf('x'), 0);
+  assert.equal(B.colorOf(1), 'red'); assert.equal(B.colorOf(2), 'red'); assert.equal(B.colorOf(3), 'yellow'); assert.equal(B.colorOf(5), 'yellow'); assert.equal(B.colorOf(6), 'green'); assert.equal(B.colorOf(0), '');
+  const db = fakeDb({});
+  await B.note(db, { q: 'How much is U10, 3 days a week?', channel: 'web', confidence: 7 });
+  await B.note(db, { q: 'Is there a sibling discount on the winter camp?', channel: 'whatsapp', confidence: 1, handed: true });
+  await B.note(db, { q: 'Is there a sibling discount on the winter camp?', channel: 'whatsapp', confidence: 1, handed: true });
+  await B.note(db, { q: 'TEST 37: Hi, can someone call me about adult tennis lessons?', channel: 'web', handed: true, confidence: 2 });
+  await B.note(db, { q: 'Do you string racquets?', channel: 'sms', confidence: 4 });
+  await B.note(db, { q: 'What time is camp?', channel: 'web' });                                   // an older line with no score
+  await B.wonder(db, 'Is there a sibling discount on the winter camp?', 'web');                    // handed in with no score of its own
+  await B.wonder(db, 'Can my son bring his dog?', 'web', 1);
+  B._reset(); const r = await B.review(db, Date.now() + 1000);
+  assert.deepEqual(r.conf, { rated: 5, red: 3, yellow: 1, green: 1, avg: 3 });
+  assert.deepEqual(r.toAdminEx, ['Is there a sibling discount on the winter camp?'], 'no test line, the same message once'); assert.equal(r.toAdmin, 3);
+  B._reset(); const v = await B.view(db); const dog = v.open.find((o) => /dog/.test(o.q)), sib = v.open.find((o) => /sibling/.test(o.q));
+  assert.equal(dog.conf, 1); assert.equal(dog.color, 'red'); assert.equal(sib.conf, 1, 'the score the same question carried in the log');
+  const h = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
+  assert.ok(!h.includes('It could not answer this week'), 'the questions are not listed twice'); assert.ok(!h.includes('" to Admin"')); assert.ok(h.includes('of them passed to a person'));
+  for (const s of ['How sure the AI was', 'waiting for your answer', 'Passed to a person, most recent', 'dot(o)', 'Waiting for your answer.']) assert.ok(h.includes(s), s);
+  assert.ok(h.indexOf('id="brain-open"') < h.indexOf('id="brain-notes"'), 'the questions come before the notes box');
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(idx.includes('confidence: lb.confidence')); assert.ok(idx.includes("'web', (req.body || {}).confidence)"));
 });

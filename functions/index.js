@@ -269,8 +269,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
 
     /* the one brain, for the website's assistant: the same text Ask ProWorld reads, with the roster key (Nov 21, 2026) */
     if (route === 'GET /brain') { await FEED.requireKey(ctx.db, req); const today = require('./lib/calendar').todayET(); const b = await BRAIN.get(ctx.db); return send(res, 200, { text: BRAIN.text(b, today), at: b.at, today }); }
-    if (route === 'POST /brain/log') { await FEED.requireKey(ctx.db, req); const lb = req.body || {}; return send(res, 200, await BRAIN.note(ctx.db, { q: ASSISTANT.scrub(lb.q, []), channel: lb.channel, handed: lb.handed === true })); }
-    if (route === 'POST /brain/open') { await FEED.requireKey(ctx.db, req); return send(res, 200, await BRAIN.wonder(ctx.db, ASSISTANT.scrub((req.body || {}).q, []), 'web')); }
+    if (route === 'POST /brain/log') { await FEED.requireKey(ctx.db, req); const lb = req.body || {}; return send(res, 200, await BRAIN.note(ctx.db, { q: ASSISTANT.scrub(lb.q, []), channel: lb.channel, handed: lb.handed === true, confidence: lb.confidence })); }
+    if (route === 'POST /brain/open') { await FEED.requireKey(ctx.db, req); return send(res, 200, await BRAIN.wonder(ctx.db, ASSISTANT.scrub((req.body || {}).q, []), 'web', (req.body || {}).confidence)); }
     /* dictation (Nov 22, 2026): anyone signed in, the team or a family; the recording is read and not kept (lib/dictate.js) */
     if (route === 'GET /dictate/ready' || route === 'POST /dictate') { const w = (await ADMIN.requireStaff(req).catch(() => null)) || await FAMILY.requireFamily(req);
       if (route === 'GET /dictate/ready') return send(res, 200, { ready: await DICTATE.ready(ctx.db) });
