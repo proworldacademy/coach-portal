@@ -48,6 +48,10 @@
       { "names": ["Eric Samuelsson"], "hour_usd": 120 },
       { "names": ["Adam Altschuler"], "hour_usd": 150 },
       { "names": ["Jesse Adarme"], "hour_usd": 110 },
+      { "names": ["Petr Pavlu"], "hour_usd": 150, "note": "Owners, Dec 20, 2026." },
+      { "names": ["Xavier Proulx"], "hour_usd": 150, "note": "Owners, Dec 20, 2026." },
+      { "names": ["Ginella"], "hour_usd": 120, "note": "Owners, Dec 20, 2026. First name only: matches whatever last name the app shows." },
+      { "names": ["Livia Pett"], "hour_usd": 120, "note": "Owners, Dec 20, 2026." },
       { "names": ["Coach Test", "Test"], "hour_usd": 10, "test": true, "note": "The App Testing coach login only (Dec 18, 2026): a low price so Lesson done can be charged and refunded under the $20 test cap. Not a real coach; never told to families." }
     ]
   },

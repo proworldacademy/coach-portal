@@ -31,6 +31,16 @@ async function save(db, who, today, b, players, deps) {
   if (score <= LOW && deps && deps.tellDesk && (!(was.score <= LOW) || (note && note !== was.note))) {
     try { await deps.tellDesk(`${S.clean(who.name, 100) || 'A family'} answered the monthly check with ${score} of 5${note ? `: "${note}"` : ' (no comment)'}. Players: ${(players || []).map((p) => p.name).filter(Boolean).join(', ') || 'none on file'}.`); } catch (e) { /* the answer is kept either way */ }
   }
+  /* the directors hear both ends (owners, Dec 20, 2026: "tell the director when a family is unhappy and when a family is very happy"):
+     a low score, and a 5. Once per answer, to the directors of the players' coaches. */
+  const HIGH = 5; const lowNow = score <= LOW && (!(was.score <= LOW) || (note && note !== was.note)); const highNow = score >= HIGH && !(was.score >= HIGH);
+  if ((lowNow || highNow) && deps && deps.tellDirectors) {
+    const coaches = Array.from(new Set((players || []).map((p) => S.clean(p.coach, 60)).filter(Boolean)));
+    const kids = (players || []).map((p) => p.name).filter(Boolean).join(', ') || 'none on file';
+    const text = lowNow ? `Unhappy family: ${S.clean(who.name, 100) || 'A family'} answered the monthly check with ${score} of 5${note ? `: "${note}"` : ' (no comment)'}. Players: ${kids}${coaches.length ? '. Coach: ' + coaches.join(', ') : ''}. Please reach out this week.`
+      : `Very happy family: ${S.clean(who.name, 100) || 'A family'} answered the monthly check with 5 of 5${note ? `: "${note}"` : ''}. Players: ${kids}${coaches.length ? '. Coach: ' + coaches.join(', ') : ''}.`;
+    try { await deps.tellDirectors(coaches, text); } catch (e) { /* the answer is kept either way */ }
+  }
   return { ok: true, score, note };
 }
 function avg(rows) { return rows.length ? Math.round(rows.reduce((n, r) => n + r.score, 0) / rows.length * 10) / 10 : null; }

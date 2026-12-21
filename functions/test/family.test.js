@@ -506,7 +506,7 @@ test('make-up picker (brief 2B, Dec 17): every open session to month end with th
   await assert.rejects(() => FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-12-09' }, p2, { today: '2026-12-09', hour: 14.5 }), /up to 2 hours before/);
 });
 
-test('credits the academy gives (brief 2C, 2D, Dec 17): a rain call credits everyone booked and tells the families; an every-day player gets it too; Admin by hand; the 25th reminder; the make-up and undo notices', async () => {
+test('credits the academy gives (brief 2C, 2D, Dec 17): a rain out gives a make-up session to everyone booked on 1 to 4 days a week and tells the families; an every-day player gets none (owners, Dec 20); Admin by hand; the 25th reminder; the make-up and undo notices', async () => {
   wire(); const db = seedClient(); const SCHED = require('../lib/schedule');
   await db.doc('players/as-mia-r').set({ enroll: { program: 'afterschool', programName: 'Afterschool', days: ['Tue', 'Thu'], time: '4:00 PM-5:30 PM', subscription: 'sub_1' } }, { merge: true });
   await db.doc('players/as-eve').set({ name: 'Eve Day', group: 'as', status: 'active', enroll: { program: 'afterschool', programName: 'Afterschool', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], time: '4:00 PM-5:30 PM' } });
@@ -522,10 +522,12 @@ test('credits the academy gives (brief 2C, 2D, Dec 17): a rain call credits ever
     assert.ok(ses, 'a session with the players is on the schedule');
     await assert.rejects(() => SCHED.rainCall(db, { email: 'lee@example.test', name: 'Lee Coach' }, { key: ses.key, outcome: 'maybe' }, deps), /Say what happened/);
     const call = await SCHED.rainCall(db, { email: 'lee@example.test', name: 'Lee Coach' }, { key: ses.key, outcome: 'under' }, deps);
-    assert.equal(call.credits, 2);                                                 // Mia and Eve; the player marked away was not booked
-    assert.ok(told.some((t) => t.email === 'pat.day@example.com' && /cut short\. Eve got 1 make-up credit, use by /.test(t.m.push.body)));
+    assert.equal(call.credits, 1); assert.equal(call.everyDay, 1);                 // Mia only: Eve trains 5 days (owners, Dec 20: nothing to make up); the player marked away was not booked
+    assert.ok(told.some((t) => /cut short\. Mia got 1 make-up session, use by /.test(t.m.push.body))); assert.ok(!told.some((t) => t.email === 'pat.day@example.com'));
+    assert.ok(!told.some((t) => /credit/i.test(t.m.push.body + t.m.subject + t.m.text + t.m.push.title)), 'always "make-up", never "credit"');
     await assert.rejects(() => SCHED.rainCall(db, { email: 'lee@example.test' }, { key: ses.key, outcome: 'before' }, deps), /already has a rain call/);
-    const after = await SCHED.rainSessions(db, today); assert.equal(after.sessions.find((x) => x.key === ses.key).called.credits, 2);
+    const after = await SCHED.rainSessions(db, today); assert.equal(after.sessions.find((x) => x.key === ses.key).called.credits, 1);
+    await FAMILY.grantCredit(db, Object.assign({ id: 'as-eve' }, (await db.doc('players/as-eve').get()).data()), { source: 'admin', reason: 'A parent asked Admin after the rain', by: 'owner@example.com', key: 'rain' });   // a 5-day parent who still wants one asks Admin
     assert.equal((await FAMILY.creditsOf(db, 'as-eve')).length, 1); assert.equal((await FAMILY.creditsOf(db, 'as-gone')).length, 0);
     // the every-day player sees the credit, and the picker sends it to the desk (no free day of her own)
     const who2 = { email: 'pat.day@example.com', name: 'Pat Day' }; const pl2 = (await FAMILY.findPlayers(db, null, who2.email)).players;

@@ -1989,6 +1989,16 @@ const PW_CONFIG = {
   const HOW_WORD = { text: 'Text', call: 'Call', person: 'In person' }, WHO_WORD = { parents: 'Parents', player: 'Player', both: 'Parents and player' };
   /* R-028 My players (Antonio, Dec 18, 2026): for each coach, their own players on one screen: plan, days, sessions left and the
      parent to call. The phone is a link the coach taps to call. No money: the unpaid flag is for Admin, not for coaches. */
+  /* Make-up requests for the director (owners, Dec 20, 2026): a family asks after 6 PM the day before; the director of the program
+     says yes or no here, Admin is the backup. Shown on Players only when there is one to answer. */
+  const MKR = { data: null, busy: false, at: 0, msg: '' };
+  function mkrLoad(force) { if (EDITION !== 'web' || MKR.busy || (!force && MKR.at && Date.now() - MKR.at < 120000)) return; MKR.busy = true;
+    api('makeup/requests', {}).then((o) => { MKR.data = o && Array.isArray(o.requests) ? o.requests : []; }, () => { MKR.data = MKR.data || []; }).then(() => { MKR.busy = false; MKR.at = Date.now(); if (S.route.view === 'players') softRender(); }); }
+  function mkrSection() { const l = MKR.data || []; if (EDITION !== 'web' || !l.length) return '';
+    return `<div class="sect"><h2>Make-up requests</h2><span class="muted">${l.length} to answer · asked after 6 PM the day before</span></div><div class="list">${l.map((r) => `<div class="rowb" style="cursor:default"><div class="who"><span class="ava">${esc(initials(r.playerName || '?'))}</span><div style="min-width:0"><div class="nm">${esc(r.playerName || 'A player')}${r.day ? ' · ' + esc(r.day) : ''}</div><small>${esc(r.text || '')}${r.from ? ' · from ' + esc(r.from) : ''}</small></div></div><div class="chips"><button type="button" class="btn sm" data-mkr="yes" data-id="${esc(r.id)}">Approve</button><button type="button" class="btn sm ghost" data-mkr="no" data-id="${esc(r.id)}">Not possible</button></div></div>`).join('')}</div>${MKR.msg ? `<p class="hint" role="status">${esc(MKR.msg)}</p>` : ''}`; }
+  document.addEventListener('click', (ev) => { const t = ev.target && ev.target.closest ? ev.target.closest('[data-mkr]') : null; if (!t || t.disabled) return; const ok = t.getAttribute('data-mkr') === 'yes'; const id = t.getAttribute('data-id');
+    if (!ok && t.getAttribute('data-sure') !== '1') { t.setAttribute('data-sure', '1'); t.textContent = 'Tap again: not possible'; return; }
+    t.disabled = true; api('makeup/decide', { id, ok }).then(() => { MKR.msg = ok ? 'Approved. The family was told and Admin puts it on the schedule.' : 'The family was told it is not possible this time.'; MKR.data = (MKR.data || []).filter((r) => r.id !== id); softRender(); }, (e) => { t.disabled = false; MKR.msg = (e && e.message) || 'That did not go through.'; softRender(); }); });
   const MYP = { data: null, busy: false, at: 0, err: '' };
   function mypLoad() { if (EDITION !== 'web' || MYP.busy || (MYP.at && Date.now() - MYP.at < 120000)) return; MYP.busy = true;
     api('myplayers', {}).then((o) => { MYP.data = o && Array.isArray(o.players) ? o : { players: [] }; MYP.err = ''; }, (e) => { MYP.err = (e && e.message) || 'Not loaded.'; }).then(() => { MYP.busy = false; MYP.at = Date.now(); if (S.route.view === 'players') softRender(); }); }
@@ -3288,7 +3298,7 @@ const PW_CONFIG = {
     const today = a2today() ? `<div class="a2k-today">${a2today()}</div>` : '';
     const mineIds = new Set(mineP.map((p) => p.id)); const log = S.assess.filter((a) => WEB.isDirector || mineIds.has(a.playerId)).slice(0, 8).map((a) => rowAssess(a, true, false)).join('');
     if (S.route.view === 'players') {
-      mypLoad(); wknLoad(); fupLoad();
+      mypLoad(); wknLoad(); fupLoad(); if (WEB.isDirector) mkrLoad();
       /* Players (the whiteboard, Nov 13): the list of players. A coach sees their own, one line each; a director the groups. */
       const head = `<div class="head"><div><div class="lbl">${WEB.isDirector ? 'Every group' : 'Your players'} · ${day}</div><h1 class="title">Play<em>ers.</em></h1>
         <ul class="sub lines"><li><b class="n">${WEB.isDirector ? act.length : mineP.length}</b> active ${(WEB.isDirector ? act.length : mineP.length) === 1 ? 'player' : 'players'}</li>${WEB.isDirector ? `<li><b class="n">${qd}</b> of ${qt} ${esc(q)} 3-month reports done</li>` : ''}</ul></div></div>`;
@@ -3300,7 +3310,7 @@ const PW_CONFIG = {
       /* A director or admin who also coaches (owner, Dec 20, 2026: "should definitely see my players and write notes for their own
          players"): their own players come first on this page, with the weekly note, the follow-up and the parent to call, exactly as
          a coach sees them. The groups of the whole academy follow. Until Dec 20 this block sat further down the page. */
-      return `${notice()}${head}${mypSection(false)}${empty}${EDITION === 'web' ? syncStrip() + notPlacedPanel() : ''}
+      return `${notice()}${head}${mkrSection()}${mypSection(false)}${empty}${EDITION === 'web' ? syncStrip() + notPlacedPanel() : ''}
         <div class="sect"><h2>Groups</h2><span class="muted">${groups().length} groups · ${act.length} active players</span></div>
         <div class="groups">${cards}</div>
         <div class="sect" style="margin-top:28px"><h2>The numbers</h2></div>
@@ -5186,16 +5196,27 @@ const PW_CONFIG = {
      one tap Present / Late / Absent; "Not coming" from the family stays on the list, greyed. */
   const ROS = { data: null, busy: false, err: '', open: '', walk: null };   // walk: the walk-in form of one session { key, q, list, pick, name, billing, busy, err }
   function rosLoad() { if (ROS.busy) return; ROS.busy = true; ROS.err = ''; api('roster', {}).then((o) => { ROS.data = o; ROS.busy = false; if (S.route.view === 'calendar') render(); }, (e) => { ROS.err = (e && e.message) || 'The roster did not load.'; ROS.busy = false; if (S.route.view === 'calendar') render(); }); }
-  /* Walk-in (R-015; Antonio, Dec 17, 2026): somebody on court who is not on the list. Find them (or type the name of somebody
-     new), choose how it is paid — package, drop-in, free (an owner approves) or tryout — and they are on the list, marked Present.
-     Nothing is charged here; the front desk sees the choice. */
+  /* Walk-in (R-015; the three choices: owners, Dec 20, 2026): somebody on court who is not on the list. Find them (or type the name of
+     somebody new) and pick one of three: Guest (free, nothing happens), Try-out (free today, Admin is told) or Client (the app works
+     out the rest: a package session, a day swap, or the drop-in). The coach never chooses how it is paid. */
+  /* Rain out (owners, Dec 20, 2026): one button on the class. Less than half was played: the coach taps it and every player on a plan
+     of 1 to 4 days a week gets a make-up session (always "make-up", never "credit"). If the kids finished in the gym or went to fitness
+     he does not tap it. Today's class only; one call per class. */
+  function rosRain(x, d) {
+    if (x.rain) return `<div class="roswalk"><p class="hint"><b>Rain out</b> · ${esc(x.rain.words || '')}${x.rain.by ? ' · by ' + esc(x.rain.by) : ''} · ${x.rain.credits || 0} make-up session${x.rain.credits === 1 ? '' : 's'} given${x.rain.everyDay ? ` · ${x.rain.everyDay} on 5 days a week, no make-up` : ''}</p></div>`;
+    if (!d || d.date !== d.today) return '';
+    const r = ROS.rain && ROS.rain.key === x.key ? ROS.rain : null;
+    if (!r) return `<div class="roswalk"><button type="button" class="rosb" data-ros="rain" data-key="${esc(x.key)}">Rain out</button></div>`;
+    return `<div class="roswalk open"><b>Rain out</b><p class="hint">Tap it only when less than half of the class was played. Every player on a plan of 1 to 4 days a week gets one make-up session and the family is told. Players who train 5 days a week have nothing to make up. If the kids finished in the gym or went to fitness, do not tap it.</p><div class="rospay"><button type="button" class="rosb" data-ros="rain-yes" data-key="${esc(x.key)}"${r.busy ? ' disabled' : ''}>${r.busy ? 'Sending…' : 'Yes, rain out: give the make-ups'}</button><button type="button" class="rosb" data-ros="rain-no">Cancel</button></div>${r.err ? `<p class="hint" role="alert">${esc(r.err)}</p>` : ''}</div>`;
+  }
   function rosWalkForm(x) {
     const w = ROS.walk && ROS.walk.key === x.key ? ROS.walk : null;
     if (!w) return `<div class="roswalk"><button type="button" class="rosb" data-ros="walk" data-key="${esc(x.key)}">+ Add a walk-in</button></div>`;
-    const bill = (ROS.data && ROS.data.billing) || {}; const opts = [['package', 'Package session'], ['dropin', 'Drop-in'], ['free', 'Free · needs approval'], ['tryout', 'Tryout']].filter(([k]) => bill[k] && (k !== 'package' || (w.pick && w.pick.pack)));
+    const opts = [['guest', 'Guest'], ['tryout', 'Try-out'], ['client', 'Client']].filter(([k]) => k !== 'client' || (w.pick && w.pick.id));
+    const says = { guest: 'Free. Nothing is charged and nothing is sent.', tryout: 'Free today. Admin is told, so the family is followed up.', client: 'A player of the academy. If there is a package, one session comes off it. On a monthly plan the first two extra days in a month are a day swap, no charge; the third is the drop-in.' };
     const found = w.pick ? `<p class="roswho"><b>${esc(w.pick.name)}</b>${w.pick.id ? '' : ' · new, not on the roster'} <button type="button" class="lnk" data-ros="walk-unpick">change</button></p>`
       : `<label class="rosq"><span>Who is it?</span><input type="search" data-ros-q autocomplete="off" placeholder="Type a name" value="${esc(w.q || '')}"></label>${(w.list || []).map((p) => `<button type="button" class="roshit" data-ros="walk-pick" data-id="${esc(p.id)}">${esc(p.name)}${p.group ? ` <small>${esc(p.group)}</small>` : ''}</button>`).join('')}${(w.q || '').trim().length >= 2 && !w.busy ? `<button type="button" class="roshit" data-ros="walk-new">Not on the list: add "${esc((w.q || '').trim())}" as somebody new</button>` : ''}`;
-    const pay = w.pick ? `<div class="rospay" role="group" aria-label="How is it paid">${opts.map(([k, l]) => `<button type="button" class="rosb" data-ros="walk-bill" data-b="${k}" aria-pressed="${w.billing === k}">${l}</button>`).join('')}</div><div class="rosgo"><button type="button" class="rosb go" data-ros="walk-add"${w.billing && !w.busy ? '' : ' disabled'}>${w.busy ? 'Adding…' : 'Add to the list'}</button><button type="button" class="lnk" data-ros="walk-x">cancel</button></div>` : `<div class="rosgo"><button type="button" class="lnk" data-ros="walk-x">cancel</button></div>`;
+    const pay = w.pick ? `<div class="rospay" role="group" aria-label="Who is it">${opts.map(([k, l]) => `<button type="button" class="rosb" data-ros="walk-bill" data-b="${k}" aria-pressed="${w.billing === k}">${l}</button>`).join('')}</div>${w.billing ? `<p class="hint">${esc(says[w.billing] || '')}</p>` : ''}<div class="rosgo"><button type="button" class="rosb go" data-ros="walk-add"${w.billing && !w.busy ? '' : ' disabled'}>${w.busy ? 'Adding…' : 'Add to the list'}</button><button type="button" class="lnk" data-ros="walk-x">cancel</button></div>` : `<div class="rosgo"><button type="button" class="lnk" data-ros="walk-x">cancel</button></div>`;
     return `<div class="roswalk open"><b>Walk-in</b>${found}${pay}${w.err ? `<p class="hint" role="alert">${esc(w.err)}</p>` : ''}</div>`;
   }
   let rosQT = 0;
@@ -5211,7 +5232,7 @@ const PW_CONFIG = {
     const open = ROS.open || (d.sessions.find((x) => x.marked < x.expected) || d.sessions[0]).key;
     const ses = d.sessions.map((x) => { const on = x.key === open;
       const rows = on ? x.players.map((p) => `<div class="rosrow${p.away ? ' away' : ''}"><div><b>${esc(p.name)}</b>${p.note ? `<small>${esc(p.note)}</small>` : ''}${p.mark && p.by ? `<small>Marked by ${esc(p.by)}</small>` : ''}${p.walkin ? `<button type="button" class="lnk" data-ros="walkout" data-id="${esc(p.walkin)}">take off the list</button>` : ''}</div><div class="rosm" role="group" aria-label="Attendance for ${esc(p.name)}">${[['present', 'Present'], ['late', 'Late'], ['absent', 'Absent']].map(([k, l]) => `<button type="button" class="rosb ${k}" data-ros="mark" data-key="${esc(x.key)}" data-p="${esc(p.id)}" data-m="${k}" aria-pressed="${p.mark === k}">${l}</button>`).join('')}</div></div>`).join('') : '';
-      return `<div class="rosses"><button type="button" class="rostop" data-ros="open" data-key="${esc(x.key)}" aria-expanded="${on}"><b>${esc(x.label)}</b><span>${esc(x.from)} to ${esc(x.to)} · ${x.marked} of ${x.expected} marked</span></button>${rows}${on ? rosWalkForm(x) : ''}</div>`; }).join('');
+      return `<div class="rosses"><button type="button" class="rostop" data-ros="open" data-key="${esc(x.key)}" aria-expanded="${on}"><b>${esc(x.label)}</b><span>${esc(x.from)} to ${esc(x.to)} · ${x.marked} of ${x.expected} marked</span></button>${rows}${on ? rosWalkForm(x) + rosRain(x, d) : ''}</div>`; }).join('');
     return `<section class="roscard">${head}${ses}</section>`;
   }
   function viewCalendar() {
@@ -5263,6 +5284,10 @@ const PW_CONFIG = {
   document.addEventListener('click', (ev) => { const t = ev.target.closest && ev.target.closest('[data-ros]'); if (!t) return; const a = t.getAttribute('data-ros');
     if (a === 'again') { ROS.err = ''; rosLoad(); render(); return; }
     if (a === 'open') { ROS.open = t.getAttribute('data-key'); ROS.walk = null; render(); return; }
+    if (a === 'rain') { ROS.rain = { key: t.getAttribute('data-key'), busy: false, err: '' }; render(); return; }
+    if (a === 'rain-no') { ROS.rain = null; render(); return; }
+    if (a === 'rain-yes' && ROS.data && ROS.rain && !ROS.rain.busy) { const R = ROS.rain; R.busy = true; R.err = ''; render();
+      api('rain/call', { date: ROS.data.date, key: R.key, outcome: 'under' }).then((o) => { ROS.rain = null; ROS.open = R.key; toast(`Rain out: ${o.makeups || 0} make-up session${o.makeups === 1 ? '' : 's'} given, ${o.told || 0} famil${o.told === 1 ? 'y' : 'ies'} told.`); rosLoad(); }, (e) => { R.busy = false; R.err = (e && e.message) || 'That did not go through. Try again.'; render(); }); return; }
     if (a === 'walk') { ROS.walk = { key: t.getAttribute('data-key'), q: '', list: [], pick: null, billing: '', busy: false, err: '' }; ROS.open = ROS.walk.key; render(); const n = document.querySelector('[data-ros-q]'); if (n) n.focus(); return; }
     if (a === 'walk-x') { ROS.walk = null; render(); return; }
     if (ROS.walk && a === 'walk-pick') { const p = (ROS.walk.list || []).find((q) => q.id === t.getAttribute('data-id')); if (p) { ROS.walk.pick = p; ROS.walk.billing = ''; ROS.walk.err = ''; } render(); return; }
@@ -5270,7 +5295,7 @@ const PW_CONFIG = {
     if (ROS.walk && a === 'walk-unpick') { ROS.walk.pick = null; ROS.walk.billing = ''; render(); return; }
     if (ROS.walk && a === 'walk-bill') { ROS.walk.billing = t.getAttribute('data-b'); ROS.walk.err = ''; render(); return; }
     if (ROS.walk && a === 'walk-add' && ROS.data) { const w = ROS.walk; if (!w.pick || !w.billing || w.busy) return; w.busy = true; w.err = ''; render();
-      api('roster/walkin', { date: ROS.data.date, key: w.key, player: w.pick.id, name: w.pick.name, billing: w.billing }).then((o) => { ROS.walk = null; ROS.open = w.key;
+      api('roster/walkin', { date: ROS.data.date, key: w.key, player: w.pick.id, name: w.pick.name, kind: w.billing }).then((o) => { ROS.walk = null; ROS.open = w.key; if (o && o.why) toast(o.why + (o.told ? ' The family was told.' : ''));
           /* App Testing, Dec 17 9:41 PM: the list waited for the roster to load again and invited a second tap. The row is drawn at once. */
           const x = ROS.data && ROS.data.sessions.find((q) => q.key === w.key); if (x && o && o.player && !x.players.some((q) => q.id === o.player)) { x.players.push({ id: o.player, name: o.name || w.pick.name, mine: false, away: false, note: 'Walk-in · ' + (o.words || '') + (o.status === 'needs_approval' ? ' · waiting for approval' : ''), mark: 'present', by: o.by || '', walkin: o.id }); x.players.sort((p1, p2) => String(p1.name).localeCompare(String(p2.name))); x.marked = x.players.filter((q) => q.mark).length; x.expected = x.players.filter((q) => !q.away).length; }
           toast((o && o.name ? o.name : 'Walk-in') + ' is on the list' + (o && o.status === 'needs_approval' ? ', waiting for approval.' : '.')); ROS.busy = false; rosLoad(); render(); },

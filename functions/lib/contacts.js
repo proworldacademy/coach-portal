@@ -196,6 +196,14 @@ async function nudge(db, opts) {
     if (s && s.slackId && !opts.dry) { if (await NOTIFY.slackDm(db, s.slackId, text)) out.dms++; else out.noSlack.push(coach); }
     else out.noSlack.push(coach);
   }
+  /* the director is flagged (owners, Dec 20, 2026: "a coach who has not written to a family that week gets a reminder and the director is flagged").
+     One message per director: the coaches of his groups who still have families to reach, with the count. */
+  out.directors = 0;
+  try { const CCAL = require('./coachcal'); const perDir = new Map();
+    for (const [coach, list] of byCoach) { if (!coach || !list.length) continue; for (const e of await CCAL.directorsOf(db, coach)) { if (!perDir.has(e)) perDir.set(e, []); perDir.get(e).push(`${coach} ${list.length}`); } }
+    for (const [email, lines] of perDir) { const text = `Weekly contact, week of ${label(week)}: these coaches still have families who have not heard from them this week: ${lines.join(' · ')}. Each coach got a reminder. The list: ${SITE}/portal#/contact`;
+      if (!opts.dry) await require('./team').direct(db, email, text); out.directors++; }
+  } catch (e) { console.error('contact nudge: directors not told', e.message); }
   const roll = Array.from(byCoach.entries()).filter(([c]) => c).sort((a, b) => b[1].length - a[1].length).map(([c, l]) => `${c} ${l.length}`).join(' · ');
   const noCoach = byCoach.get('') ? byCoach.get('').length : 0;
   const summary = `Weekly contact, week of ${label(week)}: ${out.reached} of ${out.total} families have heard from their coach. Still to reach: ${roll || 'nobody'}${noCoach ? ` · ${noCoach} with no coach` : ''}. ${SITE}/portal#/contact`;

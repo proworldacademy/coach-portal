@@ -103,6 +103,8 @@ const WALKPAY = require('./lib/walkpay');
 const promoOpts = (db) => ({ check: (code, cents) => require('./lib/promo').check(db, code, CAL.todayET(), cents), redeem: (code, info) => require('./lib/promo').redeem(db, code, CAL.todayET(), info) });
 const promoTries = new Map();
 /* the walk-in payment link (row 332): what it needs from the roster, Stripe, the mail and the texts */
+/* a late make-up request: who is told (lib/makeupreq.js) */
+function mkrDeps(db) { return { tell: (email, text) => TEAM.direct(db, email, text), tellDesk: (text) => NOTIFY.slack(db, 'desk', '*Make-up request*', [text]), tellFamily: (email, m) => schedDeps(db).tellFamily(email, m) }; }
 function walkDeps(db, stripe) {
   return {
     contact: async (w) => { if (!w || w.guest || !w.pid) return {}; const [p, c, m] = await Promise.all([db.doc('players/' + w.pid).get(), db.doc(`players/${w.pid}/private/contact`).get(), db.doc(`players/${w.pid}/private/sms`).get()]); const pl = p.exists ? (p.data() || {}) : {}; const ct = c.exists ? (c.data() || {}) : {}; const sm = m.exists ? (m.data() || {}) : {};
@@ -353,6 +355,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /family/request') {
         const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email);
         const out = await FAMILY.request(ctx.db, who, b, players);
+        /* a make-up request goes to the director of the program at once (owners, Dec 20, 2026; lib/makeupreq.js, Coaches and Admin lane) */
+        if (out.kind === 'makeup' && out.id) { try { await require('./lib/makeupreq').route(ctx.db, out.id, mkrDeps(ctx.db)); } catch (e) { logger.warn('make-up request not routed', { message: e && e.message }); } }
         logger.info('family request', { by: who.email, kind: out.kind, id: out.id });
         return send(res, 200, out);
       }
@@ -397,7 +401,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         const at = await FAMILY.attendance(ctx.db, [pl], mo + '-15'); return send(res, 200, { month: mo, attendance: at[pl.id] }); }
       /* R-051: the monthly happiness check, one tap from Home. A member of the team looking at a family's page cannot answer for it. */
       if (route === 'POST /family/happy') { if (acting) return send(res, 403, { error: 'viewing', message: 'Only the family answers this.' }); const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const mine = (players || []).filter((p) => p.status !== 'finished'); if (!mine.length) return send(res, 404, { error: 'player', message: 'This is for families who train with us.' });
-        const hc = who.name ? null : await CLIENT.get(ctx.db, who.email); return send(res, 200, await HAPPY.save(ctx.db, { email: who.email, name: who.name || (hc && hc.name) || '' }, CAL.todayET(), b, mine.map((p) => ({ id: p.id, name: p.name, program: (p.enroll && (p.enroll.programShort || p.enroll.programName)) || p.groupLabel || '', coach: p.coach || '' })), { tellDesk: (text) => NOTIFY.slack(ctx.db, 'desk', '*Monthly check* — a low score', [text]) })); }
+        const hc = who.name ? null : await CLIENT.get(ctx.db, who.email); return send(res, 200, await HAPPY.save(ctx.db, { email: who.email, name: who.name || (hc && hc.name) || '' }, CAL.todayET(), b, mine.map((p) => ({ id: p.id, name: p.name, program: (p.enroll && (p.enroll.programShort || p.enroll.programName)) || p.groupLabel || '', coach: p.coach || '' })), { tellDesk: (text) => NOTIFY.slack(ctx.db, 'desk', '*Monthly check* — a low score', [text]), tellDirectors: async (coaches, text) => { const to = new Set(); for (const c of coaches) (await COACHCAL.directorsOf(ctx.db, c)).forEach((e) => to.add(e)); for (const e of to) await TEAM.direct(ctx.db, e, text); } })); }
       if (route === 'POST /family/care') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const pl = (players || []).find((x) => x.id === S.clean(b.player, 60)); if (!pl) return send(res, 404, { error: 'player', message: 'Which player?' }); if (b.save === true) { const c = await CARE.save(ctx.db, pl.id, b.care); logger.info('family care saved', { by: who.email, player: pl.id }); return send(res, 200, { ok: true, care: c }); } return send(res, 200, { ok: true, care: await CARE.read(ctx.db, pl.id) }); }
       if (route === 'POST /family/people') { const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const out = await FAMILY.people(ctx.db, who, b, players); logger.info('family people', { by: who.email, player: S.clean(b.player, 60), n: out.people.length }); return send(res, 200, out); }
       if (route === 'POST /family/days' || route === 'POST /family/chat' || route === 'POST /family/message') {
@@ -531,6 +535,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/coachchange/recent') return send(res, 200, await require('./lib/coachchange').recent(ctx.db, who, b));
       if (route === 'POST /coach/coachchange/notify') { const out = await require('./lib/coachchange').setNotify(ctx.db, who, b); logger.info('coach change notices switch', { by: who.email, on: out.on }); return send(res, 200, out); }
       /* R-028 My players: the caller's own players with plan, days, sessions left and the parent to call. No money fields. */
+      if (route === 'POST /coach/makeup/requests') return send(res, 200, await require('./lib/makeupreq').list(ctx.db, who));
+      if (route === 'POST /coach/makeup/decide') { const out = await require('./lib/makeupreq').decide(ctx.db, who, b, mkrDeps(ctx.db)); logger.info('make-up request answered', { by: who.email, id: S.clean(b.id, 80), approved: out.approved, as: out.by }); return send(res, 200, out); }
       if (route === 'POST /coach/myplayers') return send(res, 200, await require('./lib/myplayers').list(ctx.db, who));
       /* R-040: the weekly note from the assigned coach (worked on / a win / next). The family is told only once the owners switch that on. */
       /* R-041: the monthly quick follow-up per child, logged by the coach in one line */
@@ -554,7 +560,12 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/weeknotes/overview') { if (!(who.owner || who.admin || who.director)) throw S.err(403, 'director', 'Directors and owners only.'); return send(res, 200, await require('./lib/weeknote').overview(ctx.db, CAL.todayET())); }
       if (route === 'POST /coach/weeknotes/notify') { const out = await require('./lib/weeknote').setNotify(ctx.db, who, b); logger.info('weekly notes to families switch', { by: who.email, on: out.on }); return send(res, 200, out); }
       if (route === 'POST /coach/roster/search') return send(res, 200, await ATTEND.search(ctx.db, who, b));
-      if (route === 'POST /coach/roster/walkin') { const out = await ATTEND.walkin(ctx.db, who, b); if (out.billing === 'dropin') { try { const pl = await WALKPAY.prepare(ctx.db, out.id, walkDeps(ctx.db, S.stripeFor(key))); out.pay = { card: pl.card, cardWords: pl.cardWords, sent: pl.sent, amount: pl.amount }; } catch (e) { logger.warn('walk-in link not made', { message: e && e.message }); } } logger.info('roster walk-in', { by: who.email, player: out.player, billing: out.billing }); return send(res, 200, out); }
+      if (route === 'POST /coach/roster/walkin') { const out = await ATTEND.walkin(ctx.db, who, b, { tellDesk: (text) => NOTIFY.slack(ctx.db, 'desk', '*Try-out*', [text]) });
+        /* a day swap (owners, Dec 20, 2026): no charge, and the family gets a notice that shows the drop-in price */
+        if (out.billing === 'swap') { try { const wd = walkDeps(ctx.db, S.stripeFor(key)); const c = await wd.contact({ pid: out.player }); const d = WALKPAY.dropinOf(c.program, out.session); const short = String(out.name || '').split(' ')[0] || 'Your player';
+          const said = `${short} trained today in ${out.session} ${out.from}, a day that is not on the plan. We swapped the day, no charge (swap ${out.swapNo} of ${ATTEND.SWAPS_A_MONTH} this month). After ${ATTEND.SWAPS_A_MONTH} swaps in a month an extra day is a drop-in${d ? ', $' + d.price : ''}.`;
+          if (c.email) { await wd.tell(String(c.email).trim().toLowerCase(), { title: 'Day swapped, no charge', body: said, url: '/family', tag: 'swap' }); out.told = true; } } catch (e) { logger.warn('swap notice not sent', { message: e && e.message }); } }
+        if (out.billing === 'dropin') { try { const pl = await WALKPAY.prepare(ctx.db, out.id, walkDeps(ctx.db, S.stripeFor(key))); out.pay = { card: pl.card, cardWords: pl.cardWords, sent: pl.sent, amount: pl.amount }; } catch (e) { logger.warn('walk-in link not made', { message: e && e.message }); } } logger.info('roster walk-in', { by: who.email, player: out.player, billing: out.billing }); return send(res, 200, out); }
       if (route === 'POST /coach/roster/walkout') { const out = await ATTEND.walkout(ctx.db, who, b); logger.info('roster walk-in removed', { by: who.email, id: out.id }); return send(res, 200, out); }
       if (route === 'POST /coach/roster/mark') { const out = await ATTEND.mark(ctx.db, who, b); logger.info('roster mark', { by: who.email, player: out.player, mark: out.mark || 'cleared' }); return send(res, 200, out); }
       if (route === 'POST /coach/rain/sessions') { const r = await SCHED.rainSessions(ctx.db, S.clean(b.date, 12)); return send(res, 200, { date: r.date, sessions: r.sessions, outcomes: SCHED.RAIN_OUT }); }
@@ -1191,6 +1202,11 @@ exports.parentNotices = onSchedule({ schedule: '*/10 * * * *', timeZone: CAL.TZ,
 exports.contactSync = onSchedule({ schedule: '17 7-21/2 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 300, memory: '256MiB' }, async () => {
   try { const out = await CONTACTS.sync(DB.get(), { log: (l) => logger.info(l) }); logger.info('contactSync', out); }
   catch (e) { logger.error('contactSync failed', { message: e.message }); }
+});
+// 7:05 every morning: a late make-up request no director answered overnight goes to Admin (owners, Dec 20, 2026)
+exports.makeupOvernight = onSchedule({ schedule: '5 7 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  try { const out = await require('./lib/makeupreq').overnight(DB.get(), mkrDeps(DB.get())); logger.info('makeupOvernight', out); }
+  catch (e) { logger.error('makeupOvernight failed', { message: e.message }); }
 });
 // Friday late morning: each coach hears on Slack which families still have not heard from them this week; the coaches' channel gets the roll-up
 exports.contactNudge = onSchedule({ schedule: '31 11 * * 5', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 120, memory: '256MiB' }, async () => {
