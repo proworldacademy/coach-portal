@@ -444,8 +444,8 @@ test('Not coming says what the family got, keeps the reason, tells the family; u
   // in time: one credit, to use by the end of the month; the reason goes to the desk, the notice to the family
   const a = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'away', date: '2026-12-03', reason: 'sick', note: 'Fever since last night' }, players, opts);
   assert.deepEqual(a.credits, [{ month: '2026-12', n: 1, until: '2026-12-31' }]);
-  assert.match(a.said, /Mia R\. won't be at Thu Dec 3, 4:00–5:30 PM\. 1 make-up credit added, use by Dec 31\./);
-  assert.equal(told.length, 1); assert.equal(told[0].email, who.email); assert.match(told[0].m.push.body, /1 make-up credit added/); assert.match(told[0].m.text, /Coming after all/);
+  assert.match(a.said, /Mia R\. won't be at Thu Dec 3, 4:00–5:30 PM\. 1 make-up added, use by Dec 31\./);
+  assert.equal(told.length, 1); assert.equal(told[0].email, who.email); assert.match(told[0].m.push.body, /1 make-up added/); assert.match(told[0].m.text, /Coming after all/);
   assert.equal((await db.doc('familyDays/as-mia-r_2026-12-03').get()).data().reason, 'sick');
   assert.ok(sent.some((x) => /desk/.test(x.url) && /Reason: Sick/.test(JSON.stringify(x.body)) && /Fever since last night/.test(JSON.stringify(x.body))));
   // after 6 PM the day before: marked, and the make-up is kept all the same (owners, Dec 20, 2026)
@@ -541,7 +541,7 @@ test('credits the academy gives (brief 2C, 2D, Dec 17): a rain out gives a make-
   const g = await FAMILY.grantCredit(db, mia, { source: 'admin', reason: 'A week of illness', by: 'owner@example.com', key: 'k1' }); assert.equal(g.fresh, true);
   assert.equal((await FAMILY.creditsOf(db, 'as-mia-r')).length, before + 1);
   const sent = []; const rem = await FAMILY.creditReminders(db, today, async (email, m) => sent.push({ email, m }), { only: ['as-mia-r'], emailOf: () => who.email });
-  assert.equal(rem.told.length, 1); assert.match(sent[0].m.push.body, /make-up credits? to use by /);
+  assert.equal(rem.told.length, 1); assert.match(sent[0].m.push.body, /make-ups? to use by /);
   const again = await FAMILY.creditReminders(db, today, async (email, m) => sent.push({ email, m }), { only: ['as-mia-r'], emailOf: () => who.email }); assert.equal(again.told.length, 0);
 });
 

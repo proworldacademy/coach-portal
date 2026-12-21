@@ -858,7 +858,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* Test tools (plan row R-037, Dec 16, 2026). Only a plan of the Tester Program; a real family's plan is refused.
          renew: charge the next period now (the cycle restarts today), so a renewal is seen in a minute instead of a month.
          fail:  take every saved card off that test family, so the next charge really fails and the late chain runs; the family adds a card again to recover. */
-      /* Test tool (Dec 17, 2026): the training days of a Tester Program plan, so the fixed-days flows (make-up credit, make-up day) can be
+      /* Test tool (Dec 17, 2026): the training days of a Tester Program plan, so the fixed-days flows (make-up, make-up day) can be
          tested without a new payment. Tester plans only; the plan's own record and the player's days change together; the price does not. */
       if (route === 'POST /admin/test/days') {
         if (!who.owner) throw S.err(403, 'owner', 'Owners only.');
@@ -989,7 +989,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         logger.info('family request done', { id: d.id, by: who.email, kind: r.kind });
         return send(res, 200, { ok: true });
       }
-      /* Admin adds a make-up credit by hand, with a reason (brief 2C, R-030): same-month rule, the family is told, the reason is kept. */
+      /* Admin adds a make-up by hand, with a reason (brief 2C, R-030): same-month rule, the family is told, the reason is kept. */
       if (route === 'POST /admin/credit') {
         if (!(who.owner || who.admin || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.');
         const reason = S.clean(b.reason, 300); if (!reason) throw S.err(400, 'reason', 'Write the reason.');
@@ -997,8 +997,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         const p = Object.assign({ id: snap.id }, snap.data() || {});
         const g = await FAMILY.grantCredit(ctx.db, p, { source: 'admin', reason, by: who.email });
         let email = ''; try { const c = await ctx.db.doc(`players/${p.id}/private/contact`).get(); email = String((c.exists && (c.data() || {}).email) || '').trim().toLowerCase(); } catch (e) { email = ''; }
-        const short = ROSTER.shortName(p.name); const until = CAL.MONTHS[CAL.parts(g.until).m].slice(0, 3) + ' ' + CAL.parts(g.until).d; const said = `${short} got 1 make-up credit from the academy, use by ${until}. Open the app and tap Book now.`;
-        if (email) { try { await schedDeps(ctx.db).tellFamily(email, { subject: `ProWorld: a make-up credit for ${short}`, text: `${said}\n\nProWorld Academy`, push: { title: '1 make-up credit added', body: said, url: '/family', tag: 'credit-' + p.id } }); } catch (e) { /* the credit is on the account */ } }
+        const short = ROSTER.shortName(p.name); const until = CAL.MONTHS[CAL.parts(g.until).m].slice(0, 3) + ' ' + CAL.parts(g.until).d; const said = `${short} got 1 make-up from the academy, use by ${until}. Open the app and tap Book now.`;
+        if (email) { try { await schedDeps(ctx.db).tellFamily(email, { subject: `ProWorld: a make-up for ${short}`, text: `${said}\n\nProWorld Academy`, push: { title: '1 make-up added', body: said, url: '/family', tag: 'credit-' + p.id } }); } catch (e) { /* the credit is on the account */ } }
         logger.info('credit added by hand', { by: who.email, player: p.id });
         return send(res, 200, { ok: true, until: g.until, told: !!email });
       }
@@ -1156,7 +1156,7 @@ exports.dailyBilling = onSchedule({ schedule: '5 5 * * *', timeZone: CAL.TZ, reg
   let roster = { checked: 0, updated: [], finished: [] };
   try { roster = await ROSTER.syncSubscriptions(ctx.db, (await ADMIN.overview(stripe)).subscriptions, { log }); } catch (e) { logger.error('roster sync failed', { message: e.message }); }
   if (plans.created.length || plans.recorded.length || plans.errors.length) logger.info('dailyBilling plans', plans);
-  /* the 25th: one reminder for every make-up credit not used yet this month (brief 2C) */
+  /* the 25th: one reminder for every make-up not used yet this month (brief 2C) */
   try { const r = await FAMILY.weekReminders(ctx.db, today, schedDeps(ctx.db).tellFamily); if (r.checked) logger.info('week reminders', { checked: r.checked, told: r.told.length }); } catch (e) { logger.error('week reminders failed', { message: e.message }); }
   if (CAL.parts(today).d === 25) { try { const r = await FAMILY.creditReminders(ctx.db, today, schedDeps(ctx.db).tellFamily); logger.info('credit reminders', { checked: r.checked, told: r.told.length }); } catch (e) { logger.error('credit reminders failed', { message: e.message }); } }
   logger.info('dailyBilling done', { today, mode: ctx.mode, plans: { checked: plans.checked, created: plans.created.length, recorded: plans.recorded.length, errors: plans.errors.length }, credits: { checked: credits.checked, credited: credits.credited.length, paused: credits.paused.length, told: credits.told, errors: credits.errors.length }, late: { checked: late.checked, failed: late.failed.length, lateFees: late.lateFees.length, holds: late.holds.length, cancelled: late.cancelled.length, errors: late.errors.length }, holds: { checked: holds.checked, released: holds.released.length, errors: holds.errors.length }, roster: { checked: roster.checked, updated: roster.updated.length, finished: roster.finished.length } });
