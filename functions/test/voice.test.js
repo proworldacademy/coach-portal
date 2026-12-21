@@ -34,7 +34,7 @@ test('a person with no number, or a bad number, places no call', async () => {
   assert.ok(!/<Dial/.test(await VOICE.twiml(seed(), KEY, { From: 'client:gone_example_test', To: '+15615550142' })));
 });
 test('a call in rings the app of the person who has that number', async () => {
-  assert.match(await VOICE.twiml(seed(), KEY, { From: '+15615550142', To: '+15615550100' }), /<Client>lee_example_test<\/Client>/);
+  assert.match(await VOICE.twiml(seed(), KEY, { From: '+15615550142', To: '+15615550100' }), /<Client><Identity>lee_example_test<\/Identity><Parameter name="who" value="\+15615550142"\/><\/Client>/);
   assert.ok(!/<Client>/.test(await VOICE.twiml(seed(), KEY, { From: '+15615550142', To: '+15615550199' })));   // switched-off person
 });
 test('a wrong address gets nothing', async () => {
