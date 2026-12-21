@@ -545,6 +545,10 @@ test('private prices (owners, Dec 20): Petr 150, Xavier 150, Ginella 120, Livia 
   assert.equal(usd('Livia Pett'), 120); assert.equal(usd('Livia'), 120);
   assert.equal(usd('Coach Test'), 10); assert.equal(usd('Kam Taub'), 100); assert.equal(usd('Mauri P.'), 120);
   assert.ok(rules.privates.by_coach.some((x) => x.test === true), 'the test entry stays');
+  const CAT = require('../lib/catalog'); const tier = (n) => (CAT.PROS.find((x) => x.name === n) || {}).tier;
+  assert.equal(tier('Petr Pavlu'), 'TIER 150'); assert.equal(tier('Xavier Proulx'), 'TIER 150'); assert.equal(tier('Ginella'), 'TIER 120'); assert.equal(tier('Livia Pett'), 'TIER 120');
+  assert.equal(tier('Antonio Torri'), 'TEST $1', 'Antonio Torri stays at the $1 test price until the owners say');
+  const adminPage = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8'); for (const t of ["{name:'Petr Pavlu',tier:'TIER 150'}", "{name:'Livia Pett',tier:'TIER 120'}", "{name:'Antonio Torri',tier:'TEST $1'}"]) assert.ok(adminPage.includes(t), t);
 });
 
 test('the director is flagged (owners, Dec 20): the weekly contact reminder names his coaches; an unhappy and a very happy monthly answer reach him once', async () => {
