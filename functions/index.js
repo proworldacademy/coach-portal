@@ -738,6 +738,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /admin/coachalerts/link') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await LESSONS.linkSlack(ctx.db)); }
       // the weekly contact tracker (Nov 2): JustCall → ticks, the Friday reminder, who has a JustCall seat — directors and owners
       if (route === 'POST /admin/contacts/sync') { if (!who.director) throw S.err(403, 'director', 'Directors and owners only.'); const out = await CONTACTS.sync(ctx.db, { log }); logger.info('contacts sync', Object.assign({ by: who.email }, out)); return send(res, 200, out); }
+      /* owners only: what the AI would flag from the chats right now; dry by default, nothing is sent and nothing is kept */
+      if (route === 'POST /admin/chatmood/run') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); const out = await require('./lib/chatmood').run(ctx.db, { dry: b.send !== true, tell: (email, text) => TEAM.direct(ctx.db, email, text), tellDesk: (text) => NOTIFY.slack(ctx.db, 'desk', '*Family mood* — from the chats', [text]) }); logger.info('chat mood run', { by: who.email, send: b.send === true, read: out.read }); return send(res, 200, out); }
       if (route === 'POST /admin/contacts/nudge') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await CONTACTS.nudge(ctx.db, { dry: b.dry === true })); }
       if (route === 'GET /admin/contacts/justcall') { if (!who.director) throw S.err(403, 'director', 'Directors and owners only.'); return send(res, 200, await CONTACTS.justcallUsers(ctx.db)); }
       // what families booked from their calendar and is not on a court yet; parent news (Nov 19, 2026)
@@ -1222,6 +1224,11 @@ exports.parentNotices = onSchedule({ schedule: '*/10 * * * *', timeZone: CAL.TZ,
 exports.contactSync = onSchedule({ schedule: '17 7-21/2 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 300, memory: '256MiB' }, async () => {
   try { const out = await CONTACTS.sync(DB.get(), { log: (l) => logger.info(l) }); logger.info('contactSync', out); }
   catch (e) { logger.error('contactSync failed', { message: e.message }); }
+});
+// 8:40 every evening: the AI reads the day's chats between parents and coaches and tells the director about an unhappy and a very happy family (owner, Dec 20, 2026)
+exports.chatMood = onSchedule({ schedule: '40 20 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 300, memory: '512MiB' }, async () => {
+  try { const db = DB.get(); const out = await require('./lib/chatmood').run(db, { tell: (email, text) => TEAM.direct(db, email, text), tellDesk: (text) => NOTIFY.slack(db, 'desk', '*Family mood* — from the chats', [text]) }); logger.info('chatMood', { read: out.read, unhappy: out.unhappy, veryHappy: out.veryHappy, told: out.told }); }
+  catch (e) { logger.error('chatMood failed', { message: e.message }); }
 });
 // 7:05 every morning: a late make-up request no director answered overnight goes to Admin (owners, Dec 20, 2026)
 exports.makeupOvernight = onSchedule({ schedule: '5 7 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 120, memory: '256MiB' }, async () => {
