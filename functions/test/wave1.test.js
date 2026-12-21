@@ -706,3 +706,39 @@ test('Clients waiting (owners\' call, Dec 21): the engine reads Olivia\'s list w
   assert.ok(h.indexOf('id="wait-sec"') < h.indexOf('id="ai-sec"'));
   W._useFetch((...a) => fetch(...a)); W._reset();
 });
+
+test('the phone inside the app (owners\' call, Dec 21): a call ends in the call log, an answered call ticks the week, a missed family call tells the coach; the page stays out of the way until a number is given', async () => {
+  const { fakeDb } = require('./fake-db'); const V = require('../lib/voice'); require('../lib/coachcal')._reset();
+  const KEY = 'h'.repeat(48); const NOW = Date.parse('2026-12-22T15:00:00Z');
+  const db = fakeDb({
+    'settings/twilio': { accountSid: 'AC' + '0'.repeat(32), keySid: 'SK' + '1'.repeat(32), keySecret: 's'.repeat(32), appSid: 'APx', hookKey: KEY },
+    'staff/kim@x.test': { name: 'Kim Coach', active: true, role: 'coach', coachAs: 'Kim', voiceNumber: '+17545550100' },
+    'players/a': { name: 'Ana A', status: 'active', coach: 'Kim', group: 'u10' }, 'players/a/private/contact': { phone: '(561) 555-0142' },
+    'players/z': { name: 'Zed Z', status: 'active', coach: 'Lee' }, 'players/z/private/contact': { phone: '561-555-0142' }
+  });
+  await assert.rejects(V.done(db, 'wrong', {}, {}), (e) => e.code === 'key'); await assert.rejects(V.twiml(db, 'x'.repeat(48), {}), (e) => e.code === 'key');
+  // the coach calls a family from the app: her own number shows, and Twilio is told where to report the end
+  const out = await V.twiml(db, KEY, { From: 'client:kim_x_test', To: '+15615550142' });
+  assert.match(out, /<Dial callerId="\+17545550100" answerOnBridge="true" action="[^"]*\/api\/voice\/done\/h{48}\?d=out&amp;c=kim_x_test" method="POST"><Number>\+15615550142<\/Number>/);
+  // a family calls her number: her app rings with the player's name, and her phone gets a push
+  const rung = []; const inc = await V.twiml(db, KEY, { From: '+15615550142', To: '+17545550100' }, { ring: async (e, l) => rung.push([e, l]) });
+  assert.match(inc, /<Client><Identity>kim_x_test<\/Identity><Parameter name="who" value="Family of Ana A and Zed Z"\/><\/Client>/); assert.match(inc, /action="[^"]*d=in&amp;c=kim_x_test"/); assert.deepEqual(rung, [['kim@x.test', 'Family of Ana A and Zed Z']]);
+  assert.match(await V.twiml(db, KEY, { From: '+15615550142', To: '+19995550000' }), /This line is not in use/);
+  // an answered call out: logged, and the week is ticked for HER player on that number only
+  const x1 = await V.done(db, KEY, { d: 'out', c: 'kim_x_test' }, { CallSid: 'CA111', DialCallStatus: 'completed', DialCallDuration: '185', To: '+15615550142' }, { now: NOW });
+  assert.equal(x1, '<?xml version="1.0" encoding="UTF-8"?><Response/>');
+  const log = (await db.doc('callLog/CA111').get()).data(); assert.equal(log.dir, 'out'); assert.equal(log.coach, 'kim@x.test'); assert.equal(log.status, 'answered'); assert.equal(log.secs, 185); assert.deepEqual(log.players.map((p) => p.id).sort(), ['a', 'z']);
+  const week = require('../lib/contacts').weekOf('2026-12-22'); const tick = (await db.doc('contacts/a_' + week).get()).data(); assert.equal(tick.done, true); assert.equal(tick.how, 'call'); assert.equal(tick.source, 'app'); assert.equal(tick.byEmail, 'kim@x.test');
+  assert.equal((await db.doc('contacts/z_' + week).get()).exists, false, 'another coach\'s player is not ticked');
+  // a 5-second pick-up is not a conversation; no answer on a family's call: one line to the family, a missed call to the coach
+  await V.done(db, KEY, { d: 'out', c: 'kim_x_test' }, { CallSid: 'CA112', DialCallStatus: 'completed', DialCallDuration: '5', To: '+15615550142' }, { now: NOW });
+  const missed = []; const x2 = await V.done(db, KEY, { d: 'in', c: 'kim_x_test' }, { CallSid: 'CA113', DialCallStatus: 'no-answer', From: '+15615550142' }, { now: NOW, missed: async (e, t) => missed.push([e, t]) });
+  assert.match(x2, /<Say>Your coach cannot pick up right now/); assert.deepEqual(missed, [['kim@x.test', 'Family of Ana A and Zed Z called your ProWorld line and nobody picked up.']]);
+  const mine = await V.recent(db, { email: 'kim@x.test' }); assert.equal(mine.calls.length, 3); assert.equal((await V.recent(db, { email: 'lee@x.test' })).calls.length, 0);
+  // the page
+  const sp = fs.readFileSync(path.join(__dirname, '..', '..', 'shared', 'softphone.js'), 'utf8');
+  for (const s of ['"/api/voice/token"', '!j.ready || !j.canCall || !j.token', "a[href^=\"tel:\"]", 'if (!P.ready) return;', 'data-ph="\' + k', 'call.accept()', 'P.call.mute(P.muted)', 'tokenWillExpire']) assert.ok(sp.includes(s), s);
+  assert.ok(!/keySecret|accountSid|authToken/i.test(sp), 'no key in the page'); assert.ok(fs.existsSync(path.join(__dirname, '..', '..', 'shared', 'vendor', 'twilio-voice-2.19.2.min.js')));
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8').includes('<script src="/shared/softphone.js" defer></script>'));
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); for (const s of ["route.startsWith('POST /voice/done/')", "'GET /voice/calls'", "tag: 'call'"]) assert.ok(idx.includes(s), s);
+});

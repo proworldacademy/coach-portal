@@ -584,10 +584,17 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
 
     if (route.startsWith('POST /voice/twiml/')) {
       // Twilio asks what to do with a call (Nov 17): the secret is in the address, as with the team hook; the answer is TwiML, not JSON
-      const out = await VOICE.twiml(ctx.db, route.slice('POST /voice/twiml/'.length), req.body || {});
+      const out = await VOICE.twiml(ctx.db, route.slice('POST /voice/twiml/'.length), req.body || {}, { ring: (email, label) => PUSH.send(ctx.db, [email], { title: 'Call: ' + String(label).slice(0, 60), body: 'A family is calling your ProWorld line. Open the app to answer.', url: '/portal', tag: 'call' }) });
       logger.info('voice call', { from: String((req.body || {}).From || '').startsWith('client:') ? 'app' : 'outside' });
       res.status(200).set('Cache-Control', 'no-store').set('Content-Type', 'text/xml; charset=utf-8').send(out); return;
     }
+    if (route.startsWith('POST /voice/done/')) {
+      // Twilio says how a call ended (Dec 21, 2026): the same secret address; kept in callLog, an answered call ticks the week's contact
+      const out = await VOICE.done(ctx.db, route.slice('POST /voice/done/'.length), req.query || {}, req.body || {}, { missed: async (email, text) => { try { await TEAM.direct(ctx.db, email, text); } catch (e) { /* the log has it */ } } });
+      logger.info('voice call ended', { dir: String((req.query || {}).d || ''), status: String((req.body || {}).DialCallStatus || '') });
+      res.status(200).set('Cache-Control', 'no-store').set('Content-Type', 'text/xml; charset=utf-8').send(out); return;
+    }
+    if (route === 'GET /voice/calls') { const who = await ADMIN.requireTeam(req); return send(res, 200, await VOICE.recent(ctx.db, who)); }
     if (route === 'GET /voice/token') { const who = await ADMIN.requireTeam(req); return send(res, 200, await VOICE.token(ctx.db, who)); }
     if (route.startsWith('POST /team/hook/')) {
       // the same door with the secret in the address, the way Slack's own "incoming webhook" works: a system that can only be given a
