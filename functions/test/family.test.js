@@ -781,3 +781,18 @@ test('make-ups (owners, Dec 20, 2026): a family books one by itself until 6 PM t
   assert.ok(src.includes("(r.kind === 'makeup' && who.director)"), 'a director may approve a make-up request'); assert.ok(src.includes("title: 'Make-up approved'"));
   assert.ok(src.includes("require('./lib/makeupreq').route(ctx.db, o.id, mkrDeps(ctx.db))"), 'an asked make-up goes to the director at once'); assert.ok(src.includes('out.booked = true'), 'a director\'s yes books the day');
 });
+
+test('a package about to run out: one reminder 30 days before and one 7 days before, only while sessions are left (owners, Dec 20, 2026)', async () => {
+  const db = fakeDb(seedRoster()); const at = Date.parse('2026-10-01T15:00:00Z');                     // good until Dec 30, 2026
+  await db.doc('players/ft-liam-r').set({ enroll: { kind: 'pack', program: 'tester' }, purchases: [{ at, kind: 'pack', sessions: 4, program: 'tester' }] }, { merge: true });
+  const sent = []; const tell = async (email, m) => sent.push({ email, m }); const o = { only: ['ft-liam-r'], emailOf: () => 'parent@example.com' };
+  assert.equal((await FAMILY.packReminders(db, '2026-11-20', tell, o)).told.length, 0, 'more than 30 days: quiet');
+  const a = await FAMILY.packReminders(db, '2026-11-30', tell, o); assert.equal(a.told.length, 1); assert.equal(a.told[0].mark, 30);
+  assert.match(sent[0].m.text, /has 4 sessions left in the package\. The package runs out on .*Dec 30/);
+  assert.equal(sent[0].m.push.tag, 'pack-ft-liam-r');
+  assert.equal((await FAMILY.packReminders(db, '2026-12-05', tell, o)).told.length, 0, 'not twice for the same mark');
+  const b = await FAMILY.packReminders(db, '2026-12-23', tell, o); assert.equal(b.told.length, 1); assert.equal(b.told[0].mark, 7);
+  assert.equal((await FAMILY.packReminders(db, '2026-12-24', tell, o)).told.length, 0);
+  assert.equal((await FAMILY.packReminders(db, '2026-12-31', tell, o)).told.length, 0, 'run out: nothing to remind');
+  assert.equal(sent.length, 2);
+});

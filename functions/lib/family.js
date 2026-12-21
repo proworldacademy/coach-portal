@@ -388,6 +388,29 @@ async function creditReminders(db, today, tell, o) {
   }
   return out;
 }
+/* A package about to run out (owners, Dec 20, 2026): "remind before anything expires", 30 days and 7 days before. One reminder for
+   each mark and each package end date, only while sessions are left. `only` limits it to some players (tests). A reminder asked for
+   late (a package bought with less than 30 days left cannot happen; a missed night can) is still sent once, on the next night. */
+const PACK_MARKS = [30, 7];
+async function packReminders(db, today, tell, o) {
+  o = o || {}; today = today || CAL.todayET(); const out = { checked: 0, told: [] };
+  let feed = { players: [] }; try { feed = await require('./feed').roster(db); } catch (e) { feed = { players: [] }; }
+  const mail = new Map((feed.players || []).map((x) => [x.id, String((x.parent && x.parent.email) || '').trim().toLowerCase()]));
+  let docs = []; try { docs = (await db.collection('players').get()).docs; } catch (e) { docs = []; }
+  for (const d of docs) {
+    const p = Object.assign({ id: d.id }, d.data() || {}); if (o.only && !o.only.includes(p.id)) continue;
+    if (!(Array.isArray(p.purchases) && p.purchases.some((x) => x && x.kind === 'pack'))) continue; out.checked++;
+    let pk = null; try { pk = await packOf(db, p, today); } catch (e) { pk = null; }
+    if (!pk || !(pk.left > 0) || !pk.expires) continue;
+    const mark = PACK_MARKS.slice().reverse().find((n) => CAL.addDays(today, n) >= pk.expires); if (!mark) continue;      // 7 first: the closest mark reached
+    const key = `familyCredits/_packrem_${p.id}_${pk.expires}_${mark}`; if ((await db.doc(key).get()).exists) continue;
+    const short = ROSTER.shortName(p.name); const email = (o.emailOf && o.emailOf(p.id)) || mail.get(p.id) || '';
+    const n = pk.left + ' session' + (pk.left === 1 ? '' : 's'); const last = pk.expires === today ? 'today' : 'on ' + sayDay(pk.expires);
+    await tellOne({ tell }, email, `${short}: ${n} left in the package`, `${short} has ${n} left in the package. The package runs out ${last}, and sessions not used by then are gone. Open the app and book ${pk.left === 1 ? 'it' : 'them'}.`, 'pack-' + p.id);
+    await db.doc(key).set({ at: Date.now(), left: pk.left, expires: pk.expires, mark, kind: 'reminder' }); out.told.push({ player: p.id, left: pk.left, expires: pk.expires, mark, email: !!email });
+  }
+  return out;
+}
 /* The make-up picker (Dec 17, 2026, brief 2B): every session of the player's own program with a free spot, from now to the end of the
    month, not only the usual days. A session's room is settings/capacity (set in Admin): { groups: { <group>: n }, default: n }; with no
    number on file a session is open. Who is expected: the group's active players who train that weekday, less the ones marked away,
@@ -1008,4 +1031,4 @@ async function customRequest(db, body) {
   return { ok: true, id: ref.id };
 }
 
-module.exports = { inTimeToBook, weekFor, capacityOf, idsByParent, forgetParents, packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { inTimeToBook, weekFor, capacityOf, idsByParent, forgetParents, packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, packReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
