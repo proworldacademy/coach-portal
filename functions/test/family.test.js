@@ -771,7 +771,7 @@ test('make-ups (owners, Dec 20, 2026): a family books one by itself until 6 PM t
   const day = (await db.doc('familyDays/as-mia-r_2026-12-09').get()); assert.ok(!day.exists || day.data().kind !== 'makeup', 'nothing is booked yet');
   const reqs = (await db.collection('familyRequests').get()).docs.map((d) => Object.assign({ id: d.id }, d.data())).filter((r) => r.kind === 'makeup');
   assert.equal(reqs.length, 1); assert.equal(reqs[0].when, '2026-12-09'); assert.equal(reqs[0].player, 'as-mia-r'); assert.equal(reqs[0].state, 'open'); assert.match(reqs[0].text, /after 6 PM the day before/);
-  assert.ok(sent.some((x) => /desk/.test(x.url) && /Make-up asked/.test(JSON.stringify(x.body))));
+  assert.equal(reqs[0].date, '2026-12-09'); assert.equal(reqs[0].late, true);   // the fields lib/makeupreq.js routes on: the director is told by the route
   const again = await FAMILY.days(db, who, { player: 'as-mia-r', action: 'makeup', date: '2026-12-09' }, players, { today: '2026-12-08', hour: 20 });
   assert.equal(again.id, late.id); assert.equal((await db.collection('familyRequests').get()).docs.filter((d) => d.data().kind === 'makeup').length, 1);
   /* the approval (the route passes approved: true): the same checks, and the day is booked */
@@ -779,4 +779,5 @@ test('make-ups (owners, Dec 20, 2026): a family books one by itself until 6 PM t
   assert.deepEqual(ok.dates, ['2026-12-09']); assert.equal((await db.doc('familyDays/as-mia-r_2026-12-09').get()).data().kind, 'makeup');
   const src = require('fs').readFileSync(require('path').join(__dirname, '../index.js'), 'utf8');
   assert.ok(src.includes("(r.kind === 'makeup' && who.director)"), 'a director may approve a make-up request'); assert.ok(src.includes("title: 'Make-up approved'"));
+  assert.ok(src.includes("require('./lib/makeupreq').route(ctx.db, o.id, mkrDeps(ctx.db))"), 'an asked make-up goes to the director at once'); assert.ok(src.includes('out.booked = true'), 'a director\'s yes books the day');
 });
