@@ -92,7 +92,7 @@ test('a walk-in is for today (or yesterday), not another day', async () => {
 
 test('the pages: the form on the roster and the list on the Admin attendance page', () => {
   const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
-  for (const s of ['+ Add a walk-in', "api('roster/search'", "api('roster/walkin'", "api('roster/walkout'", 'Free · needs approval']) assert.ok(portal.includes(s), s);
+  for (const s of ['+ Add a walk-in', "api('roster/search'", "api('roster/walkin'", "api('roster/walkout'", "['guest', 'Guest'], ['tryout', 'Try-out'], ['client', 'Client']", 'kind: w.billing']) assert.ok(portal.includes(s), s);
   const admin = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
   for (const s of ['Walk-ins added by the coaches', '/api/admin/walkin/decide', '/api/admin/walkin/settle', 'Nothing is charged from here']) assert.ok(admin.includes(s), s);
 });

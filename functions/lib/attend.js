@@ -14,7 +14,25 @@ const SCHED = require('./schedule');
 const MARKS = { present: 'Present', late: 'Late', absent: 'Absent' };
 /* R-015 (Antonio, Dec 17, 2026: yes): a walk-in is added from search with a billing choice. Nothing is charged here: the choice is
    written down for the Admin page, which bills a drop-in and sees what waits for approval. Free is approved by an owner (R-012). */
-const BILLING = { package: 'Package session', dropin: 'Drop-in', free: 'Free', tryout: 'Tryout' };
+const BILLING = { package: 'Package session', dropin: 'Drop-in', free: 'Free', tryout: 'Try-out', guest: 'Guest', swap: 'Day swap' };
+/* THE THREE CHOICES (owners, Antonio and Lorenzo, Dec 20, 2026): when a coach adds a player who is not on the list he picks one of three.
+     GUEST    free, nothing happens.
+     TRY-OUT  free for the one day; Admin is told so it is followed up.
+     CLIENT   the app works it out: a 10-pack with a session left: one comes off it. On a monthly plan, on a day that is not his: the
+              first two times in a month the day is swapped, no charge, and the family gets a notice that shows the drop-in price; the
+              third time the drop-in fee of that program is charged (that evening, by the payment side). A client with neither pays the drop-in.
+   The coach never picks how it is paid any more. The older choices (package, dropin, free, tryout) are still taken from an older page. */
+const KINDS = { guest: 'Guest', tryout: 'Try-out', client: 'Client' };
+const SWAPS_A_MONTH = 2;
+async function clientBilling(db, p, today) {
+  let pk = null; try { pk = await require('./family').packOf(db, p, today); } catch (e) { pk = null; }
+  if (pk && pk.left > 0) return { billing: 'package', why: 'One session comes off the package.' };
+  const en = p.enroll || {}; const monthly = !!(en.program || en.plan || (en.pbp && en.pbp.program)) && en.kind !== 'package';
+  if (!monthly) return { billing: 'dropin', why: 'No package and no monthly plan: the drop-in is charged.' };
+  let n = 0; try { (await db.collection('coachWalkins').where('pid', '==', p.id).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.billing === 'swap' && String(x.date || '').slice(0, 7) === today.slice(0, 7)) n++; }); } catch (e) { n = 0; }
+  if (n < SWAPS_A_MONTH) return { billing: 'swap', swapNo: n + 1, why: `Day swap ${n + 1} of ${SWAPS_A_MONTH} this month: no charge.` };
+  return { billing: 'dropin', why: `Already ${SWAPS_A_MONTH} day swaps this month: the drop-in is charged.` };
+}
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
 const markId = (date, key, pid) => `${date}_${String(key).slice(0, 60)}_${pid}`.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 200);
 
@@ -38,9 +56,10 @@ async function build(db, who, date) {
     const rows = players.map((p) => { const a = p.walkin ? null : away.get(p.id); const m = marks.find((k) => k.key === s.key && k.player === p.id);
       return Object.assign({ id: p.id, name: p.name, mine: mineIs(byId.get(p.id)), away: !!a, note: a ? 'Not coming (told the academy)' : p.extra || '', mark: m ? m.mark : '', by: m ? m.byName || '' : '' }, p.walkin ? { walkin: p.walkin } : {}); })
       .sort((x, y) => x.name.localeCompare(y.name));
-    return { key: s.key, label: s.label, from: s.from, to: s.to, start: s.start, players: rows, marked: rows.filter((x) => x.mark).length, expected: rows.filter((x) => !x.away).length };
+    const rc = (r.sessions.find((k) => k.key === s.key) || {}).called || null;
+    return { key: s.key, label: s.label, from: s.from, to: s.to, start: s.start, rain: rc, players: rows, marked: rows.filter((x) => x.mark).length, expected: rows.filter((x) => !x.away).length };
   }).filter((s) => all || s.players.some((p) => p.mine)).sort((a, b) => a.start - b.start);
-  return { date: r.date, today: CAL.todayET(), level: sc.level, sessions, marks: MARKS, billing: BILLING };
+  return { date: r.date, today: CAL.todayET(), level: sc.level, sessions, marks: MARKS, billing: BILLING, kinds: KINDS };
 }
 
 async function roster(db, who, body) {
@@ -75,22 +94,27 @@ async function search(db, who, body) {
 async function walkin(db, who, body, opts) {
   const today = (opts && opts.today) || CAL.todayET(); const date = isDate(body && body.date) ? body.date : today;
   if (date !== today && date !== CAL.addDays(today, -1)) throw S.err(400, 'date', 'A walk-in is added on the day.');
-  const billing = String((body && body.billing) || '').toLowerCase(); if (!BILLING[billing]) throw S.err(400, 'billing', 'Choose package, drop-in, free or tryout.');
+  const kind = String((body && body.kind) || '').toLowerCase(); let billing = String((body && body.billing) || '').toLowerCase(); let why = '', swapNo = 0;
+  if (kind) { if (!KINDS[kind]) throw S.err(400, 'kind', 'Choose Guest, Try-out or Client.'); billing = kind === 'client' ? 'client' : kind; }
+  else if (!BILLING[billing] || billing === 'guest' || billing === 'swap') throw S.err(400, 'billing', 'Choose Guest, Try-out or Client.');
   const view = await build(db, who, date); const ses = view.sessions.find((x) => x.key === String((body && body.key) || ''));
   if (!ses) throw S.err(404, 'session', 'That session is not on your roster.');
   const pid = S.clean(body && body.player, 60); let name = S.clean(body && body.name, 60); let p = null;
   if (pid) { p = (await CC.roster(db)).find((x) => x.id === pid); if (!p) throw S.err(404, 'player', 'That player is not on the roster.'); name = p.name || name; }
   else if (name.length < 2) throw S.err(400, 'name', 'Pick a player or type the name.');
   if (!pid && billing === 'package') throw S.err(400, 'billing', 'A package belongs to a player on the roster. Choose drop-in, free or tryout.');
+  if (billing === 'client') { if (!p) throw S.err(400, 'client', 'A client is a player on the roster: find the name in the list. Somebody new is a Guest or a Try-out.'); const cb = await clientBilling(db, p, today); billing = cb.billing; why = cb.why; swapNo = cb.swapNo || 0; }
   const id = pid || ('guest-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40));
   if (ses.players.some((x) => x.id === id)) throw S.err(409, 'on_list', name + ' is already on this session.');
   if (billing === 'package') { let pk = null; try { pk = await require('./family').packOf(db, p, today); } catch (e) { pk = null; }
     if (!pk || !(pk.left > 0)) throw S.err(409, 'no_package', name + ' has no package session left. Choose drop-in, or free (needs approval).'); }
   const status = billing === 'free' ? 'needs_approval' : billing === 'dropin' ? 'to_bill' : billing === 'package' ? 'to_take' : 'ok';
   const wid = markId(date, ses.key, id); const by = who.name || who.email || '';
-  await db.doc('coachWalkins/' + wid).set({ date, key: ses.key, session: ses.label, from: ses.from, to: ses.to, pid: id, guest: !pid, name, billing, status, note: S.clean(body && body.note, 200), by: who.email || '', byName: by, at: Date.now() });
+  await db.doc('coachWalkins/' + wid).set(Object.assign({ date, key: ses.key, session: ses.label, from: ses.from, to: ses.to, pid: id, guest: !pid, name, billing, status, note: S.clean(body && body.note, 200), by: who.email || '', byName: by, at: Date.now() }, kind ? { kind } : {}, swapNo ? { swapNo } : {}));
   await db.doc('coachMarks/' + wid).set({ date, key: ses.key, session: ses.label, from: ses.from, to: ses.to, player: id, playerName: name, mark: 'present', away: false, walkin: true, by: who.email || '', byName: by, at: Date.now() });
-  return { ok: true, id: wid, player: id, name, billing, words: BILLING[billing], status, by };
+  /* a try-out is followed up: Admin is told at once (owners, Dec 20, 2026) */
+  if (billing === 'tryout' && opts && opts.tellDesk) { try { await opts.tellDesk(`Try-out: ${name} came to ${ses.label} ${ses.from} today, added by ${by}. Free for the day. Please follow up with the family.`); } catch (e) { /* the record is there */ } }
+  return { ok: true, id: wid, player: id, name, billing, kind, words: BILLING[billing], why, swapNo, status, by, session: ses.label, from: ses.from };
 }
 
 /* A walk-in added on the ADMIN attendance list (Fix Log rows 357 and 358, Dec 19, 2026). Until now only the coach's phone roster wrote
@@ -276,4 +300,4 @@ async function playerWalkins(db, pid) {
   return { player: id, walkins };
 }
 
-module.exports = { playerWalkins, deskWalkin, deskWalkout, deskWhy, roster, mark, marksOn, sweep, dayEnd, alertsOn, setAlerts, staffEmailFor, ALERT_AFTER, DAY_END, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
+module.exports = { clientBilling, KINDS, SWAPS_A_MONTH, playerWalkins, deskWalkin, deskWalkout, deskWhy, roster, mark, marksOn, sweep, dayEnd, alertsOn, setAlerts, staffEmailFor, ALERT_AFTER, DAY_END, search, walkin, walkout, decide, settle, MARKS, BILLING, markId };
