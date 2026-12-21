@@ -298,10 +298,15 @@ async function daysOf(db, pid, today) {
 const MAKEUP = Object.assign({ cancel_by_hour: 18, no_show_credit: false }, (CAL.RULES && CAL.RULES.makeup) || {});
 const hourET = (ms) => { const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date(ms == null ? Date.now() : ms)); const g = (t) => Number((parts.find((x) => x.type === t) || {}).value || 0); return (g('hour') % 24) + g('minute') / 60; };
 /* is it still in time to cancel the session of `date` and keep the credit? */
-function inTimeToCancel(date, today, hour) { const eve = CAL.addDays(date, -1); return today < eve || (today === eve && hour < MAKEUP.cancel_by_hour); }
+/* Owners, Dec 20, 2026: a session is cancelled ANY time and the make-up is kept, to use in the same month (rule "cancel_any_time").
+   The 6 PM of the day before is now the hour until which a family BOOKS a make-up by itself; after it the make-up is a request that the
+   program's director decides, Admin if there is no director (inTimeToBook below). */
+function inTimeToCancel(date, today, hour) { if (MAKEUP.cancel_any_time) return date >= today; const eve = CAL.addDays(date, -1); return today < eve || (today === eve && hour < MAKEUP.cancel_by_hour); }
+function inTimeToBook(date, today, hour) { const h = MAKEUP.book_by_hour != null ? MAKEUP.book_by_hour : MAKEUP.cancel_by_hour; const eve = CAL.addDays(date, -1); return today < eve || (today === eve && hour < h); }
 /* the first day a session can still be canceled with a credit, so the app can say what a cancel does BEFORE the tap (F-78, R-018, Dec 16, 2026) */
-function creditFrom(today, hour) { return CAL.addDays(today, hour < MAKEUP.cancel_by_hour ? 1 : 2); }
-const cutoffWords = () => { const h = MAKEUP.cancel_by_hour; return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'} the day before`; };
+function creditFrom(today, hour) { if (MAKEUP.cancel_any_time) return today; return CAL.addDays(today, hour < MAKEUP.cancel_by_hour ? 1 : 2); }
+const cutoffBook = () => { const h = MAKEUP.book_by_hour != null ? MAKEUP.book_by_hour : MAKEUP.cancel_by_hour; return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'} the day before`; };
+const cutoffWords = () => { if (MAKEUP.cancel_any_time) return 'the start of the session'; const h = MAKEUP.cancel_by_hour; return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'} the day before`; };
 /* Five days a week (Antonio, Dec 16, 2026): a player who trains every day the program runs has no make-up day. It is like school: a day
    missed is a day missed. There is no free day to place one on, so no credit is counted and none is offered. */
 function everyDay(p) { const t = trainDays(p); return !isFlex(p) && t.length > 0 && openDays(p).every((d) => t.includes(d)); }
@@ -502,9 +507,20 @@ async function days(db, who, body, players, opts) {
     const mth = d.slice(0, 7); const thisMonth = mth === today.slice(0, 7);
     if (makeupsLeft(all, thisMonth ? att[p.id].missed : 0, mth) < 1) throw S.err(400, 'credit', have.some((x) => x.kind === 'away') ? 'A make-up day is used in the same month as the day missed. Pick a day in that month, or write to Admin.' : `A make-up day goes with a session canceled by ${cutoffWords()}. Mark the day away in time first, or write to Admin.`);
     /* room and the hour (brief 2B): a full session is refused; today's session only up to two hours before it starts */
-    if (d === today) { const st = startHour(timeOf(p, d)); if (st != null && hour > st - BOOK_HOURS) throw S.err(400, 'late', `A make-up is booked up to ${BOOK_HOURS} hours before the session starts. Pick another day.`); }
+    if (d === today) { const st = startHour(timeOf(p, d)); if (st != null && hour > st - BOOK_HOURS) throw S.err(400, 'late', `A make-up is asked for up to ${BOOK_HOURS} hours before the session starts. Pick another day.`); }
     const cap = await capacityOf(db, p.group || (p.enroll || {}).program || ''); if (cap) { const exp = await expectedOn(db, p, [d]); if ((exp[d] || 0) >= cap) throw S.err(409, 'full', 'That session is full. Pick another one.'); }
     const stands = forDay(have, mth);
+    /* after 6 PM the day before (or for today) the family asks; the director of the program decides, Admin if nobody does (owners, Dec 20, 2026) */
+    if (!inTimeToBook(d, today, hour) && !(opts && opts.approved)) {
+      const when = `${dowOf(d)} ${sayDay(d)}${timeOf(p, d) ? ', ' + timeOf(p, d) : ''}`;
+      let open = []; try { open = (await db.collection('familyRequests').where('player', '==', p.id).get()).docs.map((x) => Object.assign({ id: x.id }, x.data() || {})).filter((x) => x.kind === 'makeup' && x.when === d && (x.state || 'open') === 'open'); } catch (e) { open = []; }
+      if (open.length) return { ok: true, action, asked: true, id: open[0].id, dates: [], when };
+      const rq = await db.collection('familyRequests').add({ email: who.email, name: who.name || '', kind: 'makeup', player: p.id, playerName: p.name || p.id, when: d, for: stands || '', text: `Make-up asked for ${when}. It is after ${cutoffBook()}, so the director of the program decides.`, at: Date.now(), state: 'open', source: 'family' });
+      try { await NOTIFY.slack(db, 'desk', `*Make-up asked* — ${p.name}`, [when, `Asked by the family (${who.email}) after ${cutoffBook()}. The director of the program approves or refuses it (Admin if nobody does): Front desk, Family requests.`]); } catch (e) { /* the request is on file */ }
+      await tellDirector(db, p, `*${p.name}*: the family asks for a make-up on ${when}. It is after ${cutoffBook()}, so it needs your yes or no: Admin, Front desk, Family requests.`);
+      await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: make-up asked`, `You asked for a make-up for ${ROSTER.shortName(p.name)} on ${when}. After ${cutoffBook()} the director of the program decides. You get a notice with the answer.`, 'makeup-' + p.id);
+      return { ok: true, action, asked: true, id: rq.id, dates: [], when };
+    }
     await ref(d).set(Object.assign({ date: d, kind: 'makeup' }, stands ? { for: stands } : {}, base));
     await NOTIFY.slack(db, 'desk', `*Make-up day* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Picked by the family (${who.email}) in the client account. The attendance board expects the player that day. Not possible? Tell the family.`]);
     await tellDirector(db, p, `*${p.name}* comes for a make-up day: ${dowOf(d)} ${sayDay(d)}. The family picked it in the app. The attendance expects the player that day.`);
@@ -993,4 +1009,4 @@ async function customRequest(db, body) {
   return { ok: true, id: ref.id };
 }
 
-module.exports = { weekFor, capacityOf, idsByParent, forgetParents, packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { inTimeToBook, weekFor, capacityOf, idsByParent, forgetParents, packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
