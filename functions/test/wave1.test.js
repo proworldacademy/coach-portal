@@ -664,3 +664,45 @@ test('What families asked, cleaned up (owner, Dec 20, 10:19 PM): the AI\'s 1 to 
   assert.ok(h.indexOf('id="brain-open"') < h.indexOf('id="brain-notes"'), 'the questions come before the notes box');
   const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(idx.includes('confidence: lb.confidence')); assert.ok(idx.includes("'web', (req.body || {}).confidence)"));
 });
+
+test('Clients waiting (owners\' call, Dec 21): the engine reads Olivia\'s list with the key in a header; owners only; the owners\' alert is off until set, after Gonzalo\'s reminder, once per family per wait, in the app only', async () => {
+  const { fakeDb } = require('./fake-db'); const W = require('../lib/waiting'); require('../lib/notify')._reset && require('../lib/notify')._reset(); W._reset();
+  const NOW = Date.parse('2026-12-21T20:05:00Z'); const iso = (minAgo) => new Date(NOW - minAgo * 60000).toISOString();
+  const db = fakeDb({ 'settings/notify': { rosterKey: 'k'.repeat(32) } }); const calls = [];
+  let list = [
+    { name: 'Vera New', channel: 'whatsapp', contact: '+15615550101', since: iso(50), minutesWaiting: 50, asked: 'Do you have a trial this week?', why: 'A person owns the thread', kind: 'new lead', reminderAfterMinutes: 30, overdue: true, url: 'https://proworldacademy.pipedrive.com/leads/inbox/abc' },
+    { name: 'Carl Client', channel: 'sms', contact: '+15615550102', since: iso(3000), minutesWaiting: 3000, asked: 'Can we move Saturday?', kind: 'current client', reminderAfterMinutes: 240, overdue: true, url: 'https://evil.example/pipedrive.com' },
+    { name: 'Nia Fresh', channel: 'instagram', contact: 'nia.ig', since: iso(5), minutesWaiting: 5, asked: 'Hi', kind: 'new lead', overdue: false, url: '' }
+  ];
+  W._useFetch(async (url, o) => { calls.push({ url, headers: o.headers, method: o.method }); return { ok: true, status: 200, json: async () => ({ ok: true, at: new Date(NOW).toISOString(), rules: { newLeadMinutes: 30, currentClientMinutes: 240 }, count: list.length, waiting: list }) }; });
+  const v = await W.view(db, { now: NOW, fresh: true });
+  assert.equal(calls[0].url, 'https://proworld-concierge.vercel.app/api/waiting'); assert.equal(calls[0].method, 'GET'); assert.equal(calls[0].headers['X-Roster-Key'], 'k'.repeat(32)); assert.ok(!/key=/.test(calls[0].url), 'the key is never in the address');
+  assert.deepEqual(v.waiting.map((w) => w.name), ['Carl Client', 'Vera New', 'Nia Fresh'], 'longest wait first'); assert.deepEqual(v.rules, { newLeadMinutes: 30, currentClientMinutes: 240 });
+  assert.equal(v.waiting[0].url, '', 'only a Pipedrive address is linked'); assert.match(v.waiting[1].url, /^https:\/\/proworldacademy\.pipedrive\.com\//); assert.equal(v.waiting[0].kind, 'current client');
+  assert.deepEqual([v.alert.newLeadMinutes, v.alert.currentClientMinutes], [0, 0], 'off until an owner sets the numbers'); assert.ok(!JSON.stringify(v).includes('kkkk'), 'the key does not come back');
+  assert.equal(W.long(50), '50 min'); assert.equal(W.long(240), '4 h'); assert.equal(W.long(3000), '2 days 2 h');
+  // off: the look tells nobody and does not even read the list
+  const told = []; const deps = (now) => ({ now, tell: async (text, title) => told.push({ text, title }) }); const before = calls.length;
+  assert.deepEqual(await W.alert(db, deps(NOW)), { on: false, waiting: 0, past: 0, told: 0 }); assert.equal(calls.length, before); assert.equal(told.length, 0);
+  // the numbers: owners only, and later than Gonzalo's reminder
+  const owner = { email: 'own@x.test', owner: true };
+  await assert.rejects(W.save(db, { email: 'adm@x.test', admin: true }, { newLeadMinutes: 60 }), (e) => e.code === 'owner');
+  await assert.rejects(W.save(db, owner, { newLeadMinutes: 30, currentClientMinutes: 300 }), (e) => e.code === 'early'); await assert.rejects(W.save(db, owner, { newLeadMinutes: 45, currentClientMinutes: 200 }), (e) => e.code === 'early');
+  const st = await W.save(db, owner, { newLeadMinutes: 45, currentClientMinutes: 300 }); assert.deepEqual([st.newLeadMinutes, st.currentClientMinutes], [45, 300]);
+  // once per family per wait
+  const a1 = await W.alert(db, deps(NOW)); assert.deepEqual(a1, { on: true, waiting: 3, past: 2, told: 2 }); assert.equal(told.length, 2);
+  assert.match(told[0].text, /^Clients waiting: Carl Client \(current client, sms\) has waited 2 days 2 h for a person\. Asked: "Can we move Saturday\?" Open the Dashboard\.$/); assert.ok(!told.some((t) => /\+1561/.test(t.text)), 'no phone number in the notice');
+  const a2 = await W.alert(db, deps(NOW + 15 * 60000)); assert.equal(a2.told, 0); assert.equal(told.length, 2);                      // the same wait: not again
+  list = list.filter((w) => w.name !== 'Vera New').concat([{ name: 'Vera New', channel: 'whatsapp', contact: '+15615550101', since: new Date(NOW + 60 * 60000).toISOString(), asked: 'Hello again?', kind: 'new lead' }]);
+  const a3 = await W.alert(db, deps(NOW + 110 * 60000)); assert.equal(a3.told, 2); assert.ok(told.slice(2).some((t) => /Vera New/.test(t.text)) && told.slice(2).some((t) => /Nia Fresh/.test(t.text)));   // Vera was answered and wrote again: a new wait; Nia crossed the line meanwhile
+  // many at once: one line with the count
+  list = Array.from({ length: 8 }, (x, i) => ({ name: 'Fam ' + i, channel: 'sms', contact: '+1561555020' + i, since: iso(600 + i), kind: 'new lead', asked: 'q' }));
+  const a4 = await W.alert(db, deps(NOW)); assert.equal(a4.past, 8); assert.equal(a4.told, 1); assert.match(told[4].text, /^Clients waiting: 8 families have waited past your line\./);
+  // the wiring
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); for (const s of ["'GET /admin/waiting'", "'POST /admin/waiting/alert'", 'exports.waitingAlert = onSchedule', "tag: 'waiting'"]) assert.ok(idx.includes(s), s);
+  const wsrc = fs.readFileSync(path.join(__dirname, '..', 'lib', 'waiting.js'), 'utf8'); assert.ok(!/MAIL\.|NOTIFY\.text|sms\b.*send|pipedrive\.com\/api/i.test(wsrc), 'no e-mail, no text, nothing written to Pipedrive');
+  const h = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8'); for (const s of ['id="wait-sec"', 'Nobody is waiting.', 'Open in Pipedrive', 'a call back by phone does not show to Olivia', 'waitCard(); aiWeek();', 'if (!ctx.owner) return; const sec = $("wait-sec")']) assert.ok(h.includes(s), s);
+  assert.ok(!/Gonzalo is reminded after 30|after 4 hours for a current/.test(h), 'the two numbers are read from the answer, not typed in the page');
+  assert.ok(h.indexOf('id="wait-sec"') < h.indexOf('id="ai-sec"'));
+  W._useFetch((...a) => fetch(...a)); W._reset();
+});
