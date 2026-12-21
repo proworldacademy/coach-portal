@@ -39,7 +39,7 @@ test('notices: the families are the live players\' parents, with every e-mail th
   const pat = dir.find((f) => f.key === 'pat@example.test'); assert.deepEqual(Array.from(pat.emails).sort(), ['pat@example.test', 'sam@example.test']);
   assert.equal((await N.count(db, { kind: 'news', group: '' })).families, 3);
   assert.deepEqual(await N.count(db, { kind: 'weather', group: 'u10', text: true }), { families: 1, app: 0, text: 1 });
-  assert.deepEqual(await N.count(db, { kind: 'camp', group: 'nocamp', camp: 'wi13' }), { families: 2, app: 1, text: 0 }, 'the family that bought the camp is left out, and a camp never goes by text');
+  assert.deepEqual(await N.count(db, { kind: 'camp', group: 'nocamp', camp: 'wi13' }), { families: 2, app: 0, text: 0 }, 'the family that bought the camp is left out, a camp never goes by text, and a camp buzzes no phone unless the family switched camps on (owners, Dec 20, 2026)');
   done();
 });
 
@@ -58,11 +58,11 @@ test('notices: weather goes to the phones now, a text to the families without th
 
 test('notices: a parent who switched a kind off does not get it; no texting permission, no text', async () => {
   const { db, pushes, texts } = await setup('2026-12-01T15:00:00Z');
-  assert.deepEqual((await N.setPrefs(db, 'pat@example.test', { weather: false, junk: true })).prefs, { weather: false, events: true, camps: true, text: true, notes: true });
+  assert.deepEqual((await N.setPrefs(db, 'pat@example.test', { weather: false, junk: true })).prefs, { weather: false, events: false, camps: false, text: true, notes: true, rain: true, answers: true, pay: true, pack: true, coach: true, sched: false });
   await N.setPrefs(db, 'lee@example.test', { text: false });
   const out = await N.create(db, { email: 'dir@example.test', name: 'Director', director: true }, { kind: 'weather', title: 'Courts closed today', body: 'Sessions are off.', text: true }, fast);
   assert.equal(pushes.length, 0); assert.equal(texts.length, 0); assert.equal(out.stats.families, 3);
-  assert.equal((await N.forFamily(db, 'pat@example.test')).items.length, 0); assert.equal((await N.forFamily(db, 'sam@example.test')).items.length, 1);
+  assert.equal((await N.forFamily(db, 'pat@example.test')).items.length, 1, 'switched off: no phone notification, but it waits behind the bell (owners, Dec 20, 2026)'); assert.equal((await N.forFamily(db, 'sam@example.test')).items.length, 1);
   const out2 = await N.create(db, OWNER, { kind: 'weather', title: 'We are back on', body: 'Sessions are on.', text: true }, fast);
   assert.equal(out2.stats.text, 1); assert.deepEqual(texts.map((t) => t.contact_number), ['+15615550103'], 'the parent who said no texts is left alone');
   await assert.rejects(() => N.create(db, OWNER, { kind: 'news', title: '', body: 'x' }), /title/);
@@ -72,6 +72,7 @@ test('notices: a parent who switched a kind off does not get it; no texting perm
 
 test('notices: one given a time waits for the clock, can be cancelled, and reminds the evening before', async () => {
   const { db, pushes } = await setup('2026-12-01T15:00:00Z');
+  for (const e of ['pat@example.test', 'sam@example.test', 'lee@example.test', 'kim@example.test']) await N.setPrefs(db, e, { events: true });   // events buzz only where switched on (owners, Dec 20, 2026)
   const a = await N.create(db, OWNER, { kind: 'event', group: 'as', title: 'Mental session', body: 'Wednesday at 5 PM in the clubhouse.', date: '2026-12-09', sendAt: at('2026-12-02T15:00:00Z'), remind: true, post: true });
   const b = await N.create(db, OWNER, { kind: 'news', title: 'Later', body: 'x', sendAt: at('2026-12-03T15:00:00Z') });
   assert.ok(a.scheduled && b.scheduled); assert.equal(pushes.length, 0);
@@ -92,6 +93,7 @@ test('notices: one given a time waits for the clock, can be cancelled, and remin
 
 test('notices: a camp reminds by itself ten and three days before, only the families not signed up, unless switched off', async () => {
   const { db, pushes } = await setup('2026-12-11T15:00:00Z');                  // Winter Camp starts Dec 21
+  for (const e of ['pat@example.test', 'sam@example.test', 'lee@example.test', 'kim@example.test']) await N.setPrefs(db, e, { camps: true });    // camps buzz only where switched on (owners, Dec 20, 2026)
   const t = await N.tick(db); assert.equal(t.camps, 1); assert.equal(pushes.length, 1);
   assert.match(pushes[0][1].title, /Winter Camp 2026 starts in 10 days/); assert.equal(pushes[0][1].url, '/enroll?camp=wi13');
   assert.equal((await N.tick(db)).camps, 0);
@@ -145,4 +147,14 @@ test('a notice for one family is kept behind the bell: only that family sees it,
   assert.equal((await N.list(db, { email: 'owner@example.test' })).sent.length, 0);
   assert.equal(await N.personal(db, 'sam@example.test', { title: '' }), null);
   N._clock();
+});
+
+test('what buzzes the phone of a parent (owners, Dec 20, 2026): on for rain, answers, payments, about to run out and the coach; schedule confirmations wait behind the bell; staff notices are not touched', async () => {
+  const K = require('../lib/famkinds'); const fam = (tag) => K.kindOf({ url: '/family', tag });
+  assert.equal(fam('rain-2026-12-20'), 'rain'); assert.equal(fam('makeup'), 'answers'); assert.equal(fam('request-abc'), 'answers'); assert.equal(fam('payment'), 'pay'); assert.equal(fam('walkin'), 'pay');
+  assert.equal(fam('pack-p1'), 'pack'); assert.equal(fam('credit-p1'), 'pack'); assert.equal(fam('chat-p1'), 'coach'); assert.equal(fam('makeup-p1'), 'sched'); assert.equal(fam('private-x1'), 'sched'); assert.equal(fam('weeknote'), '');
+  assert.equal(K.kindOf({ url: '/portal', tag: 'private-x1' }), '', 'a coach keeps every notification'); assert.equal(K.kindOf({ url: '/family', tag: 'call-1', ring: true }), '', 'a call always rings');
+  assert.equal(K.wants({}, 'rain'), true); assert.equal(K.wants({}, 'sched'), false); assert.equal(K.wants({ sched: true }, 'sched'), true); assert.equal(K.wants({ pay: false }, 'pay'), false);
+  const { fakeDb } = require('./fake-db'); const PUSH = require('../lib/push'); const db = fakeDb({ 'pushSubs/a': { email: 'pat@example.test', endpoint: 'https://push.example/a', keys: {} } });
+  const held = await PUSH.send(db, ['pat@example.test'], { title: 'Make-up booked', body: 'x', url: '/family', tag: 'makeup-p1' }); assert.equal(held.sent, 0); assert.equal(held.held, 1);
 });

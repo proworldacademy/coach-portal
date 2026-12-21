@@ -22,6 +22,7 @@ const NEWS = require('./news');
 const SMS = require('./sms');
 
 const KINDS = { weather: 'Weather', event: 'Event', camp: 'Camp', news: 'News' };
+const FAMKINDS = require('./famkinds');
 const PREF_OF = { weather: 'weather', event: 'events', camp: 'camps' };      // news always arrives
 const GROUPS = Object.assign({}, NEWS.GROUPS, { nocamp: 'Families not signed up for a camp' });
 const TEXT_KINDS = { weather: true, news: true };                              // a text is for a change of plans, never for selling a camp
@@ -73,11 +74,12 @@ async function reach(db, n, today) {
   const pk = PREF_OF[n.kind]; const to = []; const push = []; const texts = []; let families = 0, withApp = 0;
   const only = Array.isArray(n.only) && n.only.length ? new Set(n.only.map(low)) : null;        // a notice for named parents (the people signed up for an event)
   for (const f of (only ? dir.filter((f) => Array.from(f.emails).some((e) => only.has(e))) : audience(dir, n, today))) {
-    const on = Array.from(f.emails).filter((e) => !pk || (prefs[e] || {})[pk] !== false); if (!on.length) continue;
-    families++; on.forEach((e) => to.push(e));
+    /* owners, Dec 20, 2026: every notice waits behind the bell; the phone buzzes only where the family has that kind on */
+    const all = Array.from(f.emails); const on = all.filter((e) => !pk || !!only || prefsOf(prefs[e])[pk]);            // a reminder for an event the parent signed up for always buzzes
+    families++; all.forEach((e) => to.push(e));
     const app = on.filter((e) => apps.has(e)); app.forEach((e) => push.push(e));
     if (app.length) withApp++;
-    else if (n.text && TEXT_KINDS[n.kind] && on.some((e) => (prefs[e] || {}).text !== false)) texts.push(f.players[0]);
+    else if (on.length && n.text && TEXT_KINDS[n.kind] && on.some((e) => (prefs[e] || {}).text !== false)) texts.push(f.players[0]);
   }
   return { to: Array.from(new Set(to)), push: Array.from(new Set(push)), texts, families, withApp };
 }
@@ -208,16 +210,18 @@ async function personal(db, email, m) {
 
 /* ── the parent's side: the list behind the bell, and the switches ── */
 /* 'notes' (owner, Dec 18, 2026): a phone notification when a coach writes about the player. Off = the note is still behind the bell and on Home. */
-function prefsOf(p) { p = p || {}; return { weather: p.weather !== false, events: p.events !== false, camps: p.camps !== false, text: p.text !== false, notes: p.notes !== false }; }
+/* Owners' call, Dec 20, 2026: the phone buzzes for weather and schedule changes and for the kinds in lib/famkinds.js; events and camps
+   wait behind the bell unless the family switches them on. */
+function prefsOf(p) { p = p || {}; return Object.assign({ weather: p.weather !== false, events: p.events === true, camps: p.camps === true, text: p.text !== false, notes: p.notes !== false }, FAMKINDS.prefsOf(p)); }
 async function forFamily(db, email) {
   email = low(email); const now = CLOCK(); let p = {}; try { const x = await db.doc('familyPrefs/' + email).get(); p = x.exists ? (x.data() || {}) : {}; } catch (e) { p = {}; }
   const items = (await all(db)).filter((x) => x.state === 'sent' && now - x.sentAt < KEEP_DAYS * 864e5 && x.to.includes(email)).sort((a, b) => b.sentAt - a.sentAt).slice(0, 40)
     .map((x) => ({ id: x.id, title: x.personal ? tidyCut(x.title, 120) : x.title, body: x.personal ? tidyCut(x.body, 180) : x.body, kind: x.kind, kindLabel: x.kindLabel, url: x.url, date: x.date, at: x.sentAt, unread: x.sentAt > (p.readAt || 0) }));
-  return { items, unread: items.filter((x) => x.unread).length, prefs: prefsOf(p) };
+  return { items, unread: items.filter((x) => x.unread).length, prefs: prefsOf(p), kinds: FAMKINDS.list() };
 }
 async function markRead(db, email) { await db.doc('familyPrefs/' + low(email)).set({ readAt: CLOCK() }, { merge: true }); return { ok: true }; }
 async function setPrefs(db, email, body) {
-  const patch = {}; ['weather', 'events', 'camps', 'text', 'notes'].forEach((k) => { if (typeof body[k] === 'boolean') patch[k] = body[k]; });
+  const patch = {}; ['weather', 'events', 'camps', 'text', 'notes'].concat(FAMKINDS.KEYS).forEach((k) => { if (typeof body[k] === 'boolean') patch[k] = body[k]; });
   if (Object.keys(patch).length) await db.doc('familyPrefs/' + low(email)).set(Object.assign(patch, { updatedAt: CLOCK() }), { merge: true });
   const x = await db.doc('familyPrefs/' + low(email)).get(); return { ok: true, prefs: prefsOf(x.exists ? x.data() : {}) };
 }
