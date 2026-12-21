@@ -346,7 +346,7 @@ async function rainSessions(db, date) {
   const roster = (await CC.roster(db)).map((p) => { const en = p.enroll || {}; if ((en.pbp && en.pbp.time) || en.time || !en.program) return p; const pr = CAT.program(en.program); return pr && pr.time ? Object.assign({}, p, { enroll: Object.assign({}, en, { time: norm(pr.time), programName: en.programName || pr.short }) }) : p; });
   const list = sessionsOn(roster, date).map((x) => ({ key: `${x.start}-${x.end}-${x.label}`.replace(/[^A-Za-z0-9.-]/g, '_'), label: x.label, from: fmtT(x.start), to: fmtT(x.end), start: x.start, end: x.end, n: x.n, players: x.players }));
   let calls = []; try { calls = (await db.collection('rainCalls').where('date', '==', date).get()).docs.map((d) => d.data() || {}); } catch (e) { calls = []; }
-  return { date, sessions: list.map((x) => { const c = calls.find((k) => k.key === x.key); return { key: x.key, label: x.label, from: x.from, to: x.to, n: x.n, called: c ? { outcome: c.outcome, words: RAIN_OUT[c.outcome] || '', by: c.byName || '', at: c.at, credits: c.credits || 0 } : null }; }), _full: list };
+  return { date, sessions: list.map((x) => { const c = calls.find((k) => k.key === x.key); return { key: x.key, label: x.label, from: x.from, to: x.to, n: x.n, called: c ? { outcome: c.outcome, words: RAIN_OUT[c.outcome] || '', by: c.byName || '', at: c.at, credits: c.credits || 0, everyDay: c.everyDay || 0 } : null }; }), _full: list };
 }
 async function rainCall(db, who, body, deps) {
   const FAMILY = require('./family'); const out = RAIN_OUT[body.outcome] ? body.outcome : ''; if (!out) throw S.err(400, 'outcome', 'Say what happened: canceled before start, under half played, or half or more played.');
@@ -357,16 +357,22 @@ async function rainCall(db, who, body, deps) {
   const away = new Set(marks.filter((m) => m.kind === 'away').map((m) => m.player)); const booked = ses.players.filter((p) => !away.has(p.id));
   let feed = { players: [] }; try { feed = await require('./feed').roster(db); } catch (e) { feed = { players: [] }; }
   const mail = new Map((feed.players || []).map((p) => [p.id, String((p.parent && p.parent.email) || '').trim().toLowerCase()]));
-  const given = []; let told = 0;
+  const given = []; let told = 0; let everyDay = 0;
+  /* RAIN OUT (owners, Antonio and Lorenzo, Dec 20, 2026): less than half the class played and every player gets a MAKE-UP session.
+     Always "make-up", never "credit" and never money. Only for plans of 1 to 4 days a week: a family that trains 5 days has no free
+     day to make it up on, so it gets none (a parent who still wants one asks Admin). This replaces the Dec 17 rule that gave it to an every-day player too. */
+  let full = new Map(); try { full = new Map((await CC.roster(db)).map((q) => [q.id, q])); } catch (e) { full = new Map(); }
+  const daysA = (p) => { const en = ((full.get(p.id) || p).enroll) || {}; const d = (Array.isArray(en.days) ? en.days : []).map((x) => String(x).slice(0, 3).toLowerCase()).filter((x) => DOW3.includes(x)); return d.length ? new Set(d).size : 5; };
   if (out !== 'over') for (const p of booked) {
+    if (daysA(p) >= 5) { everyDay++; continue; }
     const g = await FAMILY.grantCredit(db, p, { date: r.date, source: 'rain', reason: `${RAIN_OUT[out]} · ${ses.label} ${ses.from}`, by: who.email }); if (!g.fresh) continue; given.push(p.id);
     const short = String(p.name || '').split(' ')[0] || 'Your player'; const until = new Date(g.until + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-    const said = `Rain: today's ${ses.from} session was ${out === 'before' ? 'canceled' : 'cut short'}. ${short} got 1 make-up credit, use by ${until}.`;
-    const e = mail.get(p.id) || ''; if (e && deps && deps.tellFamily) { try { await deps.tellFamily(e, { subject: `ProWorld: rain, ${short} got a make-up credit`, text: `${said}\n\nOpen the app and tap Book now to pick the session.\n\nProWorld Academy`, push: { title: 'Rain: 1 make-up credit', body: said, url: '/family', tag: 'rain-' + p.id } }); told++; } catch (err) { /* the next one */ } }
+    const said = `Rain: today's ${ses.from} session was ${out === 'before' ? 'canceled' : 'cut short'}. ${short} got 1 make-up session, use by ${until}.`;
+    const e = mail.get(p.id) || ''; if (e && deps && deps.tellFamily) { try { await deps.tellFamily(e, { subject: `ProWorld: rain, ${short} got a make-up session`, text: `${said}\n\nOpen the app and tap Book now to pick the session.\n\nProWorld Academy`, push: { title: 'Rain: 1 make-up session', body: said, url: '/family', tag: 'rain-' + p.id } }); told++; } catch (err) { /* the next one */ } }
   }
-  await ref.set({ date: r.date, key: ses.key, label: ses.label, from: ses.from, to: ses.to, outcome: out, by: who.email, byName: who.name || who.email, at: CLOCK(), booked: booked.length, credits: given.length, players: given });
-  try { if (deps && deps.tellDesk) await deps.tellDesk(`Rain call by ${who.name || who.email}: ${ses.label} ${ses.from}, ${RAIN_OUT[out].toLowerCase()}. ${given.length} make-up credit${given.length === 1 ? '' : 's'} given, ${told} famil${told === 1 ? 'y' : 'ies'} told.`); } catch (e) { /* nicety */ }
-  return { ok: true, outcome: out, words: RAIN_OUT[out], booked: booked.length, credits: given.length, told };
+  await ref.set({ date: r.date, key: ses.key, label: ses.label, from: ses.from, to: ses.to, outcome: out, by: who.email, byName: who.name || who.email, at: CLOCK(), booked: booked.length, credits: given.length, everyDay, players: given });
+  try { if (deps && deps.tellDesk) await deps.tellDesk(`Rain out by ${who.name || who.email}: ${ses.label} ${ses.from}, ${RAIN_OUT[out].toLowerCase()}. ${given.length} make-up session${given.length === 1 ? '' : 's'} given, ${told} famil${told === 1 ? 'y' : 'ies'} told.${everyDay ? ` ${everyDay} player${everyDay === 1 ? ' trains' : 's train'} 5 days a week: no make-up.` : ''}`); } catch (e) { /* nicety */ }
+  return { ok: true, outcome: out, words: RAIN_OUT[out], booked: booked.length, credits: given.length, makeups: given.length, everyDay, told };
 }
 
 /* ── the academy's courts, worked out from who is enrolled ── */

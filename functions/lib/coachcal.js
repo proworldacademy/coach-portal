@@ -166,7 +166,7 @@ const nameParts = (s) => { const w = String(s || '').trim().split(/\s+/).filter(
 const BY_COACH = (((CAL.RULES || {}).privates || {}).by_coach || []).map((x) => ({ names: (x.names || []).map(nameParts), usd: Number(x.hour_usd) || 0, test: x.test === true }));
 function hourOf(coach) { const c = nameParts(coach); if (!c.first) return HOUR_USD;
   /* a test entry (the App Testing coach, Dec 18, 2026) matches on the full name only, so it can never give its price to a real coach */
-  const hit = BY_COACH.find((x) => x.names.some((n) => x.test ? (n.first === c.first && n.last === c.last) : (n.first === c.first && (!c.last || (c.last.length === 1 ? n.last[0] === c.last : n.last === c.last)))));
+  const hit = BY_COACH.find((x) => x.names.some((n) => x.test ? (n.first === c.first && n.last === c.last) : (n.first === c.first && (!c.last || !n.last || (c.last.length === 1 ? n.last[0] === c.last : n.last === c.last)))));   // an entry with a first name only ("Ginella") matches that first name whatever last name the app shows
   return hit && hit.usd ? hit.usd : HOUR_USD; }
 function centsOf(dur, coach) { const H = hourOf(coach); return H ? Math.round(H * 100 * (Number(dur) || 60) / 60) : 0; }
 function priceOf(dur, coach) { const H = hourOf(coach); if (!H) return ''; const v = H * (Number(dur) || 60) / 60; return '$' + (Number.isInteger(v) ? v : v.toFixed(2)); }

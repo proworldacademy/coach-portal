@@ -459,7 +459,7 @@ test('a director or admin who coaches: the engine gives the players on their own
   const o = await WN.save(db, admin, { player: 'a', worked: 'serve', win: 'ace' }, '2026-12-16', { now: 1 }); assert.equal(o.ok !== false, true);
   await assert.rejects(() => WN.save(db, admin, { player: 'zzz', worked: 'x', win: 'y' }, '2026-12-16', { now: 1 }));
   const h = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
-  assert.ok(h.includes('${notice()}${head}${mypSection(false)}${empty}'), 'My players comes first on the director\'s Players page');
+  assert.ok(h.includes('${notice()}${head}${mkrSection()}${mypSection(false)}${empty}'), 'My players comes first on the director\'s Players page');
 });
 
 /* F-114 (owner, Dec 20, 2026): the Admin months table bills by the engine's rule */
@@ -494,4 +494,107 @@ test('Owners, Dec 20, 2026: a promo code works on a semester (one coupon with th
   assert.ok(src.includes('amount_off: promo.offCents + semOff'), 'the promo and the semester discount are one coupon'); assert.ok(!src.includes("if (sem && S.clean(body.promo, 30)) throw"));
   const fam = require('fs').readFileSync(require('path').join(__dirname, '../../family/index.html'), 'utf8'); assert.ok(!fam.includes("['pause','Pause the plan'"), 'no pause option (owners, Dec 20, 2026)');
   assert.ok(CATX.SEMESTER.start);
+});
+
+/* ── Owners' call of Dec 20, 2026 (Changelog rows 429 to 431): the three walk-in choices, Rain out on the class, the new private rates ── */
+test('walk-in, three choices (owners, Dec 20): Guest and Try-out are free, Try-out tells Admin; Client takes a package session, swaps the day twice a month, then the drop-in', async () => {
+  const { fakeDb } = require('./fake-db'); const AT = require('../lib/attend'); require('../lib/coachcal')._reset();
+  const KEY = '16-18-afterschool'; const day = (n) => `2026-12-${n}`;
+  const db = fakeDb({
+    'players/a': { name: 'Ana A', status: 'active', coach: 'Kim', enroll: { program: 'afterschool', plan: '5', days: ['mon', 'tue', 'wed', 'thu', 'fri'], time: '4:00 PM - 6:00 PM', start: '2026-11-01' } },
+    'players/m': { name: 'Mo Monthly', status: 'active', enroll: { program: 'afterschool', plan: '1', days: ['mon'], time: '4:00 PM - 6:00 PM', start: '2026-11-01' } },
+    'players/b': { name: 'Ben Pack', status: 'active', purchases: [{ kind: 'pack', sessions: 4, at: Date.parse('2026-12-01T15:00:00Z') }] },
+    'players/c': { name: 'Cy Nopack', status: 'active' }
+  });
+  const coach = { email: 'k@x.test', name: 'Kim Coach', owner: true, admin: true, keys: [] }; const desk = [];
+  const add = (d, body) => AT.walkin(db, coach, Object.assign({ date: d, key: KEY }, body), { today: d, tellDesk: async (t) => desk.push(t) });
+  await assert.rejects(add(day(16), { name: 'New Kid', kind: 'member' }), (e) => e.code === 'kind');
+  const g = await add(day(16), { name: 'Gia Guest', kind: 'guest' }); assert.equal(g.billing, 'guest'); assert.equal(g.status, 'ok'); assert.equal(desk.length, 0);
+  const t = await add(day(16), { name: 'Tom Tryout', kind: 'tryout' }); assert.equal(t.billing, 'tryout'); assert.equal(t.status, 'ok');
+  assert.equal(desk.length, 1); assert.match(desk[0], /Try-out: Tom Tryout .* Free for the day\. Please follow up/);
+  await assert.rejects(add(day(16), { name: 'No Body', kind: 'client' }), (e) => e.code === 'client');          // a client is somebody on the roster
+  const p = await add(day(16), { player: 'b', kind: 'client' }); assert.equal(p.billing, 'package'); assert.equal(p.status, 'to_take');
+  const d0 = await add(day(16), { player: 'c', kind: 'client' }); assert.equal(d0.billing, 'dropin'); assert.equal(d0.status, 'to_bill');   // no package, no plan
+  // monthly plan, a day that is not his: swap 1, swap 2, then the drop-in
+  const s1 = await add(day(15), { player: 'm', kind: 'client' }); assert.equal(s1.billing, 'swap'); assert.equal(s1.swapNo, 1); assert.equal(s1.status, 'ok');
+  const s2 = await add(day(16), { player: 'm', kind: 'client' }); assert.equal(s2.billing, 'swap'); assert.equal(s2.swapNo, 2);
+  const s3 = await add(day(17), { player: 'm', kind: 'client' }); assert.equal(s3.billing, 'dropin'); assert.equal(s3.status, 'to_bill'); assert.match(s3.why, /Already 2 day swaps/);
+  assert.equal((await AT.clientBilling(db, { id: 'm', enroll: { program: 'afterschool', plan: '1' } }, '2027-01-05')).billing, 'swap');   // a new month starts again
+  // the older page still works; the pages carry the three choices and no payment choice
+  assert.equal((await add(day(18), { player: 'c', billing: 'dropin' })).billing, 'dropin');
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  assert.ok(!portal.includes('Free · needs approval')); assert.ok(portal.includes("['guest', 'Guest'], ['tryout', 'Try-out'], ['client', 'Client']"));
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(idx.includes("title: 'Day swapped, no charge'")); assert.ok(idx.includes("'*Try-out*'"));
+});
+
+test('Rain out (owners, Dec 20): a button on the coach\'s class, "make-up" and never "credit", the session carries the call', async () => {
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  for (const s of ['data-ros="rain"', 'data-ros="rain-yes"', "api('rain/call', { date: ROS.data.date, key: R.key, outcome: 'under' })", 'do not tap it']) assert.ok(portal.includes(s), s);
+  const i = portal.indexOf('function rosRain('); const body = portal.slice(i, portal.indexOf('function rosWalkForm(', i)); assert.ok(!/credit(?!s \|\| 0|s === 1)/i.test(body.replace(/x\.rain\.credits/g, '')), 'the coach never reads "credit"');
+  const sched = fs.readFileSync(path.join(__dirname, '..', 'lib', 'schedule.js'), 'utf8'); const j = sched.indexOf('async function rainCall'); const rc = sched.slice(j, sched.indexOf('\n}\n', j));
+  assert.ok(!/make-up credit/.test(rc)); assert.ok(rc.includes('if (daysA(p) >= 5) { everyDay++; continue; }'));
+  const admin = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8'); assert.ok(!admin.includes('one make-up credit, and their families'));
+});
+
+test('private prices (owners, Dec 20): Petr 150, Xavier 150, Ginella 120, Livia 120; the test coach keeps the test price; the two rule files are one', () => {
+  const CC = require('../lib/coachcal'); const rules = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'billing-rules.json'), 'utf8'));
+  const usd = (n) => Number(String(CC.priceOf(60, n)).replace(/[^0-9.]/g, ''));
+  assert.equal(usd('Petr Pavlu'), 150); assert.equal(usd('Petr'), 150); assert.equal(usd('Petr P.'), 150);
+  assert.equal(usd('Xavier Proulx'), 150); assert.equal(usd('Xavier'), 150);
+  assert.equal(usd('Ginella'), 120); assert.equal(usd('Ginella R.'), 120);
+  assert.equal(usd('Livia Pett'), 120); assert.equal(usd('Livia'), 120);
+  assert.equal(usd('Coach Test'), 10); assert.equal(usd('Kam Taub'), 100); assert.equal(usd('Mauri P.'), 120);
+  assert.ok(rules.privates.by_coach.some((x) => x.test === true), 'the test entry stays');
+  const CAT = require('../lib/catalog'); const tier = (n) => (CAT.PROS.find((x) => x.name === n) || {}).tier;
+  assert.equal(tier('Petr Pavlu'), 'TIER 150'); assert.equal(tier('Xavier Proulx'), 'TIER 150'); assert.equal(tier('Ginella'), 'TIER 120'); assert.equal(tier('Livia Pett'), 'TIER 120');
+  assert.equal(tier('Antonio Torri'), 'TEST $1', 'Antonio Torri stays at the $1 test price until the owners say');
+  const adminPage = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8'); for (const t of ["{name:'Petr Pavlu',tier:'TIER 150'}", "{name:'Livia Pett',tier:'TIER 120'}", "{name:'Antonio Torri',tier:'TEST $1'}"]) assert.ok(adminPage.includes(t), t);
+});
+
+test('the director is flagged (owners, Dec 20): the weekly contact reminder names his coaches; an unhappy and a very happy monthly answer reach him once', async () => {
+  const { fakeDb } = require('./fake-db'); const HAPPY = require('../lib/happy');
+  const db = fakeDb({}); const got = []; const deps = { tellDesk: async () => {}, tellDirectors: async (coaches, text) => got.push({ coaches, text }) };
+  const kids = [{ id: 'a', name: 'Ana A', program: 'U10', coach: 'Kim' }];
+  await HAPPY.save(db, { email: 'p1@x.test', name: 'Pat One' }, '2026-12-20', { score: 2, note: 'Too many changes' }, kids, deps);
+  await HAPPY.save(db, { email: 'p1@x.test', name: 'Pat One' }, '2026-12-20', { score: 2, note: 'Too many changes' }, kids, deps);   // the same answer again: not told twice
+  await HAPPY.save(db, { email: 'p2@x.test', name: 'Pat Two' }, '2026-12-20', { score: 5 }, kids, deps);
+  await HAPPY.save(db, { email: 'p3@x.test', name: 'Pat Three' }, '2026-12-20', { score: 4 }, kids, deps);                              // a 3 or a 4 is not a flag
+  assert.equal(got.length, 2); assert.match(got[0].text, /^Unhappy family: Pat One .* 2 of 5: "Too many changes"/); assert.deepEqual(got[0].coaches, ['Kim']);
+  assert.match(got[1].text, /^Very happy family: Pat Two/);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'contacts.js'), 'utf8'); assert.ok(src.includes('CCAL.directorsOf(db, coach)')); assert.ok(src.includes('these coaches still have families who have not heard from them this week'));
+});
+
+test('late make-up request (owners, Dec 20): the director of the program hears at once and approves; no director or no answer overnight: Admin', async () => {
+  const { fakeDb } = require('./fake-db'); const M = require('../lib/makeupreq'); require('../lib/coachcal')._reset();
+  const db = fakeDb({
+    'players/a': { name: 'Ana A', status: 'active', group: 'u10', coach: 'Kim' }, 'players/n': { name: 'Nia Nogroup', status: 'active' },
+    'groups/u10': { label: 'U10', coaches: ['Kim'], directors: ['Dir@x.test'] },
+    'familyRequests/r1': { kind: 'makeup', player: 'a', playerName: 'Ana A', email: 'pat@x.test', name: 'Pat', text: 'Can she come Thursday?', date: '2026-12-24', late: true, at: 1, state: 'open' },
+    'familyRequests/r2': { kind: 'makeup', player: 'n', playerName: 'Nia Nogroup', email: 'nat@x.test', text: 'Friday please', at: 2, state: 'open' },
+    'familyRequests/r3': { kind: 'pause', player: 'a', email: 'pat@x.test', text: 'x', at: 3, state: 'open' }
+  });
+  const dm = [], desk = [], fam = []; const T0 = Date.parse('2026-12-20T23:30:00Z');
+  const deps = (now) => ({ now, tell: async (e, t) => dm.push({ e, t }), tellDesk: async (t) => desk.push(t), tellFamily: async (e, m) => fam.push({ e, m }) });
+  assert.deepEqual(await M.route(db, 'r1', deps(T0)), { ok: true, to: 'director', directors: 1 });
+  assert.equal(dm.length, 1); assert.equal(dm[0].e, 'dir@x.test'); assert.match(dm[0].t, /^Make-up request: Ana A, for Thu, Dec 24: "Can she come Thursday\?" \(from Pat\)\. Yours to approve/);
+  assert.equal((await M.route(db, 'r1', deps(T0))).skipped, true); assert.equal(dm.length, 1);                 // told once
+  assert.equal((await M.route(db, 'r2', deps(T0))).to, 'admin'); assert.equal(desk.length, 1); assert.match(desk[0], /no director: Admin approves/);
+  assert.equal((await M.route(db, 'r3', deps(T0))).skipped, true);                                               // only make-up requests
+  const dir = { email: 'dir@x.test', name: 'Dee Director', director: true }; const other = { email: 'else@x.test', name: 'Other Dir', director: true }; const coach = { email: 'c@x.test', name: 'A Coach' }; const admin = { email: 'ad@x.test', name: 'Ada Admin', admin: true };
+  assert.deepEqual((await M.list(db, dir)).requests.map((r) => r.id), ['r1']); assert.deepEqual((await M.list(db, other)).requests, []); assert.deepEqual((await M.list(db, coach)).requests, []);
+  assert.deepEqual((await M.list(db, admin)).requests.map((r) => r.id), ['r1', 'r2']);
+  await assert.rejects(M.decide(db, other, { id: 'r1', ok: true }, deps(T0)), (e) => e.code === 'director'); await assert.rejects(M.decide(db, coach, { id: 'r1', ok: true }, deps(T0)), (e) => e.code === 'director');
+  await assert.rejects(M.decide(db, dir, { id: 'r3', ok: true }, deps(T0)), (e) => e.code === 'kind');
+  // overnight: r1 was not answered by the morning, Admin gets it once; then Admin approves
+  assert.equal((await M.overnight(db, deps(T0 + 2 * 3600e3))).handed, 0);
+  assert.equal((await M.overnight(db, deps(T0 + 13 * 3600e3))).handed, 1); assert.equal((await M.overnight(db, deps(T0 + 14 * 3600e3))).handed, 0);
+  assert.ok(desk.some((t) => /not answered by the director overnight: Ana A/.test(t)));
+  const yes = await M.decide(db, dir, { id: 'r1', ok: true }, deps(T0 + 14 * 3600e3)); assert.deepEqual(yes, { ok: true, approved: true, by: 'director' });   // the director may still answer
+  const r1 = (await db.doc('familyRequests/r1').get()).data(); assert.equal(r1.status, 'approved'); assert.equal(r1.approvedByRole, 'director'); assert.equal(r1.state, 'open');
+  assert.match(fam[0].m.push.body, /^The make-up session for Ana on Thu, Dec 24 is approved/); assert.ok(desk.some((t) => /^Make-up approved by Dee Director/.test(t)));
+  await assert.rejects(M.decide(db, admin, { id: 'r1', ok: false }, deps(T0)), (e) => e.code === 'done');
+  const no = await M.decide(db, admin, { id: 'r2', ok: false }, deps(T0)); assert.equal(no.approved, false); assert.equal((await db.doc('familyRequests/r2').get()).data().state, 'done');
+  assert.ok(!fam.concat(dm.map((x) => ({ m: { text: x.t, push: { body: '' } } }))).some((x) => /credit/i.test(x.m.text + x.m.push.body)));
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); for (const s of ["'POST /coach/makeup/requests'", "'POST /coach/makeup/decide'", 'exports.makeupOvernight', "require('./lib/makeupreq').route(ctx.db, out.id"]) assert.ok(idx.includes(s), s);
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); for (const s of ["api('makeup/requests'", "api('makeup/decide'", '${mkrSection()}']) assert.ok(portal.includes(s), s);
 });
