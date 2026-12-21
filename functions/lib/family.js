@@ -515,9 +515,8 @@ async function days(db, who, body, players, opts) {
       const when = `${dowOf(d)} ${sayDay(d)}${timeOf(p, d) ? ', ' + timeOf(p, d) : ''}`;
       let open = []; try { open = (await db.collection('familyRequests').where('player', '==', p.id).get()).docs.map((x) => Object.assign({ id: x.id }, x.data() || {})).filter((x) => x.kind === 'makeup' && x.when === d && (x.state || 'open') === 'open'); } catch (e) { open = []; }
       if (open.length) return { ok: true, action, asked: true, id: open[0].id, dates: [], when };
-      const rq = await db.collection('familyRequests').add({ email: who.email, name: who.name || '', kind: 'makeup', player: p.id, playerName: p.name || p.id, when: d, for: stands || '', text: `Make-up asked for ${when}. It is after ${cutoffBook()}, so the director of the program decides.`, at: Date.now(), state: 'open', source: 'family' });
-      try { await NOTIFY.slack(db, 'desk', `*Make-up asked* — ${p.name}`, [when, `Asked by the family (${who.email}) after ${cutoffBook()}. The director of the program approves or refuses it (Admin if nobody does): Front desk, Family requests.`]); } catch (e) { /* the request is on file */ }
-      await tellDirector(db, p, `*${p.name}*: the family asks for a make-up on ${when}. It is after ${cutoffBook()}, so it needs your yes or no: Admin, Front desk, Family requests.`);
+      const rq = await db.collection('familyRequests').add({ email: who.email, name: who.name || '', kind: 'makeup', player: p.id, playerName: p.name || p.id, when: d, date: d, late: true, for: stands || '', text: `Make-up asked for ${when}. It is after ${cutoffBook()}, so the director of the program decides.`, at: Date.now(), state: 'open', source: 'family' });
+      /* who is told (the director of the program at once, Admin if there is none or nobody answers overnight) is lib/makeupreq.js, called by the route */
       await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: make-up asked`, `You asked for a make-up for ${ROSTER.shortName(p.name)} on ${when}. After ${cutoffBook()} the director of the program decides. You get a notice with the answer.`, 'makeup-' + p.id);
       return { ok: true, action, asked: true, id: rq.id, dates: [], when };
     }

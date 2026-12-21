@@ -407,7 +407,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /family/days' || route === 'POST /family/chat' || route === 'POST /family/message') {
         /* F-84: the Admin chat needs no player, so it does not wait for the family's players to be looked up (the blank spinner) */
         const { players } = route === 'POST /family/chat' && String(b.to || '').toLowerCase() === 'admin' ? { players: [] } : await FAMILY.findPlayers(ctx.db, stripe, who.email);
-        const out = route === 'POST /family/days' ? await FAMILY.days(ctx.db, who, b, players, { tell: schedDeps(ctx.db).tellFamily }) : route === 'POST /family/chat' ? await FAMILY.chat(ctx.db, who, b, players) : await FAMILY.message(ctx.db, who, b, players);
+        const out = route === 'POST /family/days' ? await FAMILY.days(ctx.db, who, b, players, { tell: schedDeps(ctx.db).tellFamily }).then(async (o) => { if (o && o.asked && o.id) { try { await require('./lib/makeupreq').route(ctx.db, o.id, mkrDeps(ctx.db)); } catch (e) { logger.warn('make-up request not routed', { message: e && e.message }); } } return o; }) : route === 'POST /family/chat' ? await FAMILY.chat(ctx.db, who, b, players) : await FAMILY.message(ctx.db, who, b, players);
         if (route !== 'POST /family/chat') logger.info('family ' + route.slice(13), { by: who.email, player: S.clean(b.player, 60), action: out.action || out.to || '' });
         return send(res, 200, out);
       }
@@ -536,7 +536,12 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/coachchange/notify') { const out = await require('./lib/coachchange').setNotify(ctx.db, who, b); logger.info('coach change notices switch', { by: who.email, on: out.on }); return send(res, 200, out); }
       /* R-028 My players: the caller's own players with plan, days, sessions left and the parent to call. No money fields. */
       if (route === 'POST /coach/makeup/requests') return send(res, 200, await require('./lib/makeupreq').list(ctx.db, who));
-      if (route === 'POST /coach/makeup/decide') { const out = await require('./lib/makeupreq').decide(ctx.db, who, b, mkrDeps(ctx.db)); logger.info('make-up request answered', { by: who.email, id: S.clean(b.id, 80), approved: out.approved, as: out.by }); return send(res, 200, out); }
+      if (route === 'POST /coach/makeup/decide') { const out = await require('./lib/makeupreq').decide(ctx.db, who, b, mkrDeps(ctx.db));
+        /* a yes books the day on the child's schedule (the family side's step, Dec 20, 2026): the same checks as a family booking, only the 6 PM line is lifted.
+           If the day cannot be booked (no make-up left, the session full), the request stays approved and open, and the desk settles it by hand. */
+        if (out.approved) { try { const rq = await ctx.db.doc('familyRequests/' + S.clean(b.id, 80)).get(); const r = rq.exists ? (rq.data() || {}) : {}; const day = r.date || r.when; const ps = r.player ? await ctx.db.doc('players/' + S.clean(r.player, 80)).get() : null;
+          if (ps && ps.exists && /^\d{4}-\d\d-\d\d$/.test(String(day))) { const pl = Object.assign({ id: ps.id }, ps.data() || {}); await FAMILY.days(ctx.db, { email: r.email, name: r.name || '' }, { player: pl.id, action: 'makeup', date: day }, [pl], { approved: true }); await rq.ref.set({ state: 'done', booked: true, bookedAt: Date.now() }, { merge: true }); out.booked = true; }
+        } catch (e) { out.booked = false; out.bookWhy = String((e && e.message) || '').slice(0, 200); logger.warn('approved make-up not booked', { id: S.clean(b.id, 80), message: out.bookWhy }); } } logger.info('make-up request answered', { by: who.email, id: S.clean(b.id, 80), approved: out.approved, as: out.by }); return send(res, 200, out); }
       if (route === 'POST /coach/myplayers') return send(res, 200, await require('./lib/myplayers').list(ctx.db, who));
       /* R-040: the weekly note from the assigned coach (worked on / a win / next). The family is told only once the owners switch that on. */
       /* R-041: the monthly quick follow-up per child, logged by the coach in one line */
