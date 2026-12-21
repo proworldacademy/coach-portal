@@ -216,6 +216,14 @@ test('court price: $20 an hour for everybody, an enrolled family too (owners, De
   await assert.rejects(() => SCH.rentSlots(db, out, { date: require('../lib/calendar').addDays(today, 4), dur: 60 }), /up to 3 days ahead/);
 });
 
+test('court days on the family page: before the times load it offers the same 3 days ahead as the rule, so no later day shows and then goes away', () => {
+  const fam = require('fs').readFileSync(require('path').join(__dirname, '../../family/index.html'), 'utf8');
+  const first = fam.match(/Array\.from\(\{length:\(RT\.ahead\|\|(\d+)\)\+1\}/); const kept = fam.match(/aheadDays\|\|(\d+);/);
+  assert.ok(first && kept, 'the day row and its fallback are where the test looks');
+  assert.equal(Number(first[1]), SCH.RENT.aheadDays);
+  assert.equal(Number(kept[1]), SCH.RENT.aheadDays);
+});
+
 test('F-101: the same court and hour reserved twice in a day gets its own payment request each time', async () => {
   const db = fresh(); const CALm = require('../lib/calendar'); const d = CALm.addDays(CALm.todayET(), 2); const out = { email: 'pat@example.test', name: 'Pat Example' }; const seen = [];
   const deps = { checkout: async (o) => { seen.push(o); return { url: 'https://pay.example/' + o.id, id: 'cs_' + seen.length }; }, paid: async () => ({ paid: false }), tellDesk: async () => {}, tellFamily: async () => {} };
