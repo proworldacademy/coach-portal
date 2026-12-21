@@ -158,3 +158,10 @@ test('what buzzes the phone of a parent (owners, Dec 20, 2026): on for rain, ans
   const { fakeDb } = require('./fake-db'); const PUSH = require('../lib/push'); const db = fakeDb({ 'pushSubs/a': { email: 'pat@example.test', endpoint: 'https://push.example/a', keys: {} } });
   const held = await PUSH.send(db, ['pat@example.test'], { title: 'Make-up booked', body: 'x', url: '/family', tag: 'makeup-p1' }); assert.equal(held.sent, 0); assert.equal(held.held, 1);
 });
+
+test('welcome cards (owners, Dec 20, 2026): a family is new until it closes the cards, on any phone', async () => {
+  const { fakeDb } = require('./fake-db'); const db = fakeDb({});
+  assert.equal((await N.forFamily(db, 'new@example.test')).welcomed, false);
+  await N.setPrefs(db, 'new@example.test', { welcomed: true });
+  assert.equal((await N.forFamily(db, 'new@example.test')).welcomed, true);
+});

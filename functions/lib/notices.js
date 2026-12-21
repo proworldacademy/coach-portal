@@ -217,11 +217,12 @@ async function forFamily(db, email) {
   email = low(email); const now = CLOCK(); let p = {}; try { const x = await db.doc('familyPrefs/' + email).get(); p = x.exists ? (x.data() || {}) : {}; } catch (e) { p = {}; }
   const items = (await all(db)).filter((x) => x.state === 'sent' && now - x.sentAt < KEEP_DAYS * 864e5 && x.to.includes(email)).sort((a, b) => b.sentAt - a.sentAt).slice(0, 40)
     .map((x) => ({ id: x.id, title: x.personal ? tidyCut(x.title, 120) : x.title, body: x.personal ? tidyCut(x.body, 180) : x.body, kind: x.kind, kindLabel: x.kindLabel, url: x.url, date: x.date, at: x.sentAt, unread: x.sentAt > (p.readAt || 0) }));
-  return { items, unread: items.filter((x) => x.unread).length, prefs: prefsOf(p), kinds: FAMKINDS.list() };
+  return { items, unread: items.filter((x) => x.unread).length, prefs: prefsOf(p), kinds: FAMKINDS.list(), welcomed: !!p.welcomedAt };   // welcomed: the welcome cards were seen (owners, Dec 20, 2026)
 }
 async function markRead(db, email) { await db.doc('familyPrefs/' + low(email)).set({ readAt: CLOCK() }, { merge: true }); return { ok: true }; }
 async function setPrefs(db, email, body) {
   const patch = {}; ['weather', 'events', 'camps', 'text', 'notes'].concat(FAMKINDS.KEYS).forEach((k) => { if (typeof body[k] === 'boolean') patch[k] = body[k]; });
+  if (body.welcomed === true) patch.welcomedAt = CLOCK();                         // the welcome cards show once, on any phone
   if (Object.keys(patch).length) await db.doc('familyPrefs/' + low(email)).set(Object.assign(patch, { updatedAt: CLOCK() }), { merge: true });
   const x = await db.doc('familyPrefs/' + low(email)).get(); return { ok: true, prefs: prefsOf(x.exists ? x.data() : {}) };
 }
