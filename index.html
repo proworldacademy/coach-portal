@@ -114,6 +114,13 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
     <div class="rail" id="rail"></div>
   </section>
 
+  <!-- Clients waiting (owners' call, Dec 21, 2026): the families who wrote and have not heard from a person. Olivia keeps the list; owners only. -->
+  <section class="sec" id="wait-sec" hidden>
+    <a id="waiting" class="anchor" aria-hidden="true"></a>
+    <div class="sec-h"><h2>Clients waiting</h2><small id="wait-small">owners only</small></div>
+    <div class="card" id="wait-card"></div>
+  </section>
+
   <section class="sec" id="ai-sec" hidden>
     <a id="ai-review" class="anchor" aria-hidden="true"></a>
     <div class="sec-h"><h2>What families asked</h2><small id="ai-small"></small></div>
@@ -492,6 +499,42 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
       try { await window.PWAuth.fs().doc("settings/mail").set({ user, pass, at: Date.now(), by: ctx.email }); $("mail-pass").value = ""; state("Saved. Send yourself a test."); } catch (x) { state("Could not save: " + (x.message || x), true); } });
     $("mail-test").addEventListener("click", async () => { state("Sending…"); try { const j = await api("mail/test", {}); state("Sent to " + j.to + ". Check the inbox."); } catch (x) { state(x.message || "Could not send.", true); } });
   }
+  /* Clients waiting (owners' call, Dec 21, 2026; claude/app-prompt-dec21.md). The families who wrote to the academy and have not heard
+     from a person: name, channel, new lead or current client, waiting since, what they asked, a link to Pipedrive, longest wait first.
+     The list is Olivia's (the engine reads it with the roster key; the key never comes to this page). Gonzalo's two reminder times
+     come with the list and are shown from there. Under it, the owners' own alert: two numbers, off until an owner sets them. */
+  function waitCard() {
+    if (!ctx.owner) return; const sec = $("wait-sec"); if (!sec || sec.dataset.on) return; sec.dataset.on = "1"; sec.hidden = false;
+    const box = $("wait-card"); const W = { data: null, err: "", msg: "", busy: false };
+    const long = (m) => m < 60 ? m + " min" : m < 1440 ? Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "") : Math.floor(m / 1440) + " day" + (m >= 2880 ? "s" : "") + (Math.floor((m % 1440) / 60) ? " " + Math.floor((m % 1440) / 60) + " h" : "");
+    const when = (t) => t ? new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) : "";
+    const hrs = (m) => !m ? "" : m % 60 === 0 && m >= 60 ? (m / 60) + (m === 60 ? " hour" : " hours") : m + " minutes";
+    const row = 'style="padding:14px 0;border-top:1px solid rgba(0,0,0,.08);display:flex;gap:6px 16px;flex-wrap:wrap;align-items:baseline"';
+    const tag = (t, warn) => '<span style="font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:10px;padding:3px 8px;white-space:nowrap;' + (warn ? "background:#0A0A0A;color:#E2FE78" : "border:1px solid rgba(0,0,0,.2);color:#0A0A0A") + '">' + esc(t) + "</span>";
+    const inS = 'style="width:110px;box-sizing:border-box;height:44px;border:1px solid rgba(0,0,0,.18);border-radius:12px;padding:0 12px;font:inherit;font-size:15px;background:#fff;color:#0A0A0A"';
+    function paint() {
+      const d = W.data; if (!d) { box.innerHTML = '<p class="hint" style="margin:0">' + esc(W.err || "Reading the list from Olivia…") + "</p>" + (W.err ? '<button class="btn ghost" type="button" data-wt="again" style="margin-top:10px">Try again</button>' : ""); $("wait-small").textContent = "owners only"; return; }
+      const r = d.rules || {}, a = d.alert || {}; const n = d.waiting.length; $("wait-small").textContent = (n ? n + (n === 1 ? " family" : " families") : "nobody") + " waiting · read " + when(d.at);
+      const rules = (r.newLeadMinutes || r.currentClientMinutes) ? "Gonzalo is reminded after " + hrs(r.newLeadMinutes) + " for a new lead and " + hrs(r.currentClientMinutes) + " for a current client. " : "";
+      box.innerHTML = '<p class="hint" style="margin:0 0 4px">Families who wrote to us and have not heard from a person yet, longest wait first. ' + esc(rules) + "The reminder closes itself when a person replies.</p>" +
+        (n ? d.waiting.map((w) => "<div " + row + '><div style="flex:1 1 320px;min-width:0"><b style="font-size:15.5px">' + esc(w.name) + "</b> " + tag(w.kind, w.kind === "new lead") + (w.channel ? " " + tag(w.channel) : "") +
+          '<div style="font-size:14.5px;margin-top:6px;overflow-wrap:anywhere">' + (w.asked ? "“" + esc(w.asked) + "”" : '<span class="hint">No message text.</span>') + "</div>" + (w.why ? '<div class="hint" style="margin-top:4px">' + esc(w.why) + "</div>" : "") + "</div>" +
+          '<div style="flex:0 1 220px;font-size:13.5px;color:var(--ink-3,#6b6d66)"><b style="color:' + (w.overdue ? "#B42318" : "#0A0A0A") + ';font-size:15px">' + esc(long(w.minutes)) + "</b>" + (w.overdue ? " · past the reminder" : "") + "<br>since " + esc(when(w.since)) + (w.url ? '<br><a href="' + esc(w.url) + '" target="_blank" rel="noopener" style="color:#0A0A0A;font-weight:700">Open in Pipedrive</a>' : "") + "</div></div>").join("")
+          : '<p style="margin:14px 0 0;font-size:15.5px"><b>Nobody is waiting.</b></p>') +
+        '<p class="hint" style="margin:14px 0 0;font-size:12.5px">Good to know: a call back by phone does not show to Olivia, so a family reached by phone can stay on this list until someone writes to them or the task is ticked in Pipedrive.</p>' +
+        '<div style="margin-top:18px;padding-top:16px;border-top:1px solid rgba(0,0,0,.12)"><b>Tell the owners</b><p class="hint" style="margin:4px 0 10px">One notification in the app, to the owners only, when a family has waited longer than this. Once per family per wait; never a text or an e-mail. It has to be later than Gonzalo\'s reminder. Empty is off.</p>' +
+        '<div style="display:flex;gap:12px 18px;flex-wrap:wrap;align-items:flex-end"><div class="field"><label for="wt-new">New lead, minutes</label><input id="wt-new" inputmode="numeric" ' + inS + ' value="' + (a.newLeadMinutes || "") + '" placeholder="off"></div><div class="field"><label for="wt-cur">Current client, minutes</label><input id="wt-cur" inputmode="numeric" ' + inS + ' value="' + (a.currentClientMinutes || "") + '" placeholder="off"></div><button class="btn" type="button" data-wt="save"' + (W.busy ? " disabled" : "") + ">Save</button></div>" +
+        '<p class="hint" role="status" style="margin:8px 0 0">' + esc(W.msg || (a.newLeadMinutes || a.currentClientMinutes ? "On: new lead " + (a.newLeadMinutes ? "after " + hrs(a.newLeadMinutes) : "off") + ", current client " + (a.currentClientMinutes ? "after " + hrs(a.currentClientMinutes) : "off") + "." : "Off. No owner is notified yet.")) + "</p></div>";
+    }
+    const load = (fresh) => api("waiting" + (fresh ? "?fresh=1" : "")).then((j) => { W.data = j; W.err = ""; paint(); }, (e) => { W.data = null; W.err = (e && e.message) || "The list could not be read."; paint(); });
+    box.addEventListener("click", (ev) => { const t = ev.target.closest("[data-wt]"); if (!t || t.disabled) return; const k = t.dataset.wt;
+      if (k === "again") { W.err = ""; paint(); load(true); return; }
+      if (k === "save") { const num = (id) => { const v = String($(id).value || "").trim(); return v ? Math.round(Number(v)) : 0; }; const a = num("wt-new"), c = num("wt-cur");
+        if (!(a >= 0) || !(c >= 0) || isNaN(a) || isNaN(c)) { W.msg = "Numbers only, in minutes. Leave it empty for off."; paint(); return; }
+        W.busy = true; W.msg = "Saving…"; paint(); api("waiting/alert", { newLeadMinutes: a, currentClientMinutes: c }).then((o) => { W.busy = false; W.data.alert = o; W.msg = ""; paint(); }, (e) => { W.busy = false; W.msg = (e && e.message) || "That was not saved."; paint(); }); } });
+    paint(); load(false);
+    if (location.hash === "#waiting") setTimeout(() => sec.scrollIntoView({ behavior: "smooth", block: "start" }), 600);
+  }
   /* What families asked (Nov 22, 2026): the weekly review of the two assistants, for the owners. Read from the engine
      (/api/admin/brain/review): how many questions, about what, what went to Admin, what it could not answer. */
   function aiWeek() {
@@ -615,7 +658,7 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
   }
   function own() {
     if (!ctx.admin) return;
-    mailCard(); brainCard(); dictateCard(); aiWeek(); pushWhoCard(); apnsCard(); turnCard(); voiceCard(); hookCard();
+    mailCard(); brainCard(); dictateCard(); waitCard(); aiWeek(); pushWhoCard(); apnsCard(); turnCard(); voiceCard(); hookCard();
     const reqs = requests.filter((r) => r.email && !staff.some((s) => s.id === r.email && s.active === true)).length;
     $("own-sec").hidden = false; $("people-sec").hidden = false; $("outside-sec").hidden = false; $("runs-sec").hidden = false;
     $("own").innerHTML = '<a class="op" href="#people-sec"><i class="dot' + (reqs ? " lime" : "") + '"></i><b>People &amp; access</b><span>' + staff.length + (staff.length === 1 ? " person" : " people") + (reqs ? " · " + reqs + " asked to get in" : "") + '</span></a><a class="op" href="#outside-sec"><i class="dot"></i><b>Outside tools</b><span>' + P.OUTSIDE.length + ' logins</span></a><a class="op" href="#runs-sec"><i class="dot"></i><b>Runs</b><span>6 by themselves · every day</span></a>';
