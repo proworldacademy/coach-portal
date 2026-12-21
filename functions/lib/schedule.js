@@ -178,7 +178,8 @@ const RENT = { aheadDays: 3, maxMin: 120, perDay: 1, hourCents: 2000, holdMin: 3
    settings/rental.enrolledFree for every enrolled family, or freeCourts on one client's profile. */
 /* Owners, Dec 20, 2026: a court is bookable 3 days ahead, one booking per person per day, and everybody pays the $20: an enrolled family
    too. The three are fixed here; what settings/rental says for them is not read any more. (One client an owner marked 'free courts' by name stays free.) */
-async function rentFree(db, enrolled, client) { return !!(client && client.freeCourts === true); }
+/* Owners, Dec 20, 2026 (8:23 PM): nobody is free. A 'free courts' mark on a client's profile no longer does anything. */
+async function rentFree(db, enrolled, client) { return false; }
 async function rentRules(db) { const fixed = { aheadDays: RENT.aheadDays, perDay: RENT.perDay, enrolledFree: false }; try { const s = await db.doc('settings/rental').get(); return Object.assign({}, RENT, s.exists ? (s.data() || {}) : {}, fixed); } catch (e) { return RENT; } }
 const rentDur = (v, r) => { const n = Number(v); return [30, 60, 90, 120].includes(n) && n <= r.maxMin ? n : 60; };
 /* The times with at least one court free. A court can be taken up to the minute it starts. */
