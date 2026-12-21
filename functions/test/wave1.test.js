@@ -631,3 +631,11 @@ test('the AI reads the chats (owner, Dec 20, 8:22 PM): unhappy and very happy fa
   const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(idx.includes('exports.chatMood = onSchedule')); assert.ok(idx.includes("dry: b.send !== true"));
   const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'chatmood.js'), 'utf8'); assert.ok(!/NOTIFY\.text|MAIL\.send|tellFamily/.test(src), 'nothing goes to a family from here');
 });
+
+test('Dashboard: the questions the AI could not answer sit under "What families asked", not under People & access (owner, Dec 20)', () => {
+  const h = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
+  const ai = h.indexOf('id="ai-sec"'), lib = h.indexOf('id="lib-sec"'), brain = h.indexOf('id="brain-card"'), people = h.indexOf('id="people-sec"');
+  assert.ok(ai > 0 && brain > ai && brain < lib, 'the card is inside the What families asked section'); assert.ok(brain < people);
+  assert.equal(h.split('id="brain-card"').length, 2, 'once on the page'); assert.ok(!h.includes('href="#people-sec">Teach it the answers')); assert.ok(h.includes('href="#brain-card">Teach it the answers'));
+  for (const id of ['brain-notes', 'brain-save', 'brain-open', 'brain-learned']) assert.ok(h.indexOf('id="' + id + '"') > ai && h.indexOf('id="' + id + '"') < lib, id);
+});

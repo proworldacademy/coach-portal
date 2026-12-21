@@ -117,7 +117,15 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
   <section class="sec" id="ai-sec" hidden>
     <a id="ai-review" class="anchor" aria-hidden="true"></a>
     <div class="sec-h"><h2>What families asked</h2><small id="ai-small"></small></div>
-    <div class="card aiw" id="ai-card"></div>
+    <div class="card aiw" id="ai-card" hidden></div>
+    <!-- The questions the AI could not answer, the notes it reads and what it was taught (owner, Dec 20, 2026: "it should be under What families asked", not under People & access) -->
+    <div class="card" id="brain-card" hidden style="margin-top:14px">
+      <div class="notice"><b>What the AI knows.</b> One brain for the assistant in the client app and the one on the website and messages. It already has the programs, camps, prices and policies. Write here anything else it should know or say differently; it uses it from the next question on. <span id="brain-state"></span></div>
+      <div class="field" style="margin-top:10px"><label for="brain-notes">Notes for the AI</label><textarea id="brain-notes" rows="6" maxlength="6000" placeholder="One fact per line. Example: The pro shop opens at 8 AM on weekdays." style="width:100%;box-sizing:border-box;border:1px solid rgba(0,0,0,.18);border-radius:14px;padding:12px 14px;font:inherit;font-size:15px;line-height:1.45;resize:vertical;background:#fff;color:#0A0A0A"></textarea></div>
+      <button class="btn" type="button" id="brain-save" style="margin-top:10px">Save</button>
+      <div id="brain-open" style="margin-top:18px"></div>
+      <div id="brain-learned" style="margin-top:14px"></div>
+    </div>
   </section>
 
   <section class="sec" id="lib-sec" hidden>
@@ -148,13 +156,6 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
 
   <section class="sec" id="people-sec" hidden>
     <div class="sec-h"><h2>People &amp; access</h2><small id="people-small"></small></div>
-    <div class="card" id="brain-card" hidden style="margin-bottom:14px">
-      <div class="notice"><b>What the AI knows.</b> One brain for the assistant in the client app and the one on the website and messages. It already has the programs, camps, prices and policies. Write here anything else it should know or say differently; it uses it from the next question on. <span id="brain-state"></span></div>
-      <div class="field" style="margin-top:10px"><label for="brain-notes">Notes for the AI</label><textarea id="brain-notes" rows="6" maxlength="6000" placeholder="One fact per line. Example: The pro shop opens at 8 AM on weekdays." style="width:100%;box-sizing:border-box;border:1px solid rgba(0,0,0,.18);border-radius:14px;padding:12px 14px;font:inherit;font-size:15px;line-height:1.45;resize:vertical;background:#fff;color:#0A0A0A"></textarea></div>
-      <button class="btn" type="button" id="brain-save" style="margin-top:10px">Save</button>
-      <div id="brain-open" style="margin-top:18px"></div>
-      <div id="brain-learned" style="margin-top:14px"></div>
-    </div>
     <div class="card" id="dictate-card" hidden style="margin-bottom:14px">
       <div class="notice"><b>Dictation.</b> A microphone on every text box of the app: tap, talk, tap again, and the words are written. It uses OpenAI's transcription service on the academy's own account: platform.openai.com → <b>API keys</b> → Create new secret key, then paste it here. It costs well under a cent per minute. The recordings are not kept. Kept for owners only. <span id="dictate-state"></span></div>
       <form class="addf" id="dictate-form" autocomplete="off">
@@ -502,10 +503,10 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
       $("ai-card").innerHTML = '<div class="aiw-top">' + num(r.total, "Questions") + num(r.booked, "Bookings started") + num(r.toAdmin, "Sent to Admin") + num(r.unansweredAll, "Waiting for your answer", r.unansweredAll > 0) + "</div>" +
         '<p class="aiw-s">' + r.app + " in the client app · " + r.web + " on the website and in messages" + (r.busiest ? " · busiest day " + esc(r.busiest) : "") + "</p>" +
         (r.total ? '<div class="aiw-l">What they asked about</div>' + r.topics.map((t) => '<div class="aiw-t"><div class="aiw-th"><b>' + esc(t.topic) + "</b><span>" + t.n + (t.admin ? " · " + t.admin + " to Admin" : "") + '</span></div><i style="width:' + Math.max(6, Math.round(t.n / top * 100)) + '%"></i>' + (t.ex.length ? "<small>" + t.ex.map((q) => "“" + esc(q) + "”").join(" &nbsp; ") + "</small>" : "") + "</div>").join("") : '<p class="aiw-s">Nobody has asked the assistants anything in the last seven days.</p>') +
-        (r.unanswered.length ? '<div class="aiw-l">It could not answer this week</div>' + r.unanswered.map((o) => '<div class="aiw-r"><span>' + esc(o.q) + (o.n > 1 ? " · asked " + o.n + " times" : "") + "</span></div>").join("") + '<a class="aiw-go" href="#people-sec">Teach it the answers</a>' : (r.unansweredAll ? '<a class="aiw-go" href="#people-sec">' + r.unansweredAll + " older question" + (r.unansweredAll === 1 ? "" : "s") + " still waiting for an answer</a>" : "")) +
+        (r.unanswered.length ? '<div class="aiw-l">It could not answer this week</div>' + r.unanswered.map((o) => '<div class="aiw-r"><span>' + esc(o.q) + (o.n > 1 ? " · asked " + o.n + " times" : "") + "</span></div>").join("") + '<a class="aiw-go" href="#brain-card">Teach it the answers</a>' : (r.unansweredAll ? '<a class="aiw-go" href="#brain-card">' + r.unansweredAll + " older question" + (r.unansweredAll === 1 ? "" : "s") + " still waiting for an answer</a>" : "")) +
         (r.toAdminEx.length ? '<div class="aiw-l">Sent to Admin, most recent</div>' + r.toAdminEx.map((q) => '<div class="aiw-r"><span>' + esc(q) + "</span></div>").join("") : "") +
         (r.taught ? '<p class="aiw-s" style="margin-top:14px">You taught it ' + r.taught + " new answer" + (r.taught === 1 ? "" : "s") + " this week.</p>" : "");
-      sec.hidden = false;
+      $("ai-card").hidden = false; sec.hidden = false;
     }).catch(() => {});
   }
   /* What the AI knows (Nov 21, 2026): the one brain of the client app's assistant and the website's (lib/brain.js). Notes management
@@ -539,7 +540,7 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
       box.querySelectorAll("[data-teach]").forEach((b) => b.onclick = async () => { const id = b.dataset.teach; const a = box.querySelector('[data-ans="' + id + '"]').value.trim(); const o = open.find((x) => x.id === id); if (!a) { state("Type, dictate or generate the answer first.", true); return; } if (/\[[^\]]+\]/.test(a)) { state("Fill in the parts in [BRACKETS] before approving.", true); return; } b.disabled = true; try { draw(await api("brain", { action: "teach", id, q: o.q, a })); state("Taught. Every assistant answers it now."); } catch (x) { state(x.message || String(x), true); b.disabled = false; } });
       box.querySelectorAll("[data-forget]").forEach((b) => b.onclick = async () => { b.disabled = true; try { draw(await api("brain", { action: "forget", id: b.dataset.forget })); state(""); } catch (x) { state(x.message || String(x), true); b.disabled = false; } });
     }
-    api("brain").then((j) => { draw(j); box.hidden = false; }).catch(() => {});
+    api("brain").then((j) => { draw(j); box.hidden = false; const sec = $("ai-sec"); if (sec) sec.hidden = false; }).catch(() => {});
     $("brain-save").onclick = async () => { const b = $("brain-save"); b.disabled = true; try { draw(await api("brain", { action: "save", notes: $("brain-notes").value })); state("Saved. The assistants use it from the next question."); } catch (x) { state(x.message || String(x), true); } b.disabled = false; };
   }
   /* dictation (Nov 22, 2026): the key of the transcription service (settings/dictate, engine and owners only) */
