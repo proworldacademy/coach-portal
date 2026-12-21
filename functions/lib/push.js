@@ -96,6 +96,9 @@ async function send(db, emails, note) {
      have their own switch in the Locker Room; this one reads clients/<e-mail>.quiet and leaves everyone else alone. */
   const hr = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
   if ((hr >= 21 || hr < 6) && note.urgent !== true) { for (const e of list.slice()) { try { const c = await db.doc('clients/' + e).get(); if (c.exists && (c.data() || {}).quiet === true) list.splice(list.indexOf(e), 1); } catch (err) { /* told as usual */ } } if (!list.length) return out; }
+  /* A family chooses what buzzes the phone (owners, Dec 20, 2026; lib/famkinds.js). A kind switched off still waits behind the bell. */
+  const fk = require('./famkinds'); const kind = fk.kindOf(note);
+  if (kind) { for (const e of list.slice()) { let pf = {}; try { const x = await db.doc('familyPrefs/' + e).get(); pf = x.exists ? (x.data() || {}) : {}; } catch (err) { pf = {}; } if (!fk.wants(pf, kind)) { list.splice(list.indexOf(e), 1); out.held = (out.held || 0) + 1; } } if (!list.length) return out; }
   let subs = [];
   try { const snap = await db.collection('pushSubs').where('email', 'in', list).get(); subs = snap.docs.map((d) => Object.assign({ id: d.id }, d.data() || {})); } catch (e) { return out; }
   if (!subs.length) return out;
