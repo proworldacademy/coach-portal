@@ -40,3 +40,22 @@ test('the Play by Point import: preview writes nothing; apply sets the days, the
   // a second run changes nothing more
   const again = await PBP.preview(db, ROWS); assert.equal(again.create.length, 0); assert.equal(again.update.every((u) => u.changes.length === 0), true);
 });
+
+test('switch day (owners, Dec 20, 2026): the import also brings the coach and the leftover balance, once, with no charge', async () => {
+  const db = seed(); await db.doc('players/a4').set({ coach: 'Kim' }, { merge: true });
+  const rows = [
+    { child: 'Mia Rivera', parent: 'Maria Rivera', email: 'maria@example.com', program: 'Afterschool | Fall 2026', days: ['Tue', 'Thu'], plan: '2 Days per week | Monthly', coach: 'Lee', makeups: 2 },
+    { child: 'Stays Here', parent: 'Sam Here', email: 'sam@example.com', program: '10 & Under Pathway | Fall 2026', days: [], plan: '10 FLEX Sessions', coach: 'Pat', packLeft: 4, packDate: '2026-11-15' }
+  ];
+  const pv = await PBP.preview(db, rows);
+  assert.ok(pv.update.find((u) => u.name === 'Mia Rivera').changes.includes('carried over: 2 make-ups')); assert.equal(pv.update.find((u) => u.name === 'Stays Here').packLeft, 4);
+  const out = await PBP.apply(db, rows, { email: 'owner@example.com' }); assert.equal(out.carried, 2);
+  const mia = (await db.doc('players/a1').get()).data(); assert.equal(mia.coach, 'Lee');
+  const credits = (await db.collection('familyCredits').get()).docs.map((d) => d.data()).filter((c) => c.player === 'a1'); assert.equal(credits.length, 2); assert.equal(credits[0].reason, 'Carried over from Play by Point');
+  const st = (await db.doc('players/a4').get()).data(); assert.equal(st.coach, 'Kim', 'a coach already set is kept');
+  assert.equal(st.purchases.length, 1); assert.equal(st.purchases[0].sessions, 4); assert.equal(st.purchases[0].kind, 'pack');
+  const FAMILY = require('../lib/family'); const pk = await FAMILY.packOf(db, Object.assign({ id: 'a4' }, st), '2027-01-01');
+  assert.equal(pk.left, 4); assert.equal(pk.expires, '2027-02-13', '90 days from the day it was bought in Play by Point');
+  const again = await PBP.apply(db, rows, { email: 'owner@example.com' }); assert.equal(again.carried, 0);
+  assert.equal((await db.doc('players/a4').get()).data().purchases.length, 1); assert.equal((await db.collection('familyCredits').get()).docs.filter((d) => d.data().player === 'a1').length, 2);
+});
