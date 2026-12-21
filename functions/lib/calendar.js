@@ -55,7 +55,9 @@ function trainingDaysIn(y, m, fromDay) { let n = 0; for (let d = fromDay || 1; d
    two exceptions, November and December: see inProratedBreak below): a spring-break week takes nothing off, and a family away for a week settles it with Admin. Only the summer (and the days
    before a term's first season) is not charged: a month cut by it is price × weekdays charged ÷ weekdays, in whole dollars, as before.
    A late start in a whole month pays the calendar days left, the start day counted (Q39): price × days left ÷ days in the month, to the cent. */
-function inSummer(s) { return RULES.breaks.some((b) => b.billing === 'not charged' && s >= b.from && s <= b.to); }
+/* owners, Dec 20, 2026: January to May are full months. The summer stops the training on its first day, but it takes days off the price only
+   from `billing_from` on (June 1, 2027): May is billed whole. */
+function inSummer(s) { return RULES.breaks.some((b) => b.billing === 'not charged' && s >= (b.billing_from || b.from) && s <= b.to); }
 /* Owner, Dec 20, 2026 (replaces "a month is charged whole" for two months only): November is prorated for the Thanksgiving week and
    December for the Christmas break, by the share of weekdays: price × training weekdays ÷ weekdays of the month. Every other month
    stays whole (January too, though the break runs into it). The dates are different every year: they come from the Palm Beach
@@ -76,7 +78,7 @@ function breaksIn(y, m) { const a = ymd(y, m, 1), z = ymd(y, m, daysInMonth(y, m
 function firstTrainingDay(from) { let s = from; for (let i = 0; i < 400; i++) { if (isTrainingDay(s)) return s; s = addDays(s, 1); } return null; }
 function nextFirst(s) { const { y, m } = parts(s); return ymd(m === 11 ? y + 1 : y, (m + 1) % 12, 1); }
 function monthLabel(y, m) { return MONTHS_LONG[m] + ' ' + y; }
-const summerIn = (y, m) => breaksIn(y, m).filter((b) => b.billing === 'not charged' || (Array.isArray(b.prorated_in) && b.prorated_in.includes(m + 1)));   // every break that takes days off this month's price
+const summerIn = (y, m) => breaksIn(y, m).filter((b) => (b.billing === 'not charged' && ymd(y, m, daysInMonth(y, m)) >= (b.billing_from || b.from)) || (Array.isArray(b.prorated_in) && b.prorated_in.includes(m + 1)));   // every break that takes days off this month's price
 function monthNote(y, m) {
   const bd = billDaysIn(y, m, 1), wk = weekdaysIn(y, m);
   if (bd === wk) return '';

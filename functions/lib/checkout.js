@@ -365,9 +365,12 @@ async function ensureCardOnFile(stripe, session, sub) {
 /* F-107: what a Spring semester costs today. Before Jan 4 the whole price; after it, the days left (calendar days, the start day counted,
    Q33); the second child of a family gets the sibling discount on that (Q33). */
 const dayCount = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000) + 1;
+function semLastJoin(T) { const p = CAL.parts(T.start); const y = p.m === 11 ? p.y + 1 : p.y, m = (p.m + 1) % 12; return CAL.ymd(y, m, Math.min(p.d, CAL.daysInMonth(y, m))); }
 function semesterQuote(fullCents, today, sibPct) {
   const T = CAT.SEMESTER;
   if (today > T.end) throw S.err(400, 'items', 'The Spring semester is over.');
+  /* owners, Dec 20, 2026: a late joiner pays the days left, but only up to one month after the semester starts; after that, monthly plans only */
+  if (today > semLastJoin(T)) throw S.err(400, 'items', 'The semester price is for a start in its first month. Pick a monthly plan. Nothing was charged.');
   const start = today > T.start ? today : T.start;
   const total = dayCount(T.start, T.end); const left = dayCount(start, T.end);
   const pro = left < total ? Math.round(fullCents * left / total) : fullCents;
@@ -403,7 +406,7 @@ async function createOneTimeSession(stripe, body, opts) {
     return { url: `${SITE}/enroll/done?trial=1&p=${encodeURIComponent(playerName)}`, id: null, quote: { lines: [{ label: 'FREE Trial Session', cents: 0 }], dueCents: 0 },
       trial: { player, parent, playerName, program: trialLine ? trialLine.program : 'soccer', customer: customer.id, by: parent.by } };
   }
-  let semMeta = null, discounts = null;
+  let semMeta = null, discounts = null, semOff = 0;
   if (sem) {
     const prog = CAT.program(sem.line.program); const need = Math.min(sem.line.days, prog.days.length);
     const picked = [...new Set(Array.isArray(body.days) ? body.days.filter((d) => prog.days.includes(d)) : [])].sort((a, b) => DOWS.indexOf(a) - DOWS.indexOf(b));
@@ -422,7 +425,7 @@ async function createOneTimeSession(stripe, body, opts) {
       const why = [q.proCents < q.fullCents ? `Joining ${q.start}: ${q.left} of ${q.total} days` : '', sib ? `${SIBLING.name} ${sib}%` : ''].filter(Boolean).join(' + ');
       try {
         const c = await stripe.coupons.create({ amount_off: off, currency: 'usd', duration: 'once', max_redemptions: 1, name: why.slice(0, 40), metadata: { kind: 'semester', source: 'proworld-backend' } });
-        discounts = [{ coupon: c.id }];
+        discounts = [{ coupon: c.id }]; semOff = off;
         if (q.proCents < q.fullCents) quoteLines.push({ label: `Joining ${q.start}: ${q.left} of ${q.total} days`, cents: q.proCents - q.fullCents });
         if (sib) quoteLines.push({ label: `${SIBLING.name} ${sib}%`, cents: q.dueCents - q.proCents });
         total = q.dueCents;
@@ -432,11 +435,12 @@ async function createOneTimeSession(stripe, body, opts) {
   const description = labels.join(' + ') + ' · ' + playerName + (note ? ' · ' + note : '');
   const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by };
   if (semMeta) Object.assign(meta, semMeta);
-  if (sem && S.clean(body.promo, 30)) throw S.err(400, 'promo', PROMO_ONLY);
-  const promo = sem ? null : await promoFor(body, opts, total);
+  /* owners, Dec 20, 2026: a promo code may apply to anything, a semester too. It is taken off what is left after the days-left price and the
+     sibling discount; Checkout takes one coupon, so the two are one coupon then. */
+  const promo = await promoFor(body, opts, total);
   if (promo) {
     let c = null;
-    try { c = await stripe.coupons.create({ amount_off: promo.offCents, currency: 'usd', duration: 'once', max_redemptions: 1, name: ('Promo ' + promo.code + ': ' + promo.words).slice(0, 40), metadata: { kind: 'promo', code: promo.code, source: 'proworld-backend' } }); }
+    try { c = await stripe.coupons.create({ amount_off: promo.offCents + semOff, currency: 'usd', duration: 'once', max_redemptions: 1, name: ('Promo ' + promo.code + ': ' + promo.words).slice(0, 40), metadata: { kind: 'promo', code: promo.code, source: 'proworld-backend' } }); }
     catch (e) { throw S.err(409, 'promo', 'The code could not be applied right now. Nothing was charged. Ask Admin.'); }
     discounts = [{ coupon: c.id }]; meta.promo = promo.code; meta.promo_off = String(promo.offCents);
     quoteLines.push({ label: `Promo code ${promo.code} (${promo.words})`, cents: -promo.offCents }); total = promo.payCents;
@@ -579,4 +583,4 @@ async function sessionStatus(stripe, id, log, ctx) {
 // the clock, replaceable by the tests (their fixtures live in October 2026 and must not age)
 let CLOCK = () => Date.now();
 function _setClock(f) { CLOCK = f || (() => Date.now()); }
-module.exports = { promoFor, PROMO_ONLY, _setClock, semesterQuote, openCheckout, payMonthlyOnFile, payOneTimeOnFile, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };
+module.exports = { semLastJoin, promoFor, PROMO_ONLY, _setClock, semesterQuote, openCheckout, payMonthlyOnFile, payOneTimeOnFile, monthlyQuote, siblingPercent, siblingCoupon, createCustomSession, createMonthlySession, createOneTimeSession, sessionStatus, ensureEnrollment, ensureCardOnFile, findEnrollment, isProgramPayment, enrollmentOf, SITE, money };

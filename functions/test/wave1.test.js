@@ -483,3 +483,15 @@ test('the second and third coach of a player get the weekly note and the monthly
   const o = await WN.save(db, pat, { player: 'a', worked: 'serve', win: 'ace' }, '2026-12-16', { now: 1 }); assert.equal(o.note.worked, 'serve');
   await assert.rejects(() => WN.save(db, pat, { player: 'b', worked: 'x', win: 'y' }, '2026-12-16', { now: 1 }), /player's coach/);
 });
+
+test('Owners, Dec 20, 2026: a promo code works on a semester (one coupon with the days-left price and the sibling discount); a semester is sold until one month after its start', () => {
+  const CK = require('../lib/checkout'); const CATX = require('../lib/catalog');
+  assert.equal(CK.semLastJoin({ start: '2027-01-04' }), '2027-02-04'); assert.equal(CK.semLastJoin({ start: '2027-01-31' }), '2027-02-28'); assert.equal(CK.semLastJoin({ start: '2026-12-15' }), '2027-01-15');
+  const q = CK.semesterQuote(500000, '2027-02-04', 10); assert.ok(q.proCents < 500000); assert.equal(q.dueCents, Math.round(q.proCents * 0.9));
+  assert.throws(() => CK.semesterQuote(500000, '2027-02-05', 0), /first month\. Pick a monthly plan/);
+  assert.equal(CK.semesterQuote(500000, '2026-12-20', 0).dueCents, 500000);
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../lib/checkout.js'), 'utf8');
+  assert.ok(src.includes('amount_off: promo.offCents + semOff'), 'the promo and the semester discount are one coupon'); assert.ok(!src.includes("if (sem && S.clean(body.promo, 30)) throw"));
+  const fam = require('fs').readFileSync(require('path').join(__dirname, '../../family/index.html'), 'utf8'); assert.ok(!fam.includes("['pause','Pause the plan'"), 'no pause option (owners, Dec 20, 2026)');
+  assert.ok(CATX.SEMESTER.start);
+});

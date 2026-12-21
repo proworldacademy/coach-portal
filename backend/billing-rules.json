@@ -77,7 +77,7 @@
   "breaks": [
     {"label": "Thanksgiving break", "from": "2026-11-23", "to": "2026-11-27", "prorated_in": [11], "camps": "Thanksgiving camps (sold separately)"},
     {"label": "Winter break", "from": "2026-12-21", "to": "2027-01-01", "prorated_in": [12], "camps": "Winter break camp (sold separately)"},
-    {"label": "Summer", "from": "2027-05-29", "to": "2027-08-08", "camps": "Summer camps (sold separately)", "billing": "not charged"}
+    {"label": "Summer", "from": "2027-05-29", "to": "2027-08-08", "billing_from": "2027-06-01", "camps": "Summer camps (sold separately)", "billing": "not charged"}
   ],
   "closed_days": [],
   "school_single_holidays_2026_27": {
@@ -92,7 +92,7 @@
     {"month": "2027-02", "training_days": 20, "weekdays": 20, "factor": 1.0},
     {"month": "2027-03", "training_days": 23, "weekdays": 23, "factor": 1.0},
     {"month": "2027-04", "training_days": 22, "weekdays": 22, "factor": 1.0},
-    {"month": "2027-05", "training_days": 20, "weekdays": 21, "factor": 0.952, "break": "Summer from May 29 (last training day Friday May 28)"},
+    {"month": "2027-05", "training_days": 20, "weekdays": 21, "factor": 1.0, "break": "Summer from May 29 (last training day Friday May 28): May is charged whole (owners, Dec 20, 2026: January to May are full months)"},
     {"month": "2027-06", "training_days": 0, "weekdays": 22, "factor": 0, "break": "Summer — no regular tuition; summer camps separate"},
     {"month": "2027-07", "training_days": 0, "weekdays": 22, "factor": 0, "break": "Summer — no regular tuition; summer camps separate"},
     {"month": "2027-08", "training_days": null, "weekdays": 22, "factor": null, "break": "Fall 2027 start to be set from the 2027–28 school calendar"}

@@ -269,7 +269,7 @@ function peopleStep(n,monthly){
   <div class="actions">${onFile()?`<button class="btn lime" id="go" data-act="pay">${esc(payWord())}</button><button type="button" class="btn ghost" id="go2" data-act="pay-other">Use another card</button><span class="stripe-note">One tap charges the card on your account. No card to type.</span>`:`<button class="btn lime" id="go" data-act="pay">${e.kind==='trial'?'Reserve the free session':'Continue to secure payment'}</button><span class="stripe-note">${e.kind==='trial'?'No payment today.':(FAM&&FAM.card?'Your card on file is offered on the secure payment page. You can also use another card there.':'Card entered on Stripe\'s secure page, saved on file for your account.')}</span>`}</div></section>`;
 }
 /* F-107: the Spring semester in one payment. After Jan 4 a family pays only the days left (calendar days, the start day counted). */
-function semOpen(){return !!(CAT&&CAT.term&&todayLocal()<=CAT.term.end)}
+function semOpen(){if(!(CAT&&CAT.term))return false;const s=String(CAT.term.start||'').split('-').map(Number);const d=new Date(s[0],s[1],s[2]);if(d.getMonth()!==(s[1])%12)d.setDate(0);const last=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');return todayLocal()<=last}   /* a semester is sold until one month after its start (owners, Dec 20, 2026) */
 function semQ(sm){const T=CAT.term;const n=(a,b)=>Math.round((Date.parse(b+'T12:00:00Z')-Date.parse(a+'T12:00:00Z'))/86400000)+1;const st=todayLocal()>T.start?todayLocal():T.start;const total=n(T.start,T.end),left=n(st,T.end);const full=Math.round(sm.price*100);return {total,left,full,pro:left<total?Math.round(full*left/total):full}}
 function summaryHTML(){
   const P=e.program?PROG(e.program):null;const C=e.camp?CAMP(e.camp):null;const plan=P&&e.plan?P.plans.find(x=>x.id===e.plan):null;let rows='';let due=null,then='';
@@ -326,14 +326,14 @@ function validate(){const app=$('#app');let ok=true;const fields={'player.first'
 /* one tap on the card on file: a monthly plan, and every one-time line but the semester and the free session (add-ons, Dec 17, 2026) */
 /* Promo codes the owners make (row 332, Dec 19, 2026): a box on one-time purchases (packs, single sessions, weeks, camps). The engine
    checks the code and takes the amount off; a code is tied to what was picked, so changing the pick asks for it again. */
-function promoSig(){try{if(e.kind==='semester'||e.kind==='trial')return '';if(e.kind==='monthly')return e.program&&e.plan?'m:'+e.program+':'+e.plan:'';const P=e.program?PROG(e.program):null;const C=e.camp?CAMP(e.camp):null;if(!P&&!C)return '';return (itemFor(P,C)||{}).lookup||''}catch(x){return ''}}
+function promoSig(){try{if(e.kind==='trial')return '';if(e.kind==='semester')return e.program&&e.option?'s:'+e.program+':'+e.option:'';if(e.kind==='monthly')return e.program&&e.plan?'m:'+e.program+':'+e.plan:'';const P=e.program?PROG(e.program):null;const C=e.camp?CAMP(e.camp):null;if(!P&&!C)return '';return (itemFor(P,C)||{}).lookup||''}catch(x){return ''}}
 function promoCut(c){const p=e.promo;return p.kind==='percent'?Math.round(c*(100-p.value)/100):Math.max(0,c-Math.round(p.value*100))}
 function promoSay(){const p=e.promo;return p.monthly?p.code+': '+p.words+', '+p.lastsWords+'.':p.code+': '+p.words+'. You pay '+cents(p.payCents)+'.'}
 function promoOk(){const g=promoSig();return !!(g&&e.promo&&e.promo.sig===g)}
 function promoGo(){const i=$('#pc'),m=$('#pc-m'),b=$('#pc-go');if(!i||!m||!b)return;const say=(t,c)=>{m.textContent=t;m.className='promo-m '+(c||'')};
   if(promoOk()){e.promo=null;e.promoTyped='';i.value='';b.textContent='Apply';say('');refreshSummary();return}
   const code=i.value.trim().toUpperCase();if(!code){say('Type your code.','no');return}const sig=promoSig();b.disabled=true;say('Checking…');
-  fetch('/api/promo/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(e.kind==='monthly'?{code,kind:'monthly'}:{code,kind:e.kind||'items',items:[{lookup:sig}]})}).then(r=>r.json()).then(r=>{b.disabled=false;
+  fetch('/api/promo/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(e.kind==='monthly'?{code,kind:'monthly'}:e.kind==='semester'?{code,kind:'semester'}:{code,kind:e.kind||'items',items:[{lookup:sig}]})}).then(r=>r.json()).then(r=>{b.disabled=false;
     if(!r||!r.ok){e.promo=null;say((r&&r.message)||'That code does not work.','no');refreshSummary();return}
     e.promo=r.monthly?{monthly:true,code:r.code,words:r.words,kind:r.kind,value:r.value,lasts:r.lasts,lastsWords:r.lastsWords,sig}:{code:r.code,words:r.words,offCents:r.offCents,payCents:r.payCents,sig};e.promoTyped='';i.value=r.code;b.textContent='Remove';say(promoSay(),'ok');refreshSummary()})
   .catch(()=>{b.disabled=false;say('Could not check the code. Try again.','no')})}
