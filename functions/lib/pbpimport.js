@@ -15,6 +15,7 @@ const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const clean = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n || 120);
 const digits = (v) => String(v || '').replace(/\D+/g, '');
+const whole = (v, max) => { const n = Math.floor(Number(v)); return n > 0 && n <= max ? n : 0; };
 
 /* The program's name in Play by Point → our group, the short word the family sees, and how strongly it decides a child's days
    when the child is in two programs. */
@@ -37,12 +38,15 @@ function tidy(rows) {
     const prog = programOf(r.program); const key = fold(child) + '|' + fold(r.email || r.parent);
     const days = DOW.filter((d) => (Array.isArray(r.days) ? r.days : []).map((x) => String(x).slice(0, 3).toLowerCase()).includes(d.toLowerCase()));
     const row = { child, age: Number(r.age) > 0 && Number(r.age) < 80 ? Number(r.age) : null, parent: clean(r.parent, 80), email: clean(r.email, 120).toLowerCase(), phone: digits(r.phone).slice(-15),
-      program: clean(r.program, 80), prog, days, plan: clean(r.plan, 80), time: clean(r.time, 40), also: [] };
+      program: clean(r.program, 80), prog, days, plan: clean(r.plan, 80), time: clean(r.time, 40), also: [],
+      /* what a family brings over on switch day (owners, Dec 20, 2026: "one clean invite with child, coach and leftover balance loaded") */
+      coach: clean(r.coach, 60), packLeft: whole(r.packLeft, 50), packDate: /^\d{4}-\d{2}-\d{2}$/.test(String(r.packDate || '')) ? String(r.packDate) : '', makeups: whole(r.makeups, 10) };
     const had = out.get(key);
     if (!had) { out.set(key, row); continue; }
     const [main, other] = row.prog.rank < had.prog.rank ? [row, had] : [had, row];   // the school-day program decides the days; the other is noted
     main.also = [...new Set([...(had.also || []), ...(row.also || []), other.program])].filter((x) => x && x !== main.program);
     if (!main.email) main.email = other.email; if (!main.phone) main.phone = other.phone;
+    if (!main.coach) main.coach = other.coach; if (!main.packLeft) { main.packLeft = other.packLeft; main.packDate = other.packDate; } if (!main.makeups) main.makeups = other.makeups;
     out.set(key, main);
   }
   return [...out.values()];
@@ -75,6 +79,8 @@ async function plan(db, rows) {
     if (!p.group && r.prog.group) changes.push(`group → ${r.prog.group}`);
     else if (['ft', 'as', 'u10'].includes(p.group) && r.prog.group && p.group !== r.prog.group && !r.prog.extra) changes.push(`group ${p.group} → ${r.prog.group}`);   // the Tour Team and the campers keep their own group
     if ((en.programName || '') !== r.program) changes.push('program name');
+    if (r.coach && !p.coach) changes.push(`coach → ${r.coach}`);
+    if ((r.packLeft || r.makeups) && !p.pbpCarried) changes.push(`carried over: ${[r.packLeft ? r.packLeft + ' package session' + (r.packLeft === 1 ? '' : 's') : '', r.makeups ? r.makeups + ' make-up' + (r.makeups === 1 ? '' : 's') : ''].filter(Boolean).join(', ')}`);
     items.push({ kind: 'update', id: p.id, name: p.name, how, row: r, fixed, changes });
   }
   const notInPbp = live.filter((p) => (p.status || 'active') === 'active' && !used.has(p.id) && ['ft', 'as', 'u10'].includes(p.group)).map((p) => ({ id: p.id, name: p.name, group: p.group }));
@@ -83,13 +89,13 @@ async function plan(db, rows) {
 
 function summary(pl) {
   const pick = (k) => pl.items.filter((i) => i.kind === k);
-  const line = (i) => ({ child: i.row.child, program: i.row.prog.short, days: i.row.days.join(' '), plan: i.row.plan, parent: i.row.parent, hasEmail: !!i.row.email, hasPhone: !!i.row.phone, name: i.name || '', how: i.how || '', changes: i.changes || [], why: i.why || '', bySession: bySession(i.row.plan) || !i.row.days.length });
+  const line = (i) => ({ child: i.row.child, program: i.row.prog.short, days: i.row.days.join(' '), plan: i.row.plan, parent: i.row.parent, hasEmail: !!i.row.email, hasPhone: !!i.row.phone, coach: i.row.coach || '', packLeft: i.row.packLeft || 0, makeups: i.row.makeups || 0, name: i.name || '', how: i.how || '', changes: i.changes || [], why: i.why || '', bySession: bySession(i.row.plan) || !i.row.days.length });
   return { rows: pl.rows, update: pick('update').map(line), create: pick('new').map(line), unsure: pick('unsure').map(line), notInPbp: pl.notInPbp };
 }
 async function preview(db, rows) { return summary(await plan(db, rows)); }
 
 async function apply(db, rows, who) {
-  const pl = await plan(db, rows); const now = Date.now(); const by = (who && who.email) || 'owner'; let n = 0; let made = 0; let contacts = 0;
+  const pl = await plan(db, rows); const now = Date.now(); const by = (who && who.email) || 'owner'; let n = 0; let made = 0; let contacts = 0; let carried = 0;
   const shortName = (name) => { const w = String(name).trim().split(/\s+/); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : w[0]; };
   for (const i of pl.items) {
     if (i.kind === 'unsure') continue;
@@ -99,19 +105,32 @@ async function apply(db, rows, who) {
     if (i.kind === 'new') {
       const ref = db.collection('players').doc();
       id = ref.id;
-      await ref.set(Object.assign({ name: r.child, shortName: shortName(r.child), group: r.prog.group || '', tier: '', coach: '', coach2: '', fitness: '', status: 'active', source: 'Play by Point', createdAt: now, updatedAt: now, createdBy: 'Play by Point import', enroll }, r.prog.sport ? { sport: r.prog.sport } : {}));
+      await ref.set(Object.assign({ name: r.child, shortName: shortName(r.child), group: r.prog.group || '', tier: '', coach: r.coach || '', coach2: '', fitness: '', status: 'active', source: 'Play by Point', createdAt: now, updatedAt: now, createdBy: 'Play by Point import', enroll }, r.prog.sport ? { sport: r.prog.sport } : {}));
       made++;
     } else {
       const patch = { status: 'active', updatedAt: now, enroll };
       if (r.prog.group && !r.prog.extra && i.changes.some((c) => /^group/.test(c))) patch.group = r.prog.group;
       if (i.changes.some((c) => /^status/.test(c))) patch.statusAt = now;
+      if (i.changes.some((c) => /^coach/.test(c))) patch.coach = r.coach;                   // only where no coach is set: a coach the team chose is never replaced
       await db.doc('players/' + id).set(patch, { merge: true });
       n++;
     }
+    /* The leftover balance, once per player (a second run adds nothing). Sessions left in a package become a package of that size
+       bought on `packDate` (so its 90 days run from the real purchase; no date = today); make-ups are this month's. No charge, no card. */
+    if (r.packLeft || r.makeups) {
+      const snap = await db.doc('players/' + id).get(); const cur = snap.exists ? (snap.data() || {}) : {};
+      if (!cur.pbpCarried) {
+        const patch = { pbpCarried: { at: now, by, pack: r.packLeft || 0, packDate: r.packDate || '', makeups: r.makeups || 0 } };
+        if (r.packLeft) { const at = r.packDate ? Date.parse(r.packDate + 'T17:00:00Z') : now; patch.purchases = (Array.isArray(cur.purchases) ? cur.purchases : []).concat([{ at, kind: 'pack', sessions: r.packLeft, label: 'Carried over from Play by Point', carried: true, free: true }]); }
+        await db.doc('players/' + id).set(patch, { merge: true });
+        for (let k = 1; k <= (r.makeups || 0); k++) await require('./family').grantCredit(db, { id, name: cur.name || r.child }, { source: 'admin', key: 'pbp' + k, reason: 'Carried over from Play by Point', by });
+        carried++;
+      }
+    }
     if (r.email || r.phone || r.parent) { await db.doc(`players/${id}/private/contact`).set(Object.assign({ source: 'playbypoint', updatedAt: now }, r.parent ? { guardian: r.parent } : {}, r.email ? { email: r.email } : {}, r.phone ? { phone: r.phone } : {}), { merge: true }); contacts++; }
   }
-  await db.collection('imports').doc('pbp-' + now).set({ at: now, by, rows: pl.rows, updated: n, created: made, contacts, unsure: pl.items.filter((x) => x.kind === 'unsure').length, notInPbp: pl.notInPbp.length });
-  return { ok: true, updated: n, created: made, contacts, unsure: pl.items.filter((x) => x.kind === 'unsure').length, notInPbp: pl.notInPbp.length };
+  await db.collection('imports').doc('pbp-' + now).set({ at: now, by, rows: pl.rows, updated: n, created: made, contacts, carried, unsure: pl.items.filter((x) => x.kind === 'unsure').length, notInPbp: pl.notInPbp.length });
+  return { ok: true, updated: n, created: made, contacts, carried, unsure: pl.items.filter((x) => x.kind === 'unsure').length, notInPbp: pl.notInPbp.length };
 }
 
 module.exports = { preview, apply, tidy, programOf, bySession };
