@@ -173,11 +173,13 @@ async function coachCancel(db, who, body, deps) {
 }
 
 /* ── a court a family reserves ── */
-const RENT = { aheadDays: 7, maxMin: 120, perDay: 1, hourCents: 2000, holdMin: 30, enrolledFree: false };          // $20 an hour for someone who is not an academy family (Antonio, Nov 21, 2026); a court waits 30 minutes for the card, as long as the payment page stays open          // settings/rental overrides these
+const RENT = { aheadDays: 3, maxMin: 120, perDay: 1, hourCents: 2000, holdMin: 30, enrolledFree: false };          // $20 an hour for someone who is not an academy family (Antonio, Nov 21, 2026); a court waits 30 minutes for the card, as long as the payment page stays open          // settings/rental overrides these
 /* Dec 15, 2026 (owner): a court is $20 an hour for everybody, enrolled families too. Free courts are a membership setting, off by default:
    settings/rental.enrolledFree for every enrolled family, or freeCourts on one client's profile. */
-async function rentFree(db, enrolled, client) { if (client && client.freeCourts === true) return true; if (!enrolled) return false; return (await rentRules(db)).enrolledFree === true; }
-async function rentRules(db) { try { const s = await db.doc('settings/rental').get(); return Object.assign({}, RENT, s.exists ? (s.data() || {}) : {}); } catch (e) { return RENT; } }
+/* Owners, Dec 20, 2026: a court is bookable 3 days ahead, one booking per person per day, and everybody pays the $20: an enrolled family
+   too. The three are fixed here; what settings/rental says for them is not read any more. (One client an owner marked 'free courts' by name stays free.) */
+async function rentFree(db, enrolled, client) { return !!(client && client.freeCourts === true); }
+async function rentRules(db) { const fixed = { aheadDays: RENT.aheadDays, perDay: RENT.perDay, enrolledFree: false }; try { const s = await db.doc('settings/rental').get(); return Object.assign({}, RENT, s.exists ? (s.data() || {}) : {}, fixed); } catch (e) { return RENT; } }
 const rentDur = (v, r) => { const n = Number(v); return [30, 60, 90, 120].includes(n) && n <= r.maxMin ? n : 60; };
 /* The times with at least one court free. A court can be taken up to the minute it starts. */
 /* A court that waited for a card and never got one goes back on the schedule. */

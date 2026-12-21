@@ -18,7 +18,7 @@ test('months are charged whole, except November (Thanksgiving week) and December
   for (const [y, m] of [[2026, 9], [2027, 0], [2027, 1], [2027, 2], [2027, 3]]) assert.equal(t(y, m).trainingDays, t(y, m).weekdays);
   assert.deepEqual([t(2026, 10).trainingDays, t(2026, 10).weekdays], [16, 21]);   // November: Thanksgiving week (Nov 23 to 27) is taken off
   assert.deepEqual([t(2026, 11).trainingDays, t(2026, 11).weekdays], [14, 23]);   // December: the break from Dec 21 is taken off
-  assert.deepEqual([t(2027, 4).trainingDays, t(2027, 4).weekdays], [20, 21]);   // Friday May 28 is the last day before the summer
+  assert.deepEqual([t(2027, 4).trainingDays, t(2027, 4).weekdays], [21, 21]);   // May is a full month (owners, Dec 20, 2026: January to May); the summer takes days off the price from June 1
   assert.equal(t(2027, 5).trainingDays, 0); assert.equal(t(2027, 6).trainingDays, 0);
   const P = 98000;
   for (const [y, m] of [[2027, 0], [2027, 2]]) assert.equal(CAL.monthChargeCents(P, y, m, 1), 98000);   // Jan (the break runs to Jan 1) and Mar: the whole month
@@ -27,7 +27,7 @@ test('months are charged whole, except November (Thanksgiving week) and December
   /* the dates are the rules file's, not the code's: another year's calendar gives another share */
   const R = require('../billing-rules.json'); const tk = R.breaks.find((b) => /Thanksgiving/.test(b.label)); const was = [tk.from, tk.to];
   try { tk.from = '2026-11-25'; tk.to = '2026-11-27'; assert.deepEqual([t(2026, 10).trainingDays, t(2026, 10).weekdays], [18, 21]); } finally { tk.from = was[0]; tk.to = was[1]; }
-  assert.equal(CAL.monthChargeCents(P, 2027, 4, 1), 93300);    // May $933: the summer starts May 29
+  assert.equal(CAL.monthChargeCents(P, 2027, 4, 1), 98000);    // May: the whole month
   assert.equal(CAL.monthChargeCents(P, 2027, 5, 1), 0);        // June: no tuition
   assert.equal(CAL.monthCreditCents(P, 2026, 10), 23300);
   assert.equal(CAL.isTrainingDay('2027-03-24'), true);         // spring break week is a normal training week
@@ -46,8 +46,8 @@ test('a late start pays the calendar days left in the month, the start day count
   assert.equal(w.start, '2027-01-04'); assert.equal(w.cents, 98000); assert.equal(w.anchor, '2027-02-01');
   const s = CAL.firstMonthQuote(98000, '2026-11-01');             // the 1st itself: the month, less the Thanksgiving week (16 of 21 weekdays)
   assert.equal(s.cents, 74700); assert.equal(s.anchor, '2026-12-01');
-  const may = CAL.firstMonthQuote(98000, '2027-05-10');           // a month the summer cuts keeps the weekday count
-  assert.equal(may.cents, 70000); assert.equal(may.next.cents, 0);
+  const may = CAL.firstMonthQuote(98000, '2027-05-10');           // May is a whole month: a late start pays the calendar days left (22 of 31)
+  assert.equal(may.cents, 69548); assert.equal(may.next.cents, 0);
 });
 
 test('time zone helpers are DST-safe', () => {
@@ -275,11 +275,10 @@ test('credits before the 1st: November is credited the Thanksgiving week (owner,
   assert.equal(mid._db.invoiceItems[0].description, 'Start credit — November: 10 of 21 weekdays from Nov 10 (thanksgiving break off)');
   assert.equal(mid._db.subscriptions[0].metadata.credit_2026_11, mid._db.invoiceItems[0].id);
   const r6 = await JOBS.applyBreakCredits(mid, '2026-11-01'); assert.equal(r6.credited.length, 0, 'runs again safely');
-  // May: the summer starts May 29, so May is 20 of 21 weekdays
+  // May: a full month since Dec 20, 2026 (January to May are whole), so no credit
   const may = fakeStripe({ subscriptions: [sub('y', 'afterschool_fall26_3d_monthly', CAL.unixET('2027-05-01', 6, 0))] });
   const r7 = await JOBS.applyBreakCredits(may, '2027-04-26');
-  assert.deepEqual(r7.credited.map((c) => [c.subscription, c.credit]), [['y', 4700]]);
-  assert.equal(may._db.invoiceItems[0].description, 'Summer credit — May: 20 of 21 weekdays');
+  assert.deepEqual(r7.credited, []); assert.equal(may._db.invoiceItems.length, 0);
   // June: nothing is charged → collection paused for that month (resumes an hour before the next 1st; July is judged on its own)
   const jun = fakeStripe({ subscriptions: [sub('j', 'afterschool_fall26_3d_monthly', CAL.unixET('2027-06-01', 6, 0))] });
   const r4 = await JOBS.applyBreakCredits(jun, '2027-05-26');
@@ -351,7 +350,7 @@ test('the family notice before a month a break is taken off reads right and offe
   assert.match(JOBS.breakMonthNotice('Afterschool', 98000, 2026, 11), /^Heads-up for December: Winter break \(12\/21–01\/01\) is not part of the Afterschool program, so the Dec 1 charge is prorated: 14 of 23 weekdays = \$597 instead of \$980\..* Sign up for the Winter break camp in the app\.$/);
   assert.equal(JOBS.breakMonthNotice('Afterschool', 98000, 2027, 0), null);
   assert.equal(JOBS.breakMonthNotice('Afterschool', 98000, 2027, 2), null);
-  assert.equal(JOBS.breakMonthNotice('Afterschool', 98000, 2027, 4), 'Heads-up for May: Summer (05/29–08/08) is not part of the Afterschool program, so the May 1 charge is prorated: 20 of 21 weekdays = $933 instead of $980. The credit shows on the invoice. Want to train that week? Summer camps (sold separately) are booked separately.');
+  assert.equal(JOBS.breakMonthNotice('Afterschool', 98000, 2027, 4), null);   // May is a full month
   assert.match(JOBS.breakMonthNotice('Afterschool', 98000, 2027, 5), /no tuition charge on Jun 1/);
 });
 

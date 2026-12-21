@@ -144,7 +144,7 @@ test('a paid court canceled 24 hours ahead is refunded; later it is not', async 
   const today = n.h < 19; const soon = today ? n.date : CALm.addDays(n.date, 1); const st = today ? Math.max(7, Math.ceil(n.h) + 1) : 7; const b = await SCH.rentBook(db, out, { date: soon, start: st, court: '6' }, deps); await SCH.rentConfirm(db, out, { id: b.id }, deps);
   const c2 = await SCH.rentCancel(db, out, { id: b.id }, deps); assert.equal(c2.refunded, false); assert.equal(c2.late, true); assert.equal(refunds.length, 1); assert.ok(said.some((t) => /no refund, unless you decide otherwise/.test(t)));
   // the refund fails at the bank: the admin team is told to do it by hand
-  const c = await SCH.rentBook(db, out, { date: CALm.addDays(n.date, 4), start: 10, court: '5' }, deps); await SCH.rentConfirm(db, out, { id: c.id }, deps);
+  const c = await SCH.rentBook(db, out, { date: CALm.addDays(n.date, 2), start: 10, court: '5' }, deps); await SCH.rentConfirm(db, out, { id: c.id }, deps);
   const c3 = await SCH.rentCancel(db, out, { id: c.id }, Object.assign({}, deps, { refund: async () => { throw new Error('down'); } })); assert.equal(c3.refunded, false); assert.ok(said.some((t) => /REFUND NEEDED/.test(t)));
   C._clock(() => NOW); SCH._clock(() => NOW);
 });
@@ -171,7 +171,7 @@ test('the weekly review: what families asked, from the app and the website, with
 });
 
 test('a client with a card on file pays with it, without the payment page; a refused card falls back to the page', async () => {
-  const db = fresh(); C._clock(null); SCH._clock(null); const CALm = require('../lib/calendar'); const d = CALm.addDays(C.nowET(Date.now()).date, 3); const out = { email: 'pat@example.test', name: 'Pat Example' }; const said = []; const mail = []; let ok = true; let has = true; const charged = [];
+  const db = fresh(); C._clock(null); SCH._clock(null); const CALm = require('../lib/calendar'); const d = CALm.addDays(C.nowET(Date.now()).date, 2); const out = { email: 'pat@example.test', name: 'Pat Example' }; const said = []; const mail = []; let ok = true; let has = true; const charged = [];
   const deps = { checkout: async (o) => ({ url: 'https://pay.example/' + o.id, id: 'cs_1' }), paid: async () => ({ paid: true, intent: 'pi_page' }), refund: async (o) => { said.push('refund ' + o.intent); return { id: 're_1' }; },
     card: async () => (has ? { customer: 'cus_secret', pm: 'pm_secret', brand: 'Visa', last4: '4417' } : null), charge: async (o) => { charged.push(o.cents); return ok ? { ok: true, intent: 'pi_card' } : { ok: false }; }, tellDesk: async (t) => said.push(t), tellFamily: async (e, m) => mail.push(m.text) };
   // the sheet is told which card, and nothing more than the brand and the last four digits
@@ -193,7 +193,7 @@ test('a client with a card on file pays with it, without the payment page; a ref
 });
 
 test('a refund the card processor refuses is written down and left to the admin team, never called refunded', async () => {
-  const db = fresh(); C._clock(null); SCH._clock(null); const CALm = require('../lib/calendar'); const d = CALm.addDays(C.nowET(Date.now()).date, 3); const out = { email: 'pat@example.test', name: 'Pat Example' }; const said = []; const mail = [];
+  const db = fresh(); C._clock(null); SCH._clock(null); const CALm = require('../lib/calendar'); const d = CALm.addDays(C.nowET(Date.now()).date, 2); const out = { email: 'pat@example.test', name: 'Pat Example' }; const said = []; const mail = [];
   const deps = { checkout: async (o) => ({ url: 'https://pay.example/' + o.id, id: 'cs_1' }), paid: async () => ({ paid: true, intent: 'pi_1' }), refund: async () => { const e = new Error('The provided key does not have the required permissions'); e.type = 'StripePermissionError'; throw e; }, tellDesk: async (t) => said.push(t), tellFamily: async (e, m) => mail.push(m.text) };
   const b = await SCH.rentBook(db, out, { date: d, start: 10, court: '5' }, deps); await SCH.rentConfirm(db, out, { id: b.id }, deps);
   const pending = (await SCH.rentList(db, out)).list; assert.equal(pending[0].until, 0, 'a paid court is not on hold');
@@ -203,15 +203,17 @@ test('a refund the card processor refuses is written down and left to the admin 
   const b2 = await SCH.rentBook(db, out, { date: CALm.addDays(d, 1), start: 10, court: '5' }, deps); assert.ok((await SCH.rentList(db, out)).list[0].until > Date.now(), 'a court waiting for payment says until when it is held'); assert.ok(b2.pay);
 });
 
-test('court price: $20 an hour for everybody; free courts are a setting, off by default', async () => {
+test('court price: $20 an hour for everybody, an enrolled family too (owners, Dec 20, 2026); a court is bookable 3 days ahead; the old settings are not read', async () => {
   const db = fresh();
   assert.equal(SCH.RENT.enrolledFree, false);
   assert.equal(await SCH.rentFree(db, true, null), false);                                  // an enrolled family pays like anyone else
   assert.equal(await SCH.rentFree(db, false, null), false);
   assert.equal(await SCH.rentFree(db, false, { freeCourts: true }), true);                  // one family given free courts on its profile
-  await db.doc('settings/rental').set({ enrolledFree: true });
-  assert.equal(await SCH.rentFree(db, true, null), true);                                   // the membership setting turned on
-  assert.equal(await SCH.rentFree(db, false, null), false);                                 // still not for an outside renter
+  await db.doc('settings/rental').set({ enrolledFree: true, aheadDays: 14, perDay: 5 });
+  assert.equal(await SCH.rentFree(db, true, null), false);                                  // the old 'enrolled family, no charge' box does nothing
+  assert.equal(SCH.RENT.aheadDays, 3);
+  const out = { email: 'renter@example.com', name: 'R' }; const today = require('../lib/calendar').todayET();
+  await assert.rejects(() => SCH.rentSlots(db, out, { date: require('../lib/calendar').addDays(today, 4), dur: 60 }), /up to 3 days ahead/);
 });
 
 test('F-101: the same court and hour reserved twice in a day gets its own payment request each time', async () => {
