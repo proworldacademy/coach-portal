@@ -370,7 +370,7 @@ async function grantCredit(db, p, o) {
 }
 /* tell a family something about its schedule: push and e-mail, never throwing */
 async function tellOne(opts, email, title, said, tag) { if (!opts || !opts.tell || !email) return; try { await opts.tell(email, { push: { title, body: require('./notices').pushBody(said), url: '/family', tag: tag || 'schedule' }, subject: 'ProWorld: ' + title, text: `${said}\n\nProWorld Academy` }); } catch (e) { console.error('family notice error', e.message); } }
-/* The 25th (brief 2C): every player with a make-up credit not used yet this month gets one reminder, with the last day. `only` limits it
+/* The 25th (brief 2C): every player with a make-up not used yet this month gets one reminder, with the last day. `only` limits it
    to some players (the test tool). The family's e-mail comes from the roster feed. */
 async function creditReminders(db, today, tell, o) {
   o = o || {}; today = today || CAL.todayET(); const m = today.slice(0, 7); const out = { checked: 0, told: [] };
@@ -383,7 +383,7 @@ async function creditReminders(db, today, tell, o) {
     const left = makeupsLeft(countable(p, await daysOf(db, pid, today), await creditsOf(db, pid)), 0, m); if (left < 1) continue;
     const key = `familyCredits/_reminded_${pid}_${m}`; if (!o.force && (await db.doc(key).get()).exists) continue;
     const short = ROSTER.shortName(p.name); const email = (o.emailOf && o.emailOf(pid)) || mail.get(pid) || '';
-    await tellOne({ tell }, email, `${short} has ${left} make-up credit${left === 1 ? '' : 's'} to use`, `${short} has ${left} make-up credit${left === 1 ? '' : 's'} to use by ${sayDay(monthEnd(m))}. ${left === 1 ? 'It does' : 'They do'} not move to the next month. Open the app and tap Book now.`, 'credit-' + pid);
+    await tellOne({ tell }, email, `${short} has ${left} make-up${left === 1 ? '' : 's'} to use`, `${short} has ${left} make-up${left === 1 ? '' : 's'} to use by ${sayDay(monthEnd(m))}. ${left === 1 ? 'It does' : 'They do'} not move to the next month. Open the app and tap Book now.`, 'credit-' + pid);
     await db.doc(key).set({ at: Date.now(), left, month: m, kind: 'reminder' }); out.told.push({ player: pid, left, email: !!email });
   }
   return out;
@@ -453,7 +453,7 @@ async function days(db, who, body, players, opts) {
     /* why, and a note (Dec 17, 2026, brief 2A): kept on the day, said to the desk and the director; never a family contact detail */
     const why = REASONS[String(body.reason || '').toLowerCase()] || ''; const note = S.clean(body.note, 300);
     for (const d of hit) await ref(d).set(Object.assign({ date: d, kind: 'away' }, late.includes(d) ? { late: true } : {}, why ? { reason: String(body.reason).toLowerCase() } : {}, note ? { note } : {}, base));
-    await NOTIFY.slack(db, 'desk', `*Away* — ${p.name}`, [r.from === r.to ? sayDay(r.from) : `${sayDay(r.from)} to ${sayDay(r.to)} · ${hit.length} session${hit.length === 1 ? '' : 's'}`, `Marked by the family (${who.email}) in the client account. The attendance board already has it.`, late.length ? `${late.length === hit.length ? 'Marked' : late.length + ' of them marked'} after ${cutoffWords()}: no make-up credit.` : '', why ? `Reason: ${why}.` : '', note].filter(Boolean));
+    await NOTIFY.slack(db, 'desk', `*Away* — ${p.name}`, [r.from === r.to ? sayDay(r.from) : `${sayDay(r.from)} to ${sayDay(r.to)} · ${hit.length} session${hit.length === 1 ? '' : 's'}`, `Marked by the family (${who.email}) in the client account. The attendance board already has it.`, late.length ? `${late.length === hit.length ? 'Marked' : late.length + ' of them marked'} after ${cutoffWords()}: no make-up.` : '', why ? `Reason: ${why}.` : '', note].filter(Boolean));
     const grp = p.enroll && (p.enroll.programShort || p.enroll.programName) ? ` (${p.enroll.programShort || p.enroll.programName})` : '';
     await tellDirector(db, p, `*${p.name}*${grp} cannot make it: ${r.from === r.to || hit.length === 1 ? dowOf(hit[0]) + ' ' + sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])}, ${hit.length} sessions`}. The family marked it in the app${why ? ' (' + why.toLowerCase() + ')' : ''}. The attendance shows the player greyed out.`);
     /* what the family got, said back so the app can keep it on screen, and sent as a notice (push and e-mail, R-032) */
@@ -462,7 +462,7 @@ async function days(db, who, body, players, opts) {
     const credits = Object.keys(byMonth).sort().map((m) => ({ month: m, n: byMonth[m], until: monthEnd(m) }));
     const short = ROSTER.shortName(p.name); const tm = p.enroll && p.enroll.time ? ', ' + p.enroll.time : '';
     const when = hit.length === 1 ? `${dowOf(hit[0])} ${sayDay(hit[0])}${tm}` : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])} (${hit.length} sessions)`;
-    const got = everyDay(p) ? `${short} trains every day the program runs, so there is no make-up for a missed day.` : isFlex(p) ? 'The session goes back to the package.' : credits.length ? credits.map((c) => `${c.n} make-up credit${c.n === 1 ? '' : 's'} added, use by ${sayDay(c.until)}`).join('; ') + '.' + (late.length ? ` ${late.length} session${late.length === 1 ? '' : 's'} canceled after ${cutoffWords()}: no credit.` : '') : `No make-up credit: canceled after ${cutoffWords()}. The coach knows.`;
+    const got = everyDay(p) ? `${short} trains every day the program runs, so there is no make-up for a missed day.` : isFlex(p) ? 'The session goes back to the package.' : credits.length ? credits.map((c) => `${c.n} make-up${c.n === 1 ? '' : 's'} added, use by ${sayDay(c.until)}`).join('; ') + '.' + (late.length ? ` ${late.length} session${late.length === 1 ? '' : 's'} canceled after ${cutoffWords()}: no make-up.` : '') : `No make-up: canceled after ${cutoffWords()}. The coach knows.`;
     const said = `${short} won't be at ${when}. ${got}`;
     if (opts.tell) { try { await opts.tell(who.email, { push: { title: `${short}: not coming`, body: require('./notices').pushBody(said), url: '/family', tag: 'away-' + p.id }, subject: `ProWorld: ${short} is marked not coming`, text: `${said}\n\nChanged your mind? Open the app and tap "Coming after all" before the session starts.\n\nProWorld Academy` }); } catch (e) { console.error('family away notice error', e.message); } }
     return { ok: true, action, dates: hit, late, cutoff: cutoffWords(), credits, noMakeup: everyDay(p), flex: isFlex(p), said };
@@ -481,9 +481,9 @@ async function days(db, who, body, players, opts) {
     if (drop.length && body.cancelMakeup !== true) return { ok: false, action, needs: 'makeup', makeups: drop.sort(), dates: hit };
     for (const d of drop) await ref(d).delete();
     for (const d of hit) await ref(d).delete();
-    if (hit.length) await NOTIFY.slack(db, 'desk', `*Coming after all* — ${p.name}`, [hit.length === 1 ? sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])} · ${hit.length} sessions`, `Changed by the family (${who.email}) in the client account.`, drop.length ? `The make-up day${drop.length === 1 ? '' : 's'} that used the credit ${drop.length === 1 ? 'is' : 'are'} taken off too: ${drop.map(sayDay).join(', ')}.` : ''].filter(Boolean));
+    if (hit.length) await NOTIFY.slack(db, 'desk', `*Coming after all* — ${p.name}`, [hit.length === 1 ? sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])} · ${hit.length} sessions`, `Changed by the family (${who.email}) in the client account.`, drop.length ? `The make-up day${drop.length === 1 ? '' : 's'} that used the make-up ${drop.length === 1 ? 'is' : 'are'} taken off too: ${drop.map(sayDay).join(', ')}.` : ''].filter(Boolean));
     if (hit.length) await tellDirector(db, p, `*${p.name}* is coming after all: ${hit.length === 1 ? dowOf(hit[0]) + ' ' + sayDay(hit[0]) : `${sayDay(hit[0])} to ${sayDay(hit[hit.length - 1])}`}. The family changed it in the app.`);
-    if (hit.length) await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: coming after all`, `${ROSTER.shortName(p.name)} is back on the schedule for ${hit.length === 1 ? dowOf(hit[0]) + ' ' + sayDay(hit[0]) : sayDay(hit[0]) + ' to ' + sayDay(hit[hit.length - 1])}. Any make-up credit from ${hit.length === 1 ? 'this day' : 'these days'} is removed.${drop.length ? ' The make-up day on ' + drop.map(sayDay).join(', ') + ' is taken off too.' : ''}`, 'away-' + p.id);
+    if (hit.length) await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: coming after all`, `${ROSTER.shortName(p.name)} is back on the schedule for ${hit.length === 1 ? dowOf(hit[0]) + ' ' + sayDay(hit[0]) : sayDay(hit[0]) + ' to ' + sayDay(hit[hit.length - 1])}. Any make-up from ${hit.length === 1 ? 'this day' : 'these days'} is removed.${drop.length ? ' The make-up day on ' + drop.map(sayDay).join(', ') + ' is taken off too.' : ''}`, 'away-' + p.id);
     return { ok: true, action, dates: hit, makeupsOff: drop };
   }
   if (action === 'options') {
@@ -523,7 +523,7 @@ async function days(db, who, body, players, opts) {
     await ref(d).set(Object.assign({ date: d, kind: 'makeup' }, stands ? { for: stands } : {}, base));
     await NOTIFY.slack(db, 'desk', `*Make-up day* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Picked by the family (${who.email}) in the client account. The attendance board expects the player that day. Not possible? Tell the family.`]);
     await tellDirector(db, p, `*${p.name}* comes for a make-up day: ${dowOf(d)} ${sayDay(d)}. The family picked it in the app. The attendance expects the player that day.`);
-    await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: make-up booked`, `${ROSTER.shortName(p.name)} has a make-up session on ${dowOf(d)} ${sayDay(d)}${timeOf(p, d) ? ', ' + timeOf(p, d) : ''}${stands ? ', for the session of ' + dowOf(stands) + ' ' + sayDay(stands) : ''}. To take it off and keep the credit, do it by ${cutoffWords()}.`, 'makeup-' + p.id);
+    await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: make-up booked`, `${ROSTER.shortName(p.name)} has a make-up session on ${dowOf(d)} ${sayDay(d)}${timeOf(p, d) ? ', ' + timeOf(p, d) : ''}${stands ? ', for the session of ' + dowOf(stands) + ' ' + sayDay(stands) : ''}. To take it off and keep the make-up, do it by ${cutoffWords()}.`, 'makeup-' + p.id);
     return { ok: true, action, dates: [d], for: stands, until: monthEnd(mth) };
   }
   /* Swap one session (brief 2G, R-060): Not coming and the make-up in one step. "Move Thu Dec 17 to…" lists the sessions of the same
@@ -553,7 +553,7 @@ async function days(db, who, body, players, opts) {
   }
   /* An extra session from a package, for a child on a plan (owner, Dec 17, 2026: "The parent picks a day she does not train, the same
      way the makeup is picked"). It sits on the schedule like a make-up day, so the attendance expects the player; it uses one session
-     of the package and no make-up credit. Taken off by the cut-off it goes back to the package; later it is used. */
+     of the package and no make-up. Taken off by the cut-off it goes back to the package; later it is used. */
   if (action === 'extra') {
     const d = S.clean(body.date, 10); const short = ROSTER.shortName(p.name);
     if (!isDate(d)) throw S.err(400, 'date', 'Pick the day.');
@@ -590,9 +590,9 @@ async function days(db, who, body, players, opts) {
     }
     if (have.some((x) => x.date === d && x.kind === 'makeup')) {
       if (inTime) await ref(d).delete(); else await ref(d).set({ kind: 'makeupx', cancelledAt: Date.now() }, { merge: true });
-      await NOTIFY.slack(db, 'desk', `*Make-up day removed* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Removed by the family (${who.email}).`, inTime ? 'In time: the credit is back on the account.' : `After ${cutoffWords()}: the credit is used.`]);
+      await NOTIFY.slack(db, 'desk', `*Make-up day removed* — ${p.name}`, [`${dowOf(d)} ${sayDay(d)}`, `Removed by the family (${who.email}).`, inTime ? 'In time: the make-up is back on the account.' : `After ${cutoffWords()}: the make-up is used.`]);
       await tellDirector(db, p, `*${p.name}* is not coming for the make-up day: ${dowOf(d)} ${sayDay(d)}. The family took it off in the app.`);
-      await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: make-up taken off`, `The make-up session of ${dowOf(d)} ${sayDay(d)} is taken off. ${inTime ? 'The credit is back: use it by ' + sayDay(monthEnd(d.slice(0, 7))) + '.' : 'It was after ' + cutoffWords() + ', so the credit is used.'}`, 'makeup-' + p.id);
+      await tellOne(opts, who.email, `${ROSTER.shortName(p.name)}: make-up taken off`, `The make-up session of ${dowOf(d)} ${sayDay(d)} is taken off. ${inTime ? 'The make-up is back: use it by ' + sayDay(monthEnd(d.slice(0, 7))) + '.' : 'It was after ' + cutoffWords() + ', so the make-up is used.'}`, 'makeup-' + p.id);
       return { ok: true, action, dates: [d], back: inTime, cutoff: cutoffWords(), until: monthEnd(d.slice(0, 7)) };
     }
     return { ok: true, action, dates: [d] };
