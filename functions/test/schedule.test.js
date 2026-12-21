@@ -208,7 +208,7 @@ test('court price: $20 an hour for everybody, an enrolled family too (owners, De
   assert.equal(SCH.RENT.enrolledFree, false);
   assert.equal(await SCH.rentFree(db, true, null), false);                                  // an enrolled family pays like anyone else
   assert.equal(await SCH.rentFree(db, false, null), false);
-  assert.equal(await SCH.rentFree(db, false, { freeCourts: true }), true);                  // one family given free courts on its profile
+  assert.equal(await SCH.rentFree(db, false, { freeCourts: true }), false);                 // owners, Dec 20, 2026: a 'free courts' mark pays too
   await db.doc('settings/rental').set({ enrolledFree: true, aheadDays: 14, perDay: 5 });
   assert.equal(await SCH.rentFree(db, true, null), false);                                  // the old 'enrolled family, no charge' box does nothing
   assert.equal(SCH.RENT.aheadDays, 3);
