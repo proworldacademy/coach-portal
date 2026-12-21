@@ -61,7 +61,9 @@
     "name": "Sibling discount"
   },
   "makeup": {
-    "rule": "A session canceled online by the cut-off becomes a credit, to make up in the same month only. A session missed without canceling by then is not credited.",
+    "rule": "Owners, Dec 20, 2026: a session is cancelled online any time and the make-up is kept, to use in the same month only. A family books a make-up by itself until 6 PM the day before; after that it is a request the director of the program decides (Admin if nobody does). A session missed without cancelling is not made up.",
+    "cancel_any_time": true,
+    "book_by_hour": 18,
     "cancel_by_hour": 18,
     "cancel_by_day": "the day before",
     "no_show_credit": false

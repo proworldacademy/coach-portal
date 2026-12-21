@@ -932,9 +932,11 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
          one number for every group, and one per group where it differs. Empty means open (no limit). */
       /* A plan request (pause, cancel, change of days) is approved before it is done (brief 2G): the family sees the status and is told. */
       if (route === 'POST /admin/request/approve') {
-        if (!(who.owner || who.admin || who.role === 'desk' || who.billing)) throw S.err(403, 'admin', 'Admin only.');
         const ref = ctx.db.doc('familyRequests/' + S.clean(b.id, 80)); const d = await ref.get(); if (!d.exists) throw S.err(404, 'request', 'That request is not on file.');
-        const r = d.data() || {}; if ((r.state || 'open') !== 'open') throw S.err(400, 'done', 'That request is already done.');
+        const r = d.data() || {};
+        /* a make-up asked after 6 PM the day before is decided by the director of the program, Admin if nobody does (owners, Dec 20, 2026) */
+        if (!(who.owner || who.admin || who.role === 'desk' || who.billing || (r.kind === 'makeup' && who.director))) throw S.err(403, 'admin', 'Admin only.');
+        if ((r.state || 'open') !== 'open') throw S.err(400, 'done', 'That request is already done.');
         /* Row 267 (Dec 18, 2026): approving "Cancel the plan" ends the plan itself, at the end of the time already paid; one approval does both.
            The plan is ended FIRST: if Stripe refuses, the request is not marked approved. Nothing is charged. */
         if (r.kind === 'cancel') {
@@ -952,6 +954,17 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
           if (r.email) { try { const said = `Your request to cancel the plan for ${shortC} is approved. Admin makes the change and marks it done in the app.`; await schedDeps(ctx.db).tellFamily(r.email, { subject: 'ProWorld: your request is approved', text: `${said}\n\nProWorld Academy`, push: { title: 'Request approved', body: said, url: '/family#requests', tag: 'request' } }); } catch (e) { /* the status shows in the app */ } }
           logger.info('family cancel request approved, plan NOT ended', { id: d.id, by: who.email, why: out.why });
           return send(res, 200, { ok: true, ended: false, why: out.why, asked: out.asked || null });
+        }
+        if (r.kind === 'makeup') {
+          const ps = await ctx.db.doc('players/' + S.clean(r.player, 80)).get(); if (!ps.exists) throw S.err(404, 'player', 'That player is not on the roster.');
+          const pl = Object.assign({ id: ps.id }, ps.data() || {});
+          /* the same checks as a booking by the family (a make-up left, room in the session, the day open); only the 6 PM line is lifted */
+          const out = await FAMILY.days(ctx.db, { email: r.email, name: r.name || '' }, { player: pl.id, action: 'makeup', date: r.when }, [pl], { approved: true });
+          const shortM = ROSTER.shortName(pl.name || r.playerName || ''); const said = `The make-up for ${shortM} on ${NOTICES.dateWords(String(r.when))} is approved. ${shortM} is expected that day.`;
+          await ref.set({ status: 'approved', approvedAt: Date.now(), approvedBy: who.email, state: 'done', reply: said, repliedAt: Date.now(), repliedBy: who.email }, { merge: true });
+          if (r.email) { try { await schedDeps(ctx.db).tellFamily(r.email, { subject: 'ProWorld: the make-up is approved', text: `${said}\n\nProWorld Academy`, push: { title: 'Make-up approved', body: NOTICES.pushBody(said), url: '/family', tag: 'makeup' } }); } catch (e) { /* the status shows in the app */ } }
+          logger.info('make-up request approved', { id: d.id, by: who.email, player: pl.id, date: r.when });
+          return send(res, 200, { ok: true, booked: true, dates: out.dates || [] });
         }
         await ref.set({ status: 'approved', approvedAt: Date.now(), approvedBy: who.email }, { merge: true });
         const what = { pause: 'pause the plan', cancel: 'cancel the plan', days: 'change the training days', program: 'change the program or plan' }[r.kind] || 'make the change'; const short = r.playerName ? ROSTER.shortName(r.playerName) : 'your player';
