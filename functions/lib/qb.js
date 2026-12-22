@@ -3,7 +3,7 @@
 
    Six fields, the same names everywhere the engine makes a Stripe PaymentIntent, Checkout session, Invoice or Subscription:
 
-     qb_class       the QuickBooks class: Full Time · Afterschool · U10 (U10, U8 and U4 share it, as in the books today) · Fitness · Soccer · Camps · Private lessons · Court rentals · Test
+     qb_class       the QuickBooks class: Full Time · Afterschool · U10 · U8 · U4 (three separate classes: Antonio and Lorenzo, Dec 22, 2026, "keep them all always all separate") · Fitness · Soccer · Camps · Private lessons · Court rentals · Test
      qb_item        the thing sold, in words: 'Afterschool · 3 Days per week', 'Afterschool · 10 FLEX Sessions | Tennis Only', 'Court rental'
      revenue_type   one word from REVENUE below (tuition_monthly, tuition_start_month, tuition_semester, tuition_weekly, session_pack,
                     drop_in, camp, private_lesson, lesson_package, court_rental, membership, late_fee, mixed)
@@ -12,15 +12,16 @@
      child_name     the player
      coach_id       the coach of a private lesson (the coach's key in the app); absent on everything else
 
-   Nothing here changes an amount. Sales tax is not charged by the engine on anything (an owner rule decides if court rentals get it). */
+   Nothing here changes an amount. Court rental: the $20 an hour INCLUDES sales tax (Antonio, Dec 22, 2026: "bake the taxes inside of that.
+   Just make it 20 clean"). The renter pays the round price; a court rental carries sales_tax: 'included' so the books take the tax out of it.
+   Nothing else carries tax. */
 const CAT = require('./catalog');
 
 const REVENUE = { program: 'tuition_monthly', first_month: 'tuition_start_month', semester: 'tuition_semester', weekly: 'tuition_weekly', pack: 'session_pack', dropin: 'drop_in',
   camp: 'camp', lesson: 'private_lesson', lesson_package: 'lesson_package', court: 'court_rental', 'court-rental': 'court_rental', membership: 'membership', late_fee: 'late_fee', trial: 'trial' };
-const U10 = new Set(['u10adv', 'u10path']);
 const clean = (s, n) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n || 200);
 const month = (d) => { const m = /^(\d{4}-\d{2})/.exec(String(d || '')); return m ? m[1] : ''; };
-function classOfProgram(p) { if (!p) return ''; if (p.qbo) return p.qbo; if (U10.has(p.id)) return 'U10'; return CAT.display(p.short || p.name || ''); }
+function classOfProgram(p) { if (!p) return ''; if (p.qbo) return p.qbo; return CAT.display(p.short || p.name || ''); }
 const out = (cls, item, type, when, child, coach) => { const o = { qb_class: clean(cls, 60), qb_item: clean(item, 200), revenue_type: type || '', service_month: month(when), child_name: clean(child, 80) }; if (coach) o.coach_id = clean(coach, 80); return o; };
 
 /* a monthly plan (and its start-month charge): prog and plan from the catalog; start = the first day */
@@ -36,7 +37,7 @@ function forLines(lines, o) {
   const types = [...new Set(ls.map((l) => REVENUE[l.kind] || l.kind || ''))].filter(Boolean);
   return out(classes.length === 1 ? classes[0] : classes.join(' + '), ls.map((l) => CAT.display(l.label)).join(' + '), types.length === 1 ? types[0] : 'mixed', o.when, o.child, o.coach);
 }
-const forCourt = (o) => out('Court rentals', 'Court rental' + (o && o.court ? ' · ' + o.court : ''), REVENUE.court, o && o.when, o && o.child);
+const forCourt = (o) => Object.assign(out('Court rentals', 'Court rental' + (o && o.court ? ' · ' + o.court : ''), REVENUE.court, o && o.when, o && o.child), { sales_tax: 'included' });
 const forLesson = (o) => out((o && o.cls) || 'Private lessons', (o && o.item) || 'Private lesson', REVENUE.lesson, o && o.when, o && o.child, o && o.coach);
 const forLateFee = (o) => out((o && o.cls) || '', 'Late fee', REVENUE.late_fee, o && o.when, o && o.child);
 
