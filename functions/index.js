@@ -79,6 +79,7 @@ const SCHED = require('./lib/schedule');
 const CARE = require('./lib/care');
 const ATTEND = require('./lib/attend');
 const PAYROLL = require('./lib/payroll');
+const PAYPROFILE = require('./lib/payprofile');
 const CLIENT = require('./lib/client');
 const ASSISTANT = require('./lib/assistant');
 const BRAIN = require('./lib/brain');
@@ -540,6 +541,9 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/payroll/rates') { const out = await PAYROLL.setRate(ctx.db, who, b); logger.info('payroll rates', { by: who.email, coach: S.clean(b.coach, 40) }); return send(res, 200, out); }
       if (route === 'POST /coach/payroll/extra') { const out = await PAYROLL.addExtra(ctx.db, who, b, schedDeps(ctx.db)); logger.info('payroll extra', { by: who.email, id: out.id, status: out.status }); return send(res, 200, out); }
       if (route === 'POST /coach/payroll/extra/decide') { const out = await PAYROLL.decideExtra(ctx.db, who, b); logger.info('payroll extra decided', { by: who.email, id: S.clean(b.id, 80) }); return send(res, 200, out); }
+      // pay profiles (Dec 21, 2026): one per worker, owners only; step 1 of the payroll plan. Nothing is paid from here.
+      if (route === 'POST /coach/payroll/profiles') return send(res, 200, await PAYPROFILE.list(ctx.db, who));
+      if (route === 'POST /coach/payroll/profile') { const out = await PAYPROFILE.save(ctx.db, who, b); logger.info('pay profile saved', { by: who.email, key: out.profile.key }); return send(res, 200, out); }
       if (route === 'POST /coach/payroll/mine') return send(res, 200, await PAYROLL.myExtras(ctx.db, who));
       /* the rain call on one session (brief 2D): any staff member lists today's sessions; the call gives the credits and tells the families */
       /* the coach's roster on the phone (Plan R-014, Dec 17, 2026): the day's sessions, and one tap Present / Late / Absent */

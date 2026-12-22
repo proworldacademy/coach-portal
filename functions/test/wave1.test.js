@@ -837,13 +837,13 @@ test('F-139 the player search opens a result; F-144 Admin Attendance and Courts 
 test('Batch 15: closed-day Courts grid, one unpaid, payment time in Books, session names without the old term, /admin, Locker Room initials', () => {
   const root = path.join(__dirname, '..', '..'); const rd = (f) => fs.readFileSync(path.join(root, f), 'utf8');
   const a = rd('backend/index.html');
-  for (const s of ['if(acadOff(b,dateStr,h))continue;return b}', "return !!k.closed||!!(k.half&&h>=k.half.until)}", "(s.holdInvoice?(s.latestInvoice&&s.latestInvoice.status==='open'?'':' · unpaid')", "toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})", 'Posting sends the list to the Locker Room']) assert.ok(a.includes(s), s);
+  for (const s of ['if(acadOff(b,dateStr,h))continue;return b}', "return !!k.closed||!!(k.half&&h>=k.half.until)||(!!k.brk&&!/camp/i.test(String(b.label||'')))}", "(s.holdInvoice?(s.latestInvoice&&s.latestInvoice.status==='open'?'':' · unpaid')", "toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})", 'Posting sends the list to the Locker Room']) assert.ok(a.includes(s), s);
   for (const s of ['sends the list to Slack', 'paste it into Slack', 'writes the summary to Slack']) assert.ok(!a.includes(s), s);
   /* the block rule itself, run on its own */
   const src = /function acadOff\(b,dateStr,h\)\{[^\n]*\}/.exec(a)[0];
-  const acadOff = new Function('tagOfBlock', 'dayKindB', src + ';return acadOff')((b) => ({ id: b.tag || 'academy' }), (d) => ({ closed: d === '2026-12-25', half: d === '2026-12-24' ? { until: 13 } : null }));
+  const acadOff = new Function('tagOfBlock', 'dayKindB', src + ';return acadOff')((b) => ({ id: b.tag || 'academy' }), (d) => ({ closed: d === '2026-12-25', half: d === '2026-12-24' || d === '2027-03-01' ? { until: 13 } : null, brk: d >= '2026-12-21' && d <= '2027-01-01' ? { label: 'Winter break' } : null }));
   const wk = { label: 'Full Time' };
-  assert.equal(acadOff(wk, '2026-12-25', 9.5), true); assert.equal(acadOff(wk, '2026-12-24', 9.5), false); assert.equal(acadOff(wk, '2026-12-24', 13), true); assert.equal(acadOff(wk, '2026-12-22', 15), false);
+  assert.equal(acadOff(wk, '2026-12-25', 9.5), true); assert.equal(acadOff(wk, '2027-03-01', 9.5), false); assert.equal(acadOff(wk, '2027-03-01', 13), true); assert.equal(acadOff(wk, '2026-12-24', 9.5), true, 'Dec 24 is inside the break'); assert.equal(acadOff(wk, '2026-12-22', 15), true, 'a break day: the weekly block is off'); assert.equal(acadOff(wk, '2027-01-05', 15), false); assert.equal(acadOff({ label: 'Winter Camp' }, '2026-12-22', 10), false, 'a camp stays');
   assert.equal(acadOff({ tag: 'tournament' }, '2026-12-25', 9), false); assert.equal(acadOff({ private: true }, '2026-12-25', 9), false); assert.equal(acadOff({ from: '2026-12-25', until: '2026-12-25' }, '2026-12-25', 9), false);
   const sc = rd('functions/lib/schedule.js'); const plainName = new Function(/function plainName\(n\) \{[^\n]*\}/.exec(sc)[0] + ';return plainName')();
   assert.equal(plainName('Full Time Program | Fall 2026'), 'Full Time Program'); assert.equal(plainName('Afterschool | Spring 2027'), 'Afterschool'); assert.equal(plainName('Winter Camp'), 'Winter Camp');
@@ -868,4 +868,41 @@ test('Batch 16: players per court set by the directors drives the court plan; th
   for (const s of ["function oldParentView(h){return h==='parent'||h==='account'}", "if(r==='__family'||oldParentView(r)){location.href=FAMILY_PAGE;return}", '<option value="__family">']) assert.ok(a.includes(s), s);
   for (const f of ['shared/pages.js', 'start/index.html', 'clients/index.html']) assert.ok(!rd(f).includes('/backend#account'), f);
   const p = rd('portal/index.html'); assert.ok(p.includes('data-dir-act="per-court"') && p.includes("saveGroupTeam(gid, { perCourt:"));
+});
+
+test('Pay profiles (payroll plan, step 1): owners only, the profile is checked, and a private lesson pays by the first rule that fits', async () => {
+  const PP = require('../lib/payprofile'); require('../lib/coachcal')._reset();
+  const db = fakeDb({ 'staff/quinn@x.com': { name: 'Quinn Vega', active: true, role: 'coach' }, 'settings/payroll': { coaches: { quinnvega: { hourly: 30, privPrice: 150, privPct: 70 } } } });
+  const own = { owner: true, email: 'owner@x.com' };
+  await assert.rejects(() => PP.list(db, { admin: true, email: 'a@x.com' }), /owners/); await assert.rejects(() => PP.save(db, { director: true }, { profile: {} }), /owners/);
+  const first = await PP.list(db, own); const q = first.rows.find((r) => /Quinn/.test(r.name)); assert.ok(q && !q.saved, 'listed from the staff list, not saved yet');
+  assert.equal(first.positions.length, 8); assert.deepEqual(q.missing, ['not saved yet']);
+  const prof = { name: 'Quinn Vega', payType: 'hourly', cadence: 'semi', positions: ['fullday', 'maintenance', 'nope'], hourly: [{ position: 'fullday', rate: 25 }, { position: 'maintenance', rate: 20 }, { position: 'fitness', rate: '' }],
+    privates: { rules: [{ label: 'Legacy clients', tier: 'legacy', mode: 'pct', pct: 70 }, { label: '90 minutes', minutes: 90, mode: 'flat', perHour: 110 }, { label: 'Privates', mode: 'pct', pct: 70 }], comped: { m45: 63, m60: 77 } },
+    payout: { method: 'gusto_1099', payee: 'Other Name LLC', qbAccount: '5010' } };
+  const out = await PP.save(db, own, { profile: prof }); const p = out.profile;
+  assert.deepEqual(p.positions, ['fullday', 'maintenance']); assert.equal(p.hourly.length, 2); assert.deepEqual(out.missing, []); assert.equal(p.by, 'owner@x.com');
+  /* A: a share of the price actually booked, never one fixed price */
+  assert.equal(PP.lessonPay(p, { minutes: 60, price: 120, tier: 'legacy' }).coach, 84); assert.equal(PP.lessonPay(p, { minutes: 60, price: 150, tier: 'new' }).coach, 105);
+  /* B: flat per hour */
+  assert.equal(PP.lessonPay(p, { minutes: 90, price: 225 }).coach, 165);
+  /* C: reverse: keeps it all, owes a share back, as its own line */
+  const rev = PP.clean({ name: 'Rev Coach', payType: 'revshare', privates: { rules: [{ mode: 'reverse', pct: 20 }] } }); const r = PP.lessonPay(rev, { minutes: 60, price: 150 }); assert.equal(r.coach, 150); assert.equal(r.owedBack, 30);
+  /* a 0 dollar family lesson pays the flat amount; with none set, nothing, and it says so */
+  assert.equal(PP.lessonPay(p, { minutes: 45, price: 0, comped: true }).coach, 63); assert.equal(PP.lessonPay(p, { minutes: 60, comped: true }).coach, 77); assert.equal(PP.lessonPay(rev, { minutes: 60, comped: true }).coach, 0);
+  const perH = PP.clean({ name: 'Per Hour', payType: 'hourly', privates: { comped: { perHour: 70 } } }); assert.equal(PP.lessonPay(perH, { minutes: 90, comped: true }).coach, 105);
+  assert.equal(PP.lessonPay(perH, { minutes: 60, price: 150 }).why, 'No rule fits this lesson.');
+  /* a volume rule only from that many hours */
+  const vol = PP.clean({ name: 'Vol', payType: 'hourly', privates: { rules: [{ minHours: 40, mode: 'pct', pct: 75 }, { mode: 'pct', pct: 70 }] } }); assert.equal(PP.lessonPay(vol, { price: 100 }, { hours: 10 }).coach, 70); assert.equal(PP.lessonPay(vol, { price: 100 }, { hours: 45 }).coach, 75);
+  /* the checks */
+  assert.throws(() => PP.clean({ name: 'X', payType: 'salary' }), /salary/); assert.throws(() => PP.clean({ name: 'X' }), /how this person is paid/); assert.throws(() => PP.clean({ name: 'X', payType: 'hourly', privates: { rules: [{ mode: 'pct', pct: 140 }] } }), /between 0 and 100/);
+  assert.throws(() => PP.clean({ name: 'X', payType: 'hourly', hourly: [{ position: 'fullday', rate: 20 }, { position: 'fullday', rate: 25 }] }), /One hourly rate/);
+  const sal = PP.clean({ name: 'Sal', payType: 'salary', salary: [{ position: 'fullday', amount: 2250 }, { position: 'afterschool', amount: 250 }], payout: { method: 'gusto_w2', qbAccount: '5000' } }); assert.equal(sal.salary.length, 2); assert.deepEqual(PP.missing(sal), []);
+  assert.deepEqual(PP.missing(PP.clean({ name: 'Own', payType: 'excluded' })), []);
+  /* a pass-through needs the other person's profile saved first; a worker with no login is added by name */
+  await assert.rejects(() => PP.save(db, own, { profile: { name: 'Rob', payType: 'hourly', hourly: [{ position: 'maintenance', rate: 20 }], payout: { passThrough: 'Nobody Here' } } }), /Save the profile/);
+  await PP.save(db, own, { profile: { name: 'Rob', payType: 'hourly', hourly: [{ position: 'maintenance', rate: 20 }], payout: { passThrough: 'Quinn Vega', passRate: 70 } } });
+  const again = await PP.list(db, own); assert.ok(again.rows.find((x) => x.name === 'Rob' && x.saved && x.kind === 'added')); assert.equal(again.counts.saved, 2);
+  const a = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8'); assert.ok(a.includes('function payProfilesMount(app)') && a.includes("liveApi('/api/coach/payroll/profile',{profile:p})"));
+  const ix = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(ix.includes("route === 'POST /coach/payroll/profiles'") && ix.includes("route === 'POST /coach/payroll/profile'"));
 });
