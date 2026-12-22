@@ -236,7 +236,7 @@ function publicCatalog(today) {
     packs: (p.packs || []).filter((k) => !k.legacy).map(({ id, sessions, label, price, lookup }) => ({ id, sessions, label, price, lookup })), semester: (p.semester || []).map(({ id, days, price, label, lookup }) => ({ id, days, price, label, lookup })), dropin: p.dropin ? { label: p.dropin.label, price: p.dropin.price, lookup: p.dropin.lookup } : null, trial: p.trial ? { label: p.trial.label, price: p.trial.price, lookup: p.trial.lookup } : null })),
     term: SEMESTER,
     camps: CAMPS.filter((c) => !today || !c.to || c.to >= today).map((c) => ({ id: c.id, name: c.name, dates: c.dates, ages: c.ages, blurb: c.blurb, options: c.options.map(({ id, label, price, lookup }) => ({ id, label, price, lookup })) })),
-    lessonPackages: LESSON_PACKAGES.map(({ id, label, hours, price }) => ({ id, label, hours, price })), pros: PROS, tiers: Object.fromEntries(Object.entries(LESSON_TIERS).map(([k, v]) => [k, { 1: v[1], 2: v[2], 3: v[3], 4: v[4] }])) };
+    lessonPackages: LESSON_PACKAGES.map(({ id, label, hours, price }) => ({ id, label, hours, price })), pros: PROS, courts: Object.values(COURTS).map(({ label, price }) => ({ label, price })), memberships: MEMBERSHIP.map(({ id, label, price }) => ({ id, label, price })),   /* the Programs & prices page (Dec 22, 2026) */ tiers: Object.fromEntries(Object.entries(LESSON_TIERS).map(([k, v]) => [k, { 1: v[1], 2: v[2], 3: v[3], 4: v[4] }])) };
 }
 
 /* The camps still to come, one line per camp (the three age groups of one camp are one announcement), the nearest first. */

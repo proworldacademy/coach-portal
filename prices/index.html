@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Programs & prices · PROWORLD HQ</title>
+<link rel="icon" href="data:,">
+<script>if (location.hostname === "proworldacademy.github.io") location.replace("https://proworld-coach-portal.web.app/prices" + location.search + location.hash);</script>
+<link rel="stylesheet" href="/shared/brand.css">
+<link rel="stylesheet" href="/shared/design.css">
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
+<script src="/shared/pages.js"></script>
+<script src="/shared/pwauth.js"></script>
+<script src="/shared/design.js"></script>
+<style>
+/* PROWORLD HQ — Programs & prices (owner, Dec 22, 2026: "everything that we are selling and giving for a price has to be in that list").
+   Step 1: a list to read. It shows the app's catalog (the engine's /api/catalog), which is the source: Stripe follows it (Sync catalog,
+   in Admin) and the website has to match it. Nothing is written here. Comes with the Admin page (pages.js: with "backend"). */
+.pp-note{font-size:13.5px;color:var(--ink-2);line-height:1.55;max-width:760px}
+.pp-jump{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
+.pp-jump a{font-family:var(--body);font-size:12.5px;font-weight:700;padding:7px 12px;border-radius:999px;background:#0A0A0A;color:#E2FE78;text-decoration:none}
+.pp-card{padding:16px 18px;margin-bottom:14px}
+.pp-card h3{font-family:var(--display);font-style:italic;font-weight:800;text-transform:uppercase;font-size:26px;line-height:1;margin:0 0 4px}
+.pp-card .meta{font-size:12.5px;color:var(--muted);margin:0 0 10px}
+.pp-t{width:100%;border-collapse:collapse;font-size:14px}
+.pp-t td{padding:8px 4px;border-top:1px solid rgba(0,0,0,.08);vertical-align:top}
+.pp-t td:last-child{text-align:right;font-weight:700;white-space:nowrap}
+.pp-t td small{display:block;color:var(--muted);font-size:12px;font-weight:400}
+.pp-t tr.h td{border-top:0;padding-top:12px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700;text-align:left}
+.pp-tag{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:999px;background:#F6BE7C;color:#0A0A0A;margin-left:6px;vertical-align:middle}
+.pp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:860px){.pp-grid{grid-template-columns:1fr}.pp-card h3{font-size:22px}}
+.pp-x{overflow-x:auto}
+.pp-x table{min-width:420px}
+</style>
+</head>
+<body class="skin-family">
+<div class="wrap">
+  <div class="pwd-top" id="pwd-top"></div>
+  <section class="hero" id="hero">
+    <div>
+      <div class="eyebrow"><i></i><span>Programs & prices · everything we sell</span></div>
+      <h1><span>One list.</span> <span><em>Every price.</em></span></h1>
+      <p class="sum">Every program, plan, pack, camp, private lesson, court and membership the academy sells, with its price, as the app charges it today.</p>
+    </div>
+  </section>
+  <section class="sec">
+    <p class="pp-note"><b>The app is the source.</b> What is on this page is what a family is charged. Stripe follows it (Admin → Players &amp; billing → Sync catalog) and the website has to match it. This page is for reading: to change a price today, tell Claude; changing it from this page is the next step.</p>
+    <div class="pp-jump" id="jump"></div>
+  </section>
+  <div id="out"><section class="sec"><p class="hint">Loading the catalog…</p></section></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  window.PWDesign.mount({ skin: "family", active: "prices", title: "Programs & prices" });
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const usd = (n) => "$" + (+n || 0).toLocaleString("en-US", { minimumFractionDigits: (+n || 0) % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  const row = (a, sub, p, per) => "<tr><td>" + esc(a) + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</td><td>" + esc(p) + (per ? "<small>" + esc(per) + "</small>" : "") + "</td></tr>";
+  const head = (t) => '<tr class="h"><td colspan="2">' + esc(t) + "</td></tr>";
+  const sec = (id, title, small, inner) => '<section class="sec" id="' + id + '"><div class="sec-h"><h2>' + esc(title) + "</h2><small>" + esc(small) + "</small></div>" + inner + "</section>";
+  function paint(c) {
+    const parts = []; const jump = [];
+    const progs = (c.programs || []);
+    jump.push(["programs", "Programs"]);
+    parts.push(sec("programs", "Programs", progs.length + " programs", '<div class="pp-grid">' + progs.map((p) => {
+      let t = "";
+      if ((p.plans || []).length) { t += head("Plans"); p.plans.forEach((x) => { t += row(x.label, x.sub || (x.days ? x.days + " day" + (x.days > 1 ? "s" : "") + " a week" : ""), usd(x.monthly), x.every ? "every " + x.every + " days" : "a month"); }); }
+      if ((p.semester || []).length) { t += head("Spring semester, one payment" + (c.term && c.term.dates ? " · " + c.term.dates : "")); p.semester.forEach((x) => { t += row(x.label || (x.days + " days a week"), "", usd(x.price), "once"); }); }
+      if ((p.weekly || []).length) { t += head("By the week"); p.weekly.forEach((x) => { t += row(x.label, "", usd(x.price), "a week"); }); }
+      if ((p.packs || []).length) { t += head("Session packs · good for 90 days"); p.packs.forEach((x) => { t += row(x.label, x.sessions + " session" + (x.sessions > 1 ? "s" : ""), usd(x.price), x.sessions > 1 ? usd(Math.round(x.price / x.sessions * 100) / 100) + " a session" : "once"); }); }
+      if (p.dropin) { t += head("One session"); t += row(p.dropin.label, "", usd(p.dropin.price), "once"); }
+      if (p.trial) { t += head("Trial"); t += row(p.trial.label, "", p.trial.price ? usd(p.trial.price) : "Free", ""); }
+      return '<div class="card pp-card"><h3>' + esc(p.name) + (p.hidden ? '<span class="pp-tag">not on the sign-up page</span>' : "") + '</h3><p class="meta">' + esc([p.sport, p.ages, p.time, (p.days || []).join(" ")].filter(Boolean).join(" · ")) + '</p><table class="pp-t">' + (t || row("No price set", "", "—", "")) + "</table></div>";
+    }).join("") + "</div>"));
+    const camps = c.camps || [];
+    jump.push(["camps", "Camps"]);
+    parts.push(sec("camps", "Camps", camps.length ? camps.length + " coming" : "none coming", camps.length ? '<div class="pp-grid">' + camps.map((k) => '<div class="card pp-card"><h3>' + esc(k.name) + '</h3><p class="meta">' + esc([k.dates, k.ages].filter(Boolean).join(" · ")) + '</p><table class="pp-t">' + k.options.slice().sort((a, b) => a.price - b.price).map((o) => row(o.label, "", usd(o.price), "once")).join("") + "</table></div>").join("") + "</div>" : '<p class="hint">No camp is on sale right now.</p>'));
+    const tiers = c.tiers || {}; const pros = c.pros || [];
+    jump.push(["privates", "Private lessons"]);
+    const tierNames = Object.keys(tiers);
+    const tierCards = tierNames.map((tn) => { const t = tiers[tn]; const who = pros.filter((x) => x.tier === tn).map((x) => x.name);
+      const sizes = Object.keys(t).filter((k) => t[k]).sort(); const lens = [...new Set(sizes.flatMap((k) => Object.keys(t[k] || {})))].sort((a, b) => a - b);
+      const tbl = '<div class="pp-x"><table class="pp-t"><tr class="h"><td>Players</td>' + lens.map((l) => "<td style='text-align:right'>" + esc(l) + " min</td>").join("") + "</tr>" + sizes.map((k) => "<tr><td>" + (k === "1" ? "1 player" : k + " players, each") + "</td>" + lens.map((l) => "<td style='text-align:right;font-weight:700'>" + (t[k][l] != null ? usd(t[k][l]) : "—") + "</td>").join("") + "</tr>").join("") + "</table></div>";
+      return '<div class="card pp-card"><h3>' + esc(t["1"] && t["1"]["60"] != null ? usd(t["1"]["60"]) + " an hour" : tn) + '</h3><p class="meta">' + esc(who.length ? who.length + " coach" + (who.length > 1 ? "es" : "") + ": " + who.join(", ") : "No coach on this rate") + "</p>" + tbl + "</div>"; }).join("");
+    const packs = c.lessonPackages || [];
+    parts.push(sec("privates", "Private lessons", "by the coach's rate", '<div class="pp-grid">' + tierCards + "</div>" + (packs.length ? '<div class="card pp-card" style="margin-top:14px"><h3>Lesson packages</h3><p class="meta">Hours bought ahead</p><table class="pp-t">' + packs.map((k) => row(k.label, k.hours + " hour" + (k.hours > 1 ? "s" : ""), usd(k.price), k.hours > 1 ? usd(Math.round(k.price / k.hours * 100) / 100) + " an hour" : "once")).join("") + "</table></div>" : "")));
+    const courts = c.courts || []; const mem = c.memberships || [];
+    jump.push(["courts", "Courts"]);
+    parts.push(sec("courts", "Courts", "rental and memberships", '<div class="pp-grid"><div class="card pp-card"><h3>Court rental</h3><p class="meta">Everybody pays to rent a court · up to 3 days ahead</p><table class="pp-t">' + (courts.length ? courts.map((k) => row(k.label, "", usd(k.price), "an hour")).join("") : row("Court", "", "—", "")) + '</table></div><div class="card pp-card"><h3>Court memberships</h3><p class="meta">Monthly</p><table class="pp-t">' + (mem.length ? mem.map((k) => row(k.label, "", usd(k.price), "a month")).join("") : row("None", "", "—", "")) + "</table></div></div>"));
+    $("out").innerHTML = parts.join("");
+    $("jump").innerHTML = jump.map((j) => '<a href="#' + j[0] + '">' + esc(j[1]) + "</a>").join("");
+  }
+  window.PWAuth.start({ need: "prices" }).then(() => {
+    fetch("/api/catalog").then((r) => r.json()).then(paint).catch((e) => { $("out").innerHTML = '<section class="sec"><p class="hint">Could not load the catalog (' + esc(e.message) + "). Reload the page.</p></section>"; });
+  });
+})();
+</script>
+</body>
+</html>

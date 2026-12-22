@@ -36,6 +36,8 @@
       desc: "For an administrator only: with this tick the person can open a real family's page from /family and look at it. Nothing can be changed, booked or charged from that view. It does nothing for a coach, a director or the front desk. Owners always can." },
     { id: "enroll", section: "tools", door: "admin", name: "Public enrollment page", short: "Enroll", color: "mint", status: "live", opens: "site", url: "/enroll", with: "backend", owner: "Clients · Front desk",
       desc: "Where families enroll and pay: program, days, parent, Stripe. Open it to see what a family sees, or send the prefilled link from Admin's Enroll tab. No sign-in needed — it is public. Comes with Admin." },
+    { id: "prices", section: "tools", door: "admin", name: "Programs & prices", short: "Prices", color: "", status: "here", opens: "site", url: "/prices", with: "backend", owner: "Owners · Admin",
+      desc: "Everything the academy sells for a price, in one list: programs and plans, packs, camps, private lessons by coach rate, courts and memberships. The app is the source; Stripe and the website follow. Read only for now. Comes with Admin." },
     { id: "clients", section: "tools", door: "admin", name: "Clients", short: "Clients", color: "cyan", status: "here", opens: "site", url: "/clients", with: "backend", desk: true, owner: "Front desk · Owners",
       desc: "The client side in one place: the links to send (enroll, courts, privates, the client account), who enrolled online, what families asked for, and a client's account as they see it. Comes with Admin." },
     { id: "family", section: "tools", door: "admin", hide: true, name: "The client account", short: "Client account", color: "cyan", status: "live", opens: "site", url: "/family", with: "backend", desk: true, owner: "Clients · Front desk",
@@ -97,7 +99,7 @@
       { name: "Front desk", href: "/backend#desk" }, { name: "Attendance", href: "/backend#attendance" }, { name: "Players & billing", href: "/backend#players" },
       { name: "Courts", href: "/backend#courts" }, { name: "Privates", href: "/backend#privates" }, { name: "Messages", href: "/backend#messages" },
       { name: "Enroll · the link", href: "/backend#enroll" }, { name: "Parent news", href: "/backend#news" },
-      { name: "Clients · enrolled online, requests", href: "/clients", page: "clients" }, { name: "Open a family\u2019s page (read only)", href: "/family" } ] },
+      { name: "Clients · enrolled online, requests", href: "/clients", page: "clients" }, { name: "Programs & prices", href: "/prices", page: "prices" }, { name: "Open a family\u2019s page (read only)", href: "/family" } ] },
     { id: "coaches", name: "Coaches", href: "/portal", page: ["coach-portal"], items: [   // the front desk reaches Try-outs from Admin
       { name: "Reminders", href: "/portal", page: "coach-portal" }, { name: "Players", href: "/portal#/players", page: "coach-portal" },
       { name: "Contact", href: "/portal#/messages", page: "coach-portal" }, { name: "Privates", href: "/backend#privates", page: "backend" },
