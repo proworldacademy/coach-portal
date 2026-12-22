@@ -5164,8 +5164,11 @@ const PW_CONFIG = {
       const addG = gs.filter((g) => !gDirectors(g).includes(d.id));
       return `<div class="ccard dcard"><div class="top"><div class="cname">${esc(d.name || d.id)}</div><div class="count">${mineG.length}</div></div>${rows || namedOn(d, gs)}
         ${addG.length ? sel(`data-dir-act="add-group" data-email="${esc(d.id)}" aria-label="Add a group under ${esc(d.name || d.id)}"`, addG.map((g) => ({ v: g.id, t: g.label })), '+ group') : ''}</div>`; }).join('');
+    /* Players per court (Antonio, Dec 21, 2026): the directors decide it per group; the court plan books the courts from it (10 players at 2 a court = 5 courts). */
+    const perRow = gs.map((g) => { const n = Number(g.perCourt) || 0; const base = /10|u10/i.test(String(g.id) + ' ' + String(g.label)) ? 4 : 2; return `<label class="chip" style="gap:8px;padding:8px 12px"><b>${esc(g.label)}</b><select data-dir-act="per-court" data-gid="${esc(g.id)}" aria-label="Players per court for ${esc(g.label)}"><option value="">${base} (usual)</option>${[1, 2, 3, 4, 5, 6, 7, 8].map((k) => `<option value="${k}"${n === k ? ' selected' : ''}>${k}</option>`).join('')}</select></label>`; }).join('');
     return `<div class="sect"><h2>Directors</h2><span class="muted" style="font-size:12px">who directs which group, and the coaches under them there · a coach can sit under two directors in two groups</span></div>
-      ${staff.length ? `<div class="ccards dcards">${cards}</div>` : '<p class="hint">Loading the team…</p>'}`;
+      ${staff.length ? `<div class="ccards dcards">${cards}</div>` : '<p class="hint">Loading the team…</p>'}
+      <div class="sect"><h2>Players per court</h2><span class="muted" style="font-size:12px">the court plan books the courts from this: 10 players at 2 a court is 5 courts · a coach can still add players to a list</span></div><div class="chips" style="gap:10px;flex-wrap:wrap">${perRow}</div>`;
   }
   document.addEventListener('click', (ev) => {
     const a = ev.target.closest && ev.target.closest('a[data-wa],a[data-mail]'); if (!a) return;
@@ -5185,8 +5188,9 @@ const PW_CONFIG = {
   });
   document.addEventListener('change', async (ev) => {
     const t = ev.target; if (!t.getAttribute || !t.getAttribute('data-dir-act')) return;
-    const act = t.getAttribute('data-dir-act'), gid = t.getAttribute('data-gid'), v = t.value; if (!v) return;
+    const act = t.getAttribute('data-dir-act'), gid = t.getAttribute('data-gid'), v = t.value; if (!v && act !== 'per-court') return;
     const g = groups().find((x) => x.id === (gid || v)) || {};
+    if (act === 'per-court') { const n = Math.round(Number(v)); await saveGroupTeam(gid, { perCourt: n >= 1 && n <= 8 ? n : 0 }); toast(n ? `${g.label || 'The group'}: ${n} players a court.` : `${g.label || 'The group'}: back to the usual number.`); return; }
     if (act === 'add-coach') await saveGroupTeam(gid, { coaches: gCoaches(g).concat([v]) });
     if (act === 'add-group') await saveGroupTeam(v, { directors: gDirectors(g).concat([t.getAttribute('data-email')]) });
   });

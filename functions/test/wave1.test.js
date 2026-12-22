@@ -854,3 +854,18 @@ test('Batch 15: closed-day Courts grid, one unpaid, payment time in Books, sessi
   assert.ok(t.includes('Find a message, a channel or a person'));
   const p = rd('portal/index.html'); assert.ok(p.includes('function namedOn(d, gs)') && p.includes('data-admin-jump'));
 });
+
+test('Batch 16: players per court set by the directors drives the court plan; the old parent view is retired', () => {
+  const SCH = require('../lib/schedule'); const root = path.join(__dirname, '..', '..'); const rd = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+  const kids = Array.from({ length: 10 }, (x, i) => ({ id: 'k' + i, name: 'Kid ' + i, group: 'ft', enroll: { programName: 'Full Time Program | Fall 2026', time: '9:30 AM - 12:00 PM', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } }));
+  const one = (rules) => SCH.sessionsOn(kids, '2027-01-11', rules).find((s) => s.n === 10);
+  assert.equal(one().want, 5, '10 players at 2 a court is 5 courts'); assert.equal(one().per, 2); assert.equal(one().group, 'ft');
+  assert.equal(one({ ft: 4 }).want, 3, 'the director said 4 a court'); assert.equal(one({ ft: 5 }).want, 2); assert.equal(one({ ft: 1 }).want, 10);
+  assert.equal(one({ ft: 99 }).want, 5, 'a number out of range is ignored'); assert.equal(one({ as: 4 }).want, 5, 'another group\'s number does not apply');
+  assert.ok(one({ ft: 5 }).max >= 5);
+  const a = rd('backend/index.html');
+  assert.ok(!a.includes("parent:{label:'Parent'") && !/tabs:\[[^\]]*'account'/.test(a), 'no Parent view and no My account tab');
+  for (const s of ["function oldParentView(h){return h==='parent'||h==='account'}", "if(r==='__family'||oldParentView(r)){location.href=FAMILY_PAGE;return}", '<option value="__family">']) assert.ok(a.includes(s), s);
+  for (const f of ['shared/pages.js', 'start/index.html', 'clients/index.html']) assert.ok(!rd(f).includes('/backend#account'), f);
+  const p = rd('portal/index.html'); assert.ok(p.includes('data-dir-act="per-court"') && p.includes("saveGroupTeam(gid, { perCourt:"));
+});
