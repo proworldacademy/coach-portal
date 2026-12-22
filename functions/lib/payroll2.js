@@ -89,7 +89,8 @@ async function build(db, from, to) {
   const ctx = { today, state, family, byId, checkins };
   /* everybody: the coaches on the calendar, and every saved profile */
   const people = new Map(); let coaches = []; try { coaches = await CC.coaches(db); } catch (e) { coaches = []; }
-  coaches.forEach((c) => people.set(c.key, { key: c.key, name: c.name, coach: true }));
+  const full = await PP.staffNames(db, coaches.map((c) => c.key));                              // F-164: the same name as on Pay profiles
+  coaches.forEach((c) => { const fn = full.get(c.key); people.set(c.key, { key: c.key, name: fn && fn.length > String(c.name || '').length ? fn : c.name, coach: true }); });
   profiles.forEach((p, key) => { const had = people.get(key); if (had) had.name = p.name || had.name; else if (p.active !== false) people.set(key, { key, name: p.name || key, coach: false }); });
 
   const rows = []; const unpaid = [];
@@ -106,7 +107,7 @@ async function build(db, from, to) {
     /* academy hours, by position; hours after today are what is scheduled and are not paid yet */
     if (w.coach && !tsMode) { const cal = await CC.calDoc(db, w.key); const by = {};
       days.forEach((d) => { const sp = academySplit(players, w.key, cal, d); Object.keys(sp).forEach((g) => { if (d > today) ahead += sp[g]; else by[g] = (by[g] || 0) + sp[g]; }); });
-      Object.keys(by).forEach((g) => { const h = r2(by[g]); if (!h) return; hours += h; const l = L(cls(g)); l.hours = r2(l.hours + h);
+      Object.keys(by).forEach((g) => { const h = Number(by[g]) || 0; if (!(h > 0)) return; hours += h; const l = L(cls(g)); l.hours += h;   /* F-164: hours are rounded once, at the end, as in the old table (rounding each class first gave 581.76 for 581.75) */
         if (p && p.payType === 'hourly') { const rate = (p.hourly.find((x) => x.position === g) || p.hourly[0] || {}).rate; if (rate > 0) l.base = r2(l.base + h * rate); else if (!missing.includes('hourly rate')) missing.push('hourly rate'); } }); }
     /* salary: the lines of the profile for a half month; twice that for a whole month */
     if (p && p.payType === 'salary') { const times = kind === 'm' || (monthly && kind === 'b') ? 2 : (kind === 'a' || kind === 'b') ? 1 : 0;
@@ -124,7 +125,7 @@ async function build(db, from, to) {
     const mine = wait ? [] : extras.filter((x) => x.key === w.key && x.date >= f && x.status === 'approved'); const firstRate = p && p.hourly[0] ? p.hourly[0].rate : 0;
     mine.forEach((x) => { const c = x.cls ? cls(x.cls) : (p && p.positions[0] ? cls(p.positions[0]) : 'Other'); const amt = Number(x.amount) ? Number(x.amount) : (Number(x.hours) || 0) * ((p && (p.hourly.find((h) => h.position === x.cls) || {}).rate) || firstRate);
       const l = L(c); l.extras = r2(l.extras + amt); l.notes.push(`${x.label}${x.reason ? ' (' + x.reason + ')' : ''}`); if (!Number(x.amount) && Number(x.hours) && !amt) missing.push('rate for extra hours'); });
-    const lines = Array.from(line.values()).map((l) => Object.assign(l, { total: r2(l.base + l.privates + l.extras) })).filter((l) => l.hours || l.total || l.notes.length);
+    const lines = Array.from(line.values()).map((l) => Object.assign(l, { hours: r2(l.hours), total: r2(l.base + l.privates + l.extras) })).filter((l) => l.hours || l.total || l.notes.length);
     const worked = hours > 0 || counted.length > 0 || mine.length > 0 || pendingShifts > 0; const total = r2(lines.reduce((n, l) => n + l.total, 0));
     if (worked && !p && !missing.includes('no profile')) missing.push('no profile');
     if (p && !excluded && worked) { if (!p.payout.method) missing.push('pay method'); if (!p.payout.qbAccount) missing.push('QuickBooks account'); }
