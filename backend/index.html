@@ -1168,6 +1168,7 @@ function renderPlayers(app){
   <table class="tablelist" style="margin-top:14px"><thead><tr><th>Player</th><th>Plan</th><th>Attended</th><th>Next charge</th></tr></thead><tbody>${rows||`<tr><td colspan="4" class="muted">${DB.ready?'No players match.':'Loading the roster…'}</td></tr>`}</tbody></table></section>
   <section class="section" id="live-stripe"><h2>Live · Stripe</h2><p class="muted mini" id="live-note">Loading the families on file…</p><div id="live-body"></div></section>
   ${renderEngineRecords()}
+  <section class="section" id="health"><h2>Data check</h2><p class="muted mini">One pass over every active and away record, before families see them: the same child entered twice, missing or odd parent contacts, the coaches' group against the family's program, test records in the live list and small test charges on a real child. It reads only: nothing is changed, merged or hidden.</p><div id="health-body">${healthHTML()}</div></section>
   <section class="section" id="switch"><h2>Moving from Play by Point</h2><p class="muted mini">Every active family, the link that keeps their spot (nothing charged today — billing here starts on the next 1st), who was sent it, and who is done. Set the program (and the plan, if you know it; otherwise the family picks), then send the link by email or text and mark it sent. A family that enrolls from the link lands on the roster above and in the Coach Portal the same minute.</p><div id="switch-body">Loading the families…</div></section>
   ${renderBillingRules()}
   ${DB.ctx&&DB.ctx.owner?renderNotifyPanel():''}
@@ -1421,6 +1422,32 @@ async function renderCatalog(app){
   const b=$('#live-sync');if(b)b.onclick=async()=>{b.disabled=true;b.textContent='Syncing…';try{const r=await liveApi('/api/admin/catalog/sync',{});toast(`Done — ${r.done.created.length} created, ${r.done.updated.length} description${r.done.updated.length===1?'':'s'} rewritten.`);renderCatalog(app)}catch(e){toast(e.message);b.disabled=false;b.textContent='Sync catalog'}};
 }
 let SW=null,swFilter='waiting',swQ='';
+/* ---- Data check (F-123 to F-129, Dec 21, 2026): GET /api/admin/health, read only. The findings stay on the page until the next run; the sheet is the same list as a .csv. ---- */
+let HEALTH=null,HEALTH_BUSY=false,HEALTH_ERR='';
+function healthHTML(){
+  const btn=`<button class="btn" id="health-run" type="button" ${HEALTH_BUSY?'disabled':''}>${HEALTH_BUSY?'Checking every record…':HEALTH?'Run it again':'Run the check'}</button>`;
+  if(!HEALTH)return btn+(HEALTH_ERR?`<p class="muted mini" role="alert" style="margin-top:8px">${esc(HEALTH_ERR)}</p>`:'');
+  const r=HEALTH,c=r.counts;const yn=v=>v?'on file':'<span class="pill warn">missing</span>';
+  const rec=x=>`<tr><td><b>${esc(x.name)}</b><div class="m">${esc(x.status)}${x.coach?' · coach '+esc(x.coach):''}</div></td><td>${esc(x.group||'—')}<div class="m">${esc(x.program||'no program')}${x.days?' · '+esc(x.days):''}</div></td><td>${esc(x.guardian||'—')}<div class="m">phone ${yn(x.phone)} · e-mail ${yn(x.email)}</div></td><td>${esc((x.why||[]).join(' · '))}</td></tr>`;
+  const table=(rows,last)=>rows.length?`<table class="tablelist" style="margin-top:8px"><thead><tr><th>Player</th><th>Group · program</th><th>Parent</th><th>${last||'Look at'}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`:'<p class="muted mini">Nothing found.</p>';
+  const sec=(title,n,body,open)=>`<details class="hc"${open&&n?' open':''} style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center;gap:8px">${esc(title)} <span class="pill ${n?'warn':'ok'}">${n}</span></summary>${body}</details>`;
+  const when=new Date(r.at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  return `<div class="stats"><div class="stat"><b>${c.live}</b><span>active and away records read</span></div><div class="stat ${c.duplicates?'warn':''}"><b>${c.duplicates}</b><span>children entered twice</span></div><div class="stat ${c.contacts?'warn':''}"><b>${c.contacts}</b><span>contacts to complete</span></div><div class="stat ${c.programs?'warn':''}"><b>${c.programs}</b><span>program or days to check</span></div><div class="stat ${c.charges?'warn':''}"><b>${c.charges}</b><span>small charges on a real child</span></div></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px">${btn}<button class="btn ghost" id="health-csv" type="button">Download the sheet (.csv)</button><span class="muted mini">Checked ${esc(when)}. Nothing was changed.</span></div>
+  ${sec('The same child entered twice',c.duplicates,r.duplicates.map(d=>`<p class="mini" style="margin:10px 0 0"><b>${esc(d.names.join('  /  '))}</b>${d.differ.length?' · the records differ in '+esc(d.differ.join(', ')):''}</p>`+table(d.records.map(rec))).join('')||'<p class="muted mini">Nothing found.</p>',true)}
+  ${sec('Parent contacts to complete',c.contacts,table(r.contacts.map(rec),'Missing'),false)}
+  ${sec('Brothers and sisters whose contact cards differ',c.siblings,r.siblings.map(d=>`<p class="mini" style="margin:10px 0 0"><b>${esc(d.names.join('  /  '))}</b> · they differ in ${esc(d.differ.join(', '))}</p>`+table(d.records.map(rec))).join('')||'<p class="muted mini">Nothing found.</p>',false)}
+  ${sec('Program or days to check',c.programs,table(r.programs.map(rec)),false)}
+  ${sec('Test records in the live list',c.tests,table(r.tests.map(rec),'Note'),false)}
+  ${sec('Small charges on a real child',c.charges,r.charges.length?`<table class="tablelist" style="margin-top:8px"><thead><tr><th>Player</th><th>What</th><th>Amount</th><th>State</th></tr></thead><tbody>${r.charges.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.what)}</td><td>$${esc(x.usd)}</td><td>${esc(x.state)}</td></tr>`).join('')}</tbody></table>`:'<p class="muted mini">Nothing found.</p>',false)}`;
+}
+document.addEventListener('click',async ev=>{
+  const t=ev.target&&ev.target.closest?ev.target.closest('#health-run,#health-csv'):null;if(!t)return;const paint=()=>{const el=document.getElementById('health-body');if(el)el.innerHTML=healthHTML()};
+  if(t.id==='health-csv'){if(!HEALTH||!HEALTH.csv)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+HEALTH.csv],{type:'text/csv;charset=utf-8'}));a.download='proworld-data-check-'+new Date(HEALTH.at).toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);return}
+  if(HEALTH_BUSY)return;HEALTH_BUSY=true;HEALTH_ERR='';paint();
+  try{HEALTH=await liveApi('/api/admin/health')}catch(e){HEALTH_ERR=e.message||'The check did not run.'}
+  HEALTH_BUSY=false;paint();
+});
 async function renderSwitch(app){
   const el=$('#switch-body');if(!el)return;
   try{SW=await liveApi('/api/admin/switch')}catch(e){el.innerHTML='<p class="muted mini">'+esc(e.message)+'</p>';return}

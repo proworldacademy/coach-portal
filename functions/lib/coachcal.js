@@ -123,21 +123,38 @@ async function privatesOf(db, key, from, to) {
 }
 function nowET(now) { const d = now ? new Date(now) : new Date(CLOCK()); const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }); const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value])); return { date: CAL.todayET(d), h: Number(p.hour) + Number(p.minute) / 60 }; }
 
+/* WHAT KIND OF DAY IT IS (F-122, Dec 21, 2026: the coach's calendar showed normal academy sessions and open private times on Dec 24,
+   25, 26, 31 and Jan 1). Three facts, all from the rules file, none typed here:
+     · academy sessions run only on a training day: a weekday in term and outside a break (a Saturday the same, in term);
+     · a day in `academy_closed` is shut: no sessions and no private lessons;
+     · a day in `half_days` is a morning: private lessons stop at its `until` hour. */
+function dayKind(date) {
+  const R = CAL.RULES || {}; const w = CAL.dow(date);
+  const closed = ((R.academy_closed && R.academy_closed.dates) || []).includes(date) || (R.closed_days || []).includes(date);
+  const half = ((R.half_days && R.half_days.days) || []).find((h) => h && h.date === date) || null;
+  const brk = (R.breaks || []).find((b) => date >= b.from && date <= b.to) || null;
+  const sessions = !closed && w !== 0 && (w === 6 ? CAL.inTerm(date) && !brk : CAL.isTrainingDay(date));
+  const note = closed ? 'The academy is closed' : half ? `Half day: until ${fmtT(Number(half.until))}` + (brk ? ` · ${brk.label}, no academy sessions` : '') : brk && w !== 0 ? `${brk.label}: no academy sessions` : '';
+  return { closed, until: half ? Number(half.until) : null, sessions, note };
+}
 /* One day of one coach: the pieces and the open starts for a lesson of `durMin`. Pure once the data is in hand (tested). */
 function dayOf({ date, academy, privates, cal, durMin, now }) {
+  const kind = dayKind(date);
   const w = DOW3[CAL.dow(date)]; const hours = cal && cal.hours ? cal.hours : {}; const from = Number.isFinite(Number(hours.from)) ? Number(hours.from) : OPEN, to = Number.isFinite(Number(hours.to)) ? Number(hours.to) : CLOSE;
   const busy = [];
-  (academy[w] || []).forEach((r) => busy.push({ a: r[0], b: r[1], what: 'academy' }));
+  if (kind.sessions) (academy[w] || []).forEach((r) => busy.push({ a: r[0], b: r[1], what: 'academy' }));
   (privates || []).filter((x) => x.date === date).forEach((x) => busy.push({ a: x.start, b: x.start + x.dur, what: 'private', id: x.id, src: x.src, pid: x.pid, playerName: x.playerName || '', kind: x.kind || '', courtName: x.courtName || '', ack: x.src === 'family' ? !!x.ack : true, done: x.done === true, origin: x.origin || '' }));
   ((cal && cal.off) || []).filter((o) => o && o.date === date).forEach((o) => busy.push({ a: Number(o.start), b: Number(o.end), what: 'off' }));
   const dur = (Number(durMin) || 60) / 60; const slots = [];
-  for (let h = from; h + dur <= to + 1e-9; h += 0.5) {
+  const last = kind.until != null ? Math.min(to, kind.until) : to;
+  for (let h = from; h + dur <= last + 1e-9; h += 0.5) {
+    if (kind.closed) break;                                                                    // the academy is shut that day
     if ((Array.isArray(hours.closed) ? hours.closed : []).includes(w)) break;               // a weekday the coach takes no privates
     if (now && (new Date(date + 'T00:00:00Z').getTime() - new Date(now.date + 'T00:00:00Z').getTime()) / 36e5 + h - now.h <= (now.lead == null ? 1 : now.lead)) continue;   // not in the past, and not inside the notice: an hour for the team, FAMILY_NOTICE for a family
     if (busy.some((x) => h < x.b - 1e-9 && h + dur > x.a + 1e-9)) continue;
     slots.push({ start: h, label: fmtT(h) });
   }
-  return { date, from, to, busy: busy.sort((x, y) => x.a - y.a), slots };
+  return { date, from, to, busy: busy.sort((x, y) => x.a - y.a), slots, note: kind.note, closed: kind.closed, until: kind.until };
 }
 async function slotsFor(db, key, date, durMin, lead) {
   const [players, cal, pv] = await Promise.all([roster(db), calDoc(db, key), privatesOf(db, key, date, date)]);
@@ -299,7 +316,7 @@ async function week(db, who, body) {
   const days = []; let hAcademy = 0, hPrivate = 0;
   for (let i = 0; i < 7; i++) { const date = CAL.addDays(from, i); const d = dayOf({ date, academy, privates: pv, cal, durMin: 60, now: nowET() });
     d.busy.forEach((b) => { if (b.what === 'academy') hAcademy += b.b - b.a; if (b.what === 'private') hPrivate += b.b - b.a; });
-    days.push({ date, hours: [d.from, d.to], items: d.busy.map((b) => ({ what: b.what, a: b.a, b: b.b, time: fmtT(b.a) + ' – ' + fmtT(b.b), who: b.what === 'private' ? (b.playerName || names.get(b.pid) || '') : '', src: b.src || '', kind: b.kind || '', id: b.what === 'private' && b.src === 'family' ? b.id : '', court: b.courtName || '', ack: b.what === 'private' ? b.ack !== false : true, done: b.done === true, origin: b.origin || '' })), open: d.slots.length, openTimes: d.slots.map((s) => s.label) }); }
+    days.push({ date, note: d.note || '', closed: d.closed === true, hours: [d.from, d.to], items: d.busy.map((b) => ({ what: b.what, a: b.a, b: b.b, time: fmtT(b.a) + ' – ' + fmtT(b.b), who: b.what === 'private' ? (b.playerName || names.get(b.pid) || '') : '', src: b.src || '', kind: b.kind || '', id: b.what === 'private' && b.src === 'family' ? b.id : '', court: b.courtName || '', ack: b.what === 'private' ? b.ack !== false : true, done: b.done === true, origin: b.origin || '' })), open: d.slots.length, openTimes: d.slots.map((s) => s.label) }); }
   const name = (all.find((c) => c.key === key) || {}).name || key;
   return { coach: key, coachName: name, coaches: who.director ? all : [], from, to, today, days, totals: { academy: Math.round(hAcademy * 100) / 100, privates: Math.round(hPrivate * 100) / 100 }, canEdit: who.director || key === ownKey };
 }
@@ -376,5 +393,5 @@ async function deskList(db) {
 }
 async function deskMark(db, who, body) { const id = S.clean(body.id, 80); const ref = db.doc('familyPrivates/' + id); const s = await ref.get(); if (!s.exists) throw S.err(404, 'private', 'Not found.'); const st = body.status === 'canceled' ? 'canceled' : 'confirmed'; if (st === 'canceled') { try { await COURTS.release(db, id); } catch (e) { /* next time */ } } await ref.set({ status: st, markedBy: who.email, markedAt: CLOCK() }, { merge: true }); return { ok: true, status: st }; }
 
-module.exports = { settle, done, centsOf, roster, calDoc, privatesOf, nowET, config, whenText, first, fold, isDate, DOW3, KINDS, ranges, rangesOn, timesByDay, nextOpen, FAMILY_NOTICE, merge, academyHours, dayOf, sameCoach, fmtT, coaches, slotsFor, familySlots, familyCourts, familyBook, familyCancel, familyList, refOf, priceOf, week, setOff, deskList, deskMark, ack, chase, chaseStep, directorsOf,
+module.exports = { dayKind, settle, done, centsOf, roster, calDoc, privatesOf, nowET, config, whenText, first, fold, isDate, DOW3, KINDS, ranges, rangesOn, timesByDay, nextOpen, FAMILY_NOTICE, merge, academyHours, dayOf, sameCoach, fmtT, coaches, slotsFor, familySlots, familyCourts, familyBook, familyCancel, familyList, refOf, priceOf, week, setOff, deskList, deskMark, ack, chase, chaseStep, directorsOf,
   _clock: (f) => { CLOCK = f || (() => Date.now()); ROSTER = null; LABELS = null; }, _reset: () => { ROSTER = null; LABELS = null; } };

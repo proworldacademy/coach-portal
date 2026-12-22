@@ -126,6 +126,8 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
     <div class="sec-h"><h2>What families asked</h2><small id="ai-small"></small></div>
     <div class="card aiw" id="ai-card" hidden></div>
     <!-- The questions the AI could not answer, the notes it reads and what it was taught (owner, Dec 20, 2026: "it should be under What families asked", not under People & access) -->
+    <!-- Family mood from the chats (Dec 21, 2026): each flag the AI raised is kept here for the owners, whatever channel it also went to -->
+    <div class="card" id="mood-card" hidden style="margin-top:14px"></div>
     <div class="card" id="brain-card" hidden style="margin-top:14px">
       <div class="notice"><b>Waiting for your answer.</b> The questions the AI could not answer, here once. Answer one and it is gone from this list: the assistant in the client app and Olivia on the website and in messages both answer it from then on. The dot is how sure the AI was of what it told the family: red could not answer, yellow part of it, green sure. <span id="brain-state"></span></div>
       <div id="brain-open" style="margin-top:6px"></div>
@@ -503,6 +505,19 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
      from a person: name, channel, new lead or current client, waiting since, what they asked, a link to Pipedrive, longest wait first.
      The list is Olivia's (the engine reads it with the roster key; the key never comes to this page). Gonzalo's two reminder times
      come with the list and are shown from there. Under it, the owners' own alert: two numbers, off until an owner sets them. */
+  /* Family mood, from the chats (PR 392; shown here since Dec 21, 2026). Every evening the AI reads the day's chats between parents and
+     coaches and flags an unhappy and a very happy family to the director. The same flags are listed here for the owners, newest
+     first, with the AI's one sentence: a pointer to read the chat, never the messages themselves. */
+  function moodCard() {
+    if (!ctx.owner) return; const box = $("mood-card"); if (!box || box.dataset.on) return; box.dataset.on = "1";
+    const when = (t) => t ? new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) : "";
+    api("chatmood").then((j) => { const f = j.flags || []; const row = 'style="padding:12px 0;border-top:1px solid rgba(0,0,0,.08);display:flex;gap:6px 14px;flex-wrap:wrap;align-items:baseline"';
+      const tag = (m) => '<span style="font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:10px;padding:3px 8px;white-space:nowrap;' + (m === "unhappy" ? "background:#0A0A0A;color:#F59AC9" : "background:#0A0A0A;color:#A9F5C0") + '">' + (m === "unhappy" ? "Unhappy" : "Very happy") + "</span>";
+      box.innerHTML = '<div class="notice"><b>Family mood, from the chats.</b> Every evening the AI reads the chats between parents and coaches and flags an unhappy and a very happy family to the director. Each flag is a pointer to read the chat; the sentence is the AI\'s, not the family\'s words.</div>' +
+        '<p class="hint" style="margin:8px 0 0">' + (j.lastAt ? "Last read " + esc(when(j.lastAt)) + ": " + j.lastRead + " chat" + (j.lastRead === 1 ? "" : "s") + ", " + j.lastUnhappy + " unhappy, " + j.lastVeryHappy + " very happy." : "It has not run yet.") + "</p>" +
+        (f.length ? f.map((x) => "<div " + row + '><span style="flex:1 1 320px;min-width:0">' + tag(x.mood) + " <b>" + esc(x.player) + "</b>" + (x.coach ? ' <span class="hint">· coach ' + esc(x.coach) + "</span>" : "") + '<div style="font-size:14.5px;margin-top:5px">' + esc(x.why || "No sentence was kept.") + '</div></span><span class="hint" style="flex:0 0 auto">' + esc(when(x.at)) + " · told the " + esc(x.to) + "</span></div>").join("") : '<p style="margin:12px 0 0"><b>No flag in the last 30 days.</b></p>');
+      box.hidden = false; const sec = $("ai-sec"); if (sec) sec.hidden = false; }, () => { /* the card stays hidden */ });
+  }
   function waitCard() {
     if (!ctx.owner) return; const sec = $("wait-sec"); if (!sec || sec.dataset.on) return; sec.dataset.on = "1"; sec.hidden = false;
     const box = $("wait-card"); const W = { data: null, err: "", msg: "", busy: false };
@@ -658,7 +673,7 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
   }
   function own() {
     if (!ctx.admin) return;
-    mailCard(); brainCard(); dictateCard(); waitCard(); aiWeek(); pushWhoCard(); apnsCard(); turnCard(); voiceCard(); hookCard();
+    mailCard(); brainCard(); dictateCard(); waitCard(); aiWeek(); moodCard(); pushWhoCard(); apnsCard(); turnCard(); voiceCard(); hookCard();
     const reqs = requests.filter((r) => r.email && !staff.some((s) => s.id === r.email && s.active === true)).length;
     $("own-sec").hidden = false; $("people-sec").hidden = false; $("outside-sec").hidden = false; $("runs-sec").hidden = false;
     $("own").innerHTML = '<a class="op" href="#people-sec"><i class="dot' + (reqs ? " lime" : "") + '"></i><b>People &amp; access</b><span>' + staff.length + (staff.length === 1 ? " person" : " people") + (reqs ? " · " + reqs + " asked to get in" : "") + '</span></a><a class="op" href="#outside-sec"><i class="dot"></i><b>Outside tools</b><span>' + P.OUTSIDE.length + ' logins</span></a><a class="op" href="#runs-sec"><i class="dot"></i><b>Runs</b><span>6 by themselves · every day</span></a>';
