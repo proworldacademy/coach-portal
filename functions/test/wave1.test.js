@@ -824,3 +824,12 @@ test('Admin batch 14 (F-135 to F-138): Privates never sits on Loading, no price 
   const p = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); assert.ok(p.includes("' · <br>' + lines.join(' · <br>')")); assert.ok(p.includes('still to write</li>'));
   const H = fs.readFileSync(path.join(__dirname, '..', 'lib', 'health.js'), 'utf8'); assert.ok(H.includes('staffAsPlayers')); assert.ok(H.includes('coachNames'));
 });
+
+test('F-139 the player search opens a result; F-144 Admin Attendance and Courts know the closed days, the half days and the break', () => {
+  const p = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  for (const s of ["document.addEventListener('mousedown', (ev) => { if (ev.target.closest && ev.target.closest('#results')) ev.preventDefault(); });", "document.querySelector('#results button[data-go]')", 'only their coach or a director opens the profile']) assert.ok(p.includes(s), s);
+  const a = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
+  for (const s of ["academyClosed:['2026-12-25','2027-01-01']", "halfDays:[{date:'2026-12-24',until:13},{date:'2026-12-31',until:13}]", 'function dayKindB(dateStr)', 'if(kd.closed)return [];const term=!kd.brk;', "(term&&p.days.includes(dow)&&famDay(p.id,dateStr)!=='away')", 'dateStrip(dateStr,0,13)+dayNoteHTML(dateStr)', 'dateStrip(dateStr,-3,13)+dayNoteHTML(dateStr)']) assert.ok(a.includes(s), s);
+  const R = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'billing-rules.json'), 'utf8')); const m = /academyClosed:(\[[^\]]*\])/.exec(a); assert.deepEqual(JSON.parse(m[1].replace(/'/g, '"')), R.academy_closed.dates, 'the Admin page and the rules file name the same closed days');
+  assert.deepEqual(R.half_days.days.map((d) => d.date), ['2026-12-24', '2026-12-31']);
+});
