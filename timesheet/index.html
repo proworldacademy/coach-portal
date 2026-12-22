@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Timesheet · PROWORLD</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/shared/brand.css">
+<link rel="stylesheet" href="/shared/design.css">
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
+<script src="/shared/pages.js"></script>
+<script src="/shared/pwauth.js"></script>
+<script src="/shared/design.js"></script>
+<style>
+/* PROWORLD — Timesheet and My Pay (Dec 22, 2026; payroll plan, step 3). Anyone on the team logs their shifts here, on a phone; a
+   director or an owner approves them; "My Pay" is a person's own hours, lessons and pay for the period, read only.
+   The engine is functions/lib/timesheet.js. Nothing is paid from this page. */
+main{max-width:720px;margin:0 auto;padding:14px 14px 120px;box-sizing:border-box}
+h1{font:italic 800 40px/.95 var(--display);text-transform:uppercase;margin:8px 0 4px}
+h2{font:italic 800 22px/1 var(--display);text-transform:uppercase;margin:0 0 8px}
+.lead{color:var(--ink-2,#444);font-size:15px;line-height:1.45;margin:0 0 12px}
+.tabs{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap}
+.tabs button{height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line,#ddd);background:none;color:inherit;font:700 14px var(--body);cursor:pointer}
+.tabs button.on{background:var(--ink,#0a0a0a);color:var(--lime,#E2FE78);border-color:var(--ink,#0a0a0a)}
+.box{background:var(--pw-sf,#fff);border:1px solid var(--line,#ddd);border-radius:20px;padding:16px;margin:0 0 14px}
+.per{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:0 0 12px}
+.per b{font-size:15px}.per button{height:40px;min-width:44px;border-radius:20px;border:1px solid var(--line,#ddd);background:none;color:inherit;font:700 16px var(--body);cursor:pointer}
+form.f{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+form.f label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--muted,#666)}
+form.f label.w{grid-column:1/-1}
+input,select{font:inherit;font-size:16px;height:46px;border:1px solid var(--line,#ddd);border-radius:12px;padding:0 10px;background:#fff;color:#0a0a0a;box-sizing:border-box;width:100%}
+button.b{height:50px;padding:0 22px;border-radius:25px;border:1px solid var(--ink,#0a0a0a);background:var(--ink,#0a0a0a);color:var(--lime,#E2FE78);font:700 15px var(--body);cursor:pointer}
+button.b.line{background:none;color:inherit}button.b.sm{height:40px;padding:0 14px;font-size:13px}button.b:disabled{opacity:.4;cursor:default}
+.row{display:flex;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--line,#e5e5e5)}
+.row:first-of-type{border-top:0}.row .g{flex:1;min-width:0}.row b{display:block;font-size:15px}.row small{color:var(--muted,#666);font-size:13px;line-height:1.35;display:block}
+.pill{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:4px 9px;border:1px solid var(--line,#ddd);white-space:nowrap}
+.pill.ok{background:#A9F5C0;border-color:#A9F5C0;color:#0a0a0a}.pill.wait{background:#F6BE7C;border-color:#F6BE7C;color:#0a0a0a}.pill.no{background:#F59AC9;border-color:#F59AC9;color:#0a0a0a}
+.lnk{background:none;border:0;color:inherit;text-decoration:underline;font:inherit;font-size:13px;cursor:pointer;padding:6px}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:0 0 12px}
+.nums div{border:1px solid var(--line,#ddd);border-radius:16px;padding:12px}.nums b{display:block;font:italic 800 30px/1 var(--display)}.nums span{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted,#666);font-weight:700}
+.hint{color:var(--muted,#666);font-size:13.5px;line-height:1.4;margin:6px 0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0a0a0a;color:#fff;padding:12px 18px;border-radius:14px;font-size:14px;max-width:88vw;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50}#toast.on{opacity:1}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:8px 8px 8px 0;border-top:1px solid var(--line,#e5e5e5);vertical-align:top}th{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted,#666);border-top:0}td.n,th.n{text-align:right;padding-right:0}
+</style>
+</head>
+<body class="pwd">
+<main id="app"><p class="lead">Loading…</p></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+try { window.PWDesign.mount({ skin: "desk", title: "Timesheet" }); } catch (e) { /* the page works without the bar */ }
+(function () {
+  "use strict";
+  const $ = (q) => document.querySelector(q); const app = $("#app");
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const usd = (n) => "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const hrs = (n) => (Math.round(Number(n || 0) * 100) / 100) + " h";
+  const day = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  const hm = (h) => { const m = Math.round(h * 60); return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+  const dec = (t) => { const p = String(t || "").split(":"); return p.length < 2 ? NaN : Number(p[0]) + Number(p[1]) / 60; };
+  const fmtH = (h) => { const m = Math.round(h * 60), H = Math.floor(m / 60), M = m % 60; return ((H % 12) || 12) + (M ? ":" + String(M).padStart(2, "0") : "") + (H < 12 ? " AM" : " PM"); };
+  let tt; const toast = (m) => { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 3800); };
+  async function api(path, body) {
+    const tok = await window.PWAuth.auth().currentUser.getIdToken();
+    const r = await fetch("/api/team/" + path, { method: "POST", headers: { authorization: "Bearer " + tok, "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.message || j.error || "That did not work. Try again."); return j;
+  }
+  const V = { tab: "sheet", from: "", to: "", worker: "", data: null, pay: null, queue: null, err: "", busy: false, reject: "" };
+  const pad = (n) => String(n).padStart(2, "0");
+  function half(dateStr) { const d = new Date(dateStr + "T12:00:00"); const y = d.getFullYear(), m = d.getMonth(), dd = d.getDate(); const last = new Date(y, m + 1, 0).getDate(); return dd <= 15 ? [`${y}-${pad(m + 1)}-01`, `${y}-${pad(m + 1)}-15`] : [`${y}-${pad(m + 1)}-16`, `${y}-${pad(m + 1)}-${pad(last)}`]; }
+  function shift(n) { const d = new Date((n < 0 ? V.from : V.to) + "T12:00:00"); d.setDate(d.getDate() + (n < 0 ? -1 : 1)); const h = half(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`); V.from = h[0]; V.to = h[1]; V.data = null; V.pay = null; load(); }
+  /* on the clock: kept on this phone only, until the shift is saved */
+  const clockGet = () => { try { return JSON.parse(localStorage.getItem("pw-clock") || "null"); } catch (e) { return null; } };
+  const clockSet = (v) => { try { if (v) localStorage.setItem("pw-clock", JSON.stringify(v)); else localStorage.removeItem("pw-clock"); } catch (e) { /* the form still works */ } };
+
+  function load() {
+    V.err = ""; render();
+    const want = V.tab + V.from + V.worker;
+    const p = V.tab === "pay" ? api("pay", { from: V.from, to: V.to }).then((o) => { V.pay = o; V.from = o.from; V.to = o.to; })
+      : V.tab === "queue" ? api("timesheet/queue", {}).then((o) => { V.queue = o; })
+      : api("timesheet", { from: V.from, to: V.to, worker: V.worker }).then((o) => { V.data = o; V.from = o.from; V.to = o.to; });
+    p.catch((e) => { V.err = e.message; }).then(() => { if (want === V.tab + (V.tab === "sheet" || V.tab === "pay" ? want.slice(V.tab.length) : "") || true) render(); });
+  }
+  function tabs() { const d = V.data || {}; const can = d.canApprove || (V.queue && true); return `<div class="tabs" role="tablist"><button role="tab" data-tab="sheet" class="${V.tab === "sheet" ? "on" : ""}">Timesheet</button><button role="tab" data-tab="pay" class="${V.tab === "pay" ? "on" : ""}">My Pay</button>${can ? `<button role="tab" data-tab="queue" class="${V.tab === "queue" ? "on" : ""}">Approve</button>` : ""}</div>`; }
+  function period() { return V.from ? `<div class="per"><button type="button" data-per="-1" aria-label="The period before">‹</button><b>${esc(day(V.from))} – ${esc(day(V.to))}</b><button type="button" data-per="1" aria-label="The next period">›</button></div>` : ""; }
+  const PILL = { approved: ["ok", "Approved"], submitted: ["wait", "Waiting"], rejected: ["no", "Sent back"] };
+
+  function sheetHTML() {
+    const d = V.data; if (!d) return '<p class="lead">Loading your timesheet…</p>';
+    const other = d.worker.key !== d.me.key; const ck = clockGet(); const today = d.today; const maxDay = d.to < today ? d.to : today;
+    const posOpt = d.positions.map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("");
+    const pl = (id) => (d.positions.find((p) => p.id === id) || { label: id }).label;
+    const sug = d.suggest.length ? `<div class="box"><h2>From ${other ? "their" : "your"} calendar</h2><p class="hint">${d.suggest.length} court session${d.suggest.length > 1 ? "s" : ""} not on the timesheet yet (${hrs(d.suggest.reduce((n, s) => n + s.hours, 0))}). Confirm them and they go to your manager; change one below if the day went differently.</p>
+      ${d.suggest.slice(0, 8).map((s) => `<div class="row"><div class="g"><b>${esc(day(s.date))} · ${esc(s.time)}</b><small>${esc(pl(s.position))} · ${hrs(s.hours)}</small></div></div>`).join("")}${d.suggest.length > 8 ? `<p class="hint">and ${d.suggest.length - 8} more</p>` : ""}
+      <button class="b" type="button" id="sug-all">Confirm ${d.suggest.length === 1 ? "it" : "all " + d.suggest.length}</button></div>` : "";
+    const list = d.shifts.length ? d.shifts.map((s) => { const p = PILL[s.status] || ["", s.status]; return `<div class="row"><div class="g"><b>${esc(day(s.date))} · ${esc(s.time)}</b><small>${esc(pl(s.position))} · ${hrs(s.hours)}${s.breakMin ? " · " + s.breakMin + " min break taken off" : ""}${s.source === "calendar" ? " · from the calendar" : s.source === "desk" ? " · entered by the office" : ""}${s.note ? " · " + esc(s.note) : ""}${s.carry && !s.paid ? " · late: paid in the next period" : ""}${s.status === "rejected" && s.reason ? "<br>Sent back: " + esc(s.reason) : ""}</small></div><span class="pill ${p[0]}">${s.paid ? "Paid" : p[1]}</span>${s.status !== "approved" && !s.paid ? `<button type="button" class="lnk" data-del="${esc(s.id)}">remove</button>` : ""}</div>`; }).join("") : '<p class="hint">No shift logged in this period yet.</p>';
+    return `${d.canEnterFor ? `<div class="box"><label style="font-size:12px;font-weight:700;color:var(--muted,#666)">Timesheet of<select id="who"><option value="">Me (${esc(d.me.name)})</option>${d.workers.filter((w) => w.key !== d.me.key).map((w) => `<option value="${esc(w.key)}"${w.key === d.worker.key ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label><p class="hint">Pick somebody who has no login to enter their shifts for them.</p></div>` : ""}
+      <div class="nums"><div><b>${hrs(d.totals.approved)}</b><span>Approved</span></div><div><b>${hrs(d.totals.waiting)}</b><span>Waiting</span></div></div>
+      ${sug}
+      <div class="box"><h2>${other ? "Add a shift for " + esc(d.worker.name) : "Add a shift"}</h2>
+        ${other ? "" : (ck ? `<p class="hint"><b>On the clock since ${esc(fmtH(ck.start))}</b> (${esc(day(ck.date))}).</p><div style="display:flex;gap:8px;margin:0 0 12px"><button class="b" type="button" id="clock-out">Clock out</button><button class="lnk" type="button" id="clock-x">forget it</button></div>` : `<button class="b line" type="button" id="clock-in" style="margin:0 0 12px">Clock in now</button>`)}
+        <form class="f" id="add"><label class="w">Day<input type="date" name="date" value="${maxDay}" max="${today}" required></label><label class="w">Worked as<select name="position" required>${d.positions.length > 1 ? '<option value="">Pick…</option>' : ""}${posOpt}</select></label><label>Start<input type="time" name="start" required></label><label>End<input type="time" name="end" required></label><label>Unpaid break, minutes<input type="number" name="breakMin" min="0" step="5" inputmode="numeric" placeholder="0"></label><label>Note<input type="text" name="note" maxlength="200" placeholder="Optional"></label><div class="w"><button class="b" type="submit">Add the shift</button></div></form></div>
+      <div class="box"><h2>This period</h2>${list}</div>`;
+  }
+  function payHTML() {
+    const o = V.pay; if (!o) return '<p class="lead">Working out your pay…</p>'; const r = o.row;
+    if (!r) return `<div class="box"><h2>${esc(o.name)}</h2><p class="hint">${o.hasProfile ? "Nothing is on your name in this period yet." : "Your pay profile is not set up yet. The owners set it up; your hours still count."}</p></div>`;
+    const lines = r.lines.map((l) => `<tr><td>${esc(l.cls)}${l.notes && l.notes.length ? `<br><small class="hint">${esc(l.notes.join("; "))}</small>` : ""}</td><td class="n">${l.hours ? hrs(l.hours) : ""}</td><td class="n"><b>${usd(l.total)}</b></td></tr>`).join("");
+    const st = { taught: "taught", unconfirmed: "not confirmed", rain: "rain out" };
+    return `<div class="nums"><div><b>${usd(r.total)}</b><span>${o.locked ? "Paid" : o.open ? "So far" : "To be paid"}</span></div><div><b>${hrs(r.hours)}</b><span>Hours${r.source === "calendar" ? " (calendar)" : ""}</span></div><div><b>${r.privates}</b><span>Private lessons</span></div></div>
+      ${r.via ? `<p class="hint">Paid through ${esc(r.via)}'s payroll.</p>` : ""}${r.pendingShifts ? `<p class="hint"><span class="pill wait">${r.pendingShifts} waiting</span> shift${r.pendingShifts > 1 ? "s" : ""} not approved yet: not in the total.</p>` : ""}${r.owedBack ? `<p class="hint">You owe ProWorld ${usd(r.owedBack)} back on these lessons (invoiced separately).</p>` : ""}
+      <div class="box"><h2>Breakdown</h2>${lines ? `<table><thead><tr><th>What</th><th class="n">Hours</th><th class="n">Pay</th></tr></thead><tbody>${lines}</tbody></table>` : '<p class="hint">Nothing yet.</p>'}</div>
+      ${r.lessons.length ? `<div class="box"><h2>Private lessons</h2>${r.lessons.map((l) => `<div class="row"><div class="g"><b>${esc(day(l.date))} · ${esc(fmtH(l.start))} · ${esc(l.player || "")}</b><small>${l.minutes} min · ${st[l.state] || l.state}${l.why ? " · " + esc(l.why) : ""}</small></div><b>${l.state === "rain" ? "—" : usd(l.pay)}</b></div>`).join("")}</div>` : ""}
+      <p class="hint">${o.locked ? "This period is marked paid." : "Read only. The owners pay from the payroll page; a question about a number goes to them."}</p>`;
+  }
+  function queueHTML() {
+    const q = V.queue; if (!q) return '<p class="lead">Loading what waits for you…</p>';
+    const row = (s, act) => `<div class="row" style="flex-wrap:wrap"><div class="g"><b>${esc(s.name)}</b><small>${esc(day(s.date))} · ${esc(s.time)} · ${esc(s.positionLabel)} · ${hrs(s.hours)}${s.breakMin ? " · " + s.breakMin + " min break" : ""}${s.source === "calendar" ? " · from the calendar" : s.source === "desk" ? " · entered by the office" : ""}${s.note ? " · " + esc(s.note) : ""}${s.carry ? " · late: goes into the next period" : ""}</small></div>${act ? (V.reject === s.id ? `<form data-rej="${esc(s.id)}" style="display:flex;gap:8px;width:100%"><input type="text" name="reason" maxlength="200" placeholder="Why? (they see this)" required><button class="b sm" type="submit">Send back</button></form>` : `<button class="b sm" type="button" data-ok="${esc(s.id)}">Approve</button><button class="lnk" type="button" data-no="${esc(s.id)}">send back</button>`) : `<span class="pill ${s.status === "approved" ? "ok" : "no"}">${s.status === "approved" ? "Approved" : "Sent back"}</span>`}</div>`;
+    return `<div class="box"><h2>Waiting for you</h2><p class="hint">${q.level === "owner" ? "Every shift that is not approved yet." : "The shifts of your own group. The owners approve the rest, and yours."}</p>${q.waiting.length ? q.waiting.map((s) => row(s, true)).join("") + (q.waiting.length > 1 ? `<div style="margin-top:12px"><button class="b line" type="button" id="ok-all">Approve all ${q.waiting.length}</button></div>` : "") : '<p class="hint">Nothing is waiting.</p>'}</div>
+      ${q.done.length ? `<div class="box"><h2>Decided, last 10 days</h2>${q.done.map((s) => row(s, false)).join("")}</div>` : ""}`;
+  }
+  function render() {
+    app.innerHTML = `<h1>${V.tab === "pay" ? "My Pay" : V.tab === "queue" ? "Approve shifts" : "Timesheet"}</h1>${tabs()}${V.tab === "queue" ? "" : period()}${V.err ? `<div class="box"><p>${esc(V.err)}</p><button class="b line sm" type="button" id="again">Try again</button></div>` : V.tab === "pay" ? payHTML() : V.tab === "queue" ? queueHTML() : sheetHTML()}`;
+    app.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { V.tab = b.dataset.tab; load(); });
+    app.querySelectorAll("[data-per]").forEach((b) => b.onclick = () => shift(Number(b.dataset.per)));
+    const ag = $("#again"); if (ag) ag.onclick = load;
+    const who = $("#who"); if (who) who.onchange = () => { V.worker = who.value; V.data = null; load(); };
+    const ci = $("#clock-in"); if (ci) ci.onclick = () => { const n = new Date(); const h = Math.round((n.getHours() + n.getMinutes() / 60) * 12) / 12; clockSet({ date: V.data.today, start: h }); toast("On the clock. Come back here to clock out."); render(); };
+    const cx = $("#clock-x"); if (cx) cx.onclick = () => { clockSet(null); render(); };
+    const co = $("#clock-out"); if (co) co.onclick = () => { const ck = clockGet(); const n = new Date(); const h = Math.round((n.getHours() + n.getMinutes() / 60) * 12) / 12; const f = $("#add"); if (ck.date !== V.data.today) { toast("That clock-in was on another day. Type the hours for that day."); f.date.value = ck.date; f.start.value = hm(ck.start); } else { f.date.value = ck.date; f.start.value = hm(ck.start); f.end.value = hm(h); } clockSet(null); co.disabled = true; toast("Check the times, pick what you worked as, and add the shift."); f.position.focus(); };
+    const add = $("#add"); if (add) add.onsubmit = async (ev) => { ev.preventDefault(); const b = add.querySelector("button[type=submit]"); b.disabled = true;
+      try { const o = await api("timesheet/save", { worker: V.worker, date: add.date.value, position: add.position.value, start: dec(add.start.value), end: dec(add.end.value), breakMin: add.breakMin.value, note: add.note.value }); toast(o.carry ? "Saved. That period is already paid: it goes into the next one." : o.shift.status === "approved" ? "Saved and approved." : "Saved. It waits for your manager."); V.data = null; load(); } catch (e) { toast(e.message); b.disabled = false; } };
+    const sa = $("#sug-all"); if (sa) sa.onclick = async () => { sa.disabled = true; try { const o = await api("timesheet/confirm", { worker: V.worker, items: V.data.suggest.map((s) => ({ date: s.date, position: s.position, start: s.start, end: s.end })) }); toast(o.saved + " confirmed." + (o.skipped.length ? " " + o.skipped.length + " skipped." : "")); V.data = null; load(); } catch (e) { toast(e.message); sa.disabled = false; } };
+    app.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => { b.disabled = true; try { await api("timesheet/remove", { id: b.dataset.del }); V.data = null; load(); } catch (e) { toast(e.message); b.disabled = false; } });
+    const decide = async (id, ok, reason) => { try { await api("timesheet/decide", { id, ok, reason }); } catch (e) { toast(e.message); throw e; } };
+    app.querySelectorAll("[data-ok]").forEach((b) => b.onclick = async () => { b.disabled = true; try { await decide(b.dataset.ok, true); toast("Approved."); V.queue = null; load(); } catch (e) { b.disabled = false; } });
+    app.querySelectorAll("[data-no]").forEach((b) => b.onclick = () => { V.reject = b.dataset.no; render(); const i = app.querySelector("[data-rej] input"); if (i) i.focus(); });
+    app.querySelectorAll("[data-rej]").forEach((f) => f.onsubmit = async (ev) => { ev.preventDefault(); try { await decide(f.dataset.rej, false, f.reason.value); toast("Sent back."); V.reject = ""; V.queue = null; load(); } catch (e) { /* said */ } });
+    const oa = $("#ok-all"); if (oa) oa.onclick = async () => { oa.disabled = true; let n = 0; for (const s of V.queue.waiting) { try { await decide(s.id, true); n++; } catch (e) { break; } } toast(n + " approved."); V.queue = null; load(); };
+  }
+  window.PWAuth.start({}).then((c) => { if (!c) { app.innerHTML = '<h1>Timesheet</h1><p class="lead">Sign in with your ProWorld login to open your timesheet.</p>'; return; } if (/[#&]pay\b/.test(location.hash)) V.tab = "pay"; else if (/[#&]approve\b/.test(location.hash)) V.tab = "queue"; load(); });
+})();
+</script>
+</body>
+</html>

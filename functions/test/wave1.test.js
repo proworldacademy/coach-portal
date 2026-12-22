@@ -992,3 +992,69 @@ test('F-165 (Dec 22, 2026): inside a break or on a closed day the coach roster h
   const on = await ATT.roster(db, owner, { date: '2027-01-11' }); assert.equal(on.sessions.length, 1); assert.equal(on.off, undefined);
   const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); assert.match(page, /d\.off \? esc\(d\.off\) : 'No session with your players today\.'/);
 });
+
+test('Timesheets (payroll step 3): log, confirm from the calendar, approve by the right person, pay from approved shifts, late shifts carry, My Pay', async () => {
+  const TS = require('../lib/timesheet'); const P2 = require('../lib/payroll2'); const PP = require('../lib/payprofile'); require('../lib/coachcal')._reset(); TS._today(() => '2026-11-20'); P2._today(() => '2026-11-20');
+  const own = { owner: true, email: 'owner@x.com', name: 'Olive Owner', role: 'owner' };
+  const db = fakeDb({
+    'players/p1': { name: 'Ada One', status: 'active', group: 'ft', coach: 'Quinn', enroll: { programName: 'Full Time', time: '9:00 AM - 12:00 PM', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } },
+    'staff/quinn@x.com': { name: 'Quinn Vega', active: true, role: 'coach' }, 'staff/dee@x.com': { name: 'Dee Rector', active: true, role: 'director' }, 'staff/max@x.com': { name: 'Max Tenance', active: true, role: 'staff' }, 'staff/ann@x.com': { name: 'Ann Admin', active: true, role: 'admin' },
+    'groups/ft': { label: 'Full Time', directors: ['dee@x.com'], coaches: ['Quinn'] },
+  });
+  const quinn = { email: 'quinn@x.com', name: 'Quinn Vega', role: 'coach' }, dee = { email: 'dee@x.com', name: 'Dee Rector', role: 'director' }, max = { email: 'max@x.com', name: 'Max Tenance', role: 'staff' }, ann = { email: 'ann@x.com', name: 'Ann Admin', role: 'admin' };
+  await PP.save(db, own, { profile: { key: 'quinn', name: 'Quinn Vega', email: 'quinn@x.com', payType: 'hourly', positions: ['fullday'], hourly: [{ position: 'fullday', rate: 25 }], payout: { method: 'gusto_1099', qbAccount: '5010' } } });
+  await PP.save(db, own, { profile: { name: 'Max Tenance', email: 'max@x.com', payType: 'hourly', positions: ['maintenance'], hourly: [{ position: 'maintenance', rate: 20 }], payout: { method: 'zelle', qbAccount: '6001' } } });
+  await PP.save(db, own, { profile: { name: 'Rob Nologin', payType: 'hourly', positions: ['maintenance'], hourly: [{ position: 'maintenance', rate: 20 }], payout: { method: 'zelle', qbAccount: '6001' } } });
+  const per = { from: '2026-11-16', to: '2026-11-30' };
+  /* the coach sees the court sessions of the calendar, ready to confirm, only for the positions on the profile */
+  let v = await TS.view(db, quinn, per); assert.equal(v.me.key, 'quinn'); assert.deepEqual(v.positions.map((p) => p.id), ['fullday']); assert.equal(v.suggest.length, 5, 'Mon Nov 16 to Fri Nov 20'); assert.equal(v.suggest[0].hours, 3); assert.equal(v.canApprove, false);
+  /* before any shift is logged the payroll still reads the calendar */
+  let d = await P2.period(db, own, per); let q = d.rows.find((r) => r.key === 'quinn'); assert.equal(q.hours, 15); assert.equal(q.hoursFrom, 'calendar'); assert.equal(q.toPay, 375);
+  const c = await TS.confirm(db, quinn, { items: v.suggest.slice(0, 4) }); assert.equal(c.saved, 4);
+  /* Friday went differently: typed by hand, with an unpaid break */
+  const fri = await TS.save(db, quinn, { date: '2026-11-20', position: 'fullday', start: 9, end: 13, breakMin: 30 }); assert.equal(fri.shift.hours, 3.5); assert.equal(fri.shift.status, 'submitted');
+  await assert.rejects(() => TS.save(db, quinn, { date: '2026-11-20', position: 'fullday', start: 12, end: 14 }), /already a shift/);
+  await assert.rejects(() => TS.save(db, quinn, { date: '2026-11-21', position: 'fullday', start: 9, end: 10 }), /once the day has come/);
+  await assert.rejects(() => TS.save(db, quinn, { date: '2026-11-19', position: 'maintenance', start: 14, end: 15 }), /what you worked as/);
+  await assert.rejects(() => TS.save(db, quinn, { date: '2026-11-19', position: 'fullday', start: 14, end: 15, breakMin: 90 }), /break/);
+  v = await TS.view(db, quinn, per); assert.equal(v.suggest.length, 0); assert.equal(v.totals.waiting, 15.5);
+  /* nothing approved yet: the payroll pays nothing from the timesheet and says shifts are waiting */
+  d = await P2.period(db, own, per); q = d.rows.find((r) => r.key === 'quinn'); assert.equal(q.hours, 0); assert.equal(q.pendingShifts, 5); assert.equal(d.pendingShifts, 5);
+  /* who approves: the director of the group, not the coach, not an administrator; a director never approves their own */
+  await assert.rejects(() => TS.queue(db, quinn), /directors and the owners/); await assert.rejects(() => TS.queue(db, ann), /directors and the owners/);
+  let qu = await TS.queue(db, dee); assert.equal(qu.waiting.length, 5); assert.equal(qu.level, 'director');
+  await assert.rejects(() => TS.decide(db, quinn, { id: qu.waiting[0].id, ok: true }), /own group/);
+  await assert.rejects(() => TS.decide(db, dee, { id: fri.shift.id, ok: false }), /Say why/);
+  for (const s of qu.waiting) if (s.id !== fri.shift.id) await TS.decide(db, dee, { id: s.id, ok: true });
+  await TS.decide(db, dee, { id: fri.shift.id, ok: false, reason: 'The session ended at 12.' });
+  await assert.rejects(() => TS.save(db, quinn, { id: qu.waiting.find((s) => s.id !== fri.shift.id).id, date: '2026-11-16', position: 'fullday', start: 9, end: 12.5 }), /approved already/);
+  const fix = await TS.save(db, quinn, { id: fri.shift.id, date: '2026-11-20', position: 'fullday', start: 9, end: 12 }); assert.equal(fix.shift.status, 'submitted');
+  d = await P2.period(db, own, per); q = d.rows.find((r) => r.key === 'quinn'); assert.equal(q.hours, 12); assert.equal(q.hoursFrom, 'timesheet'); assert.equal(q.toPay, 300); assert.equal(q.pendingShifts, 1);
+  /* maintenance: no calendar, only shifts; a director of Full Time cannot approve it, an owner does */
+  const m = await TS.save(db, max, { date: '2026-11-18', position: 'maintenance', start: 7, end: 15, breakMin: 60 }); assert.equal(m.shift.hours, 7);
+  await assert.rejects(() => TS.decide(db, dee, { id: m.shift.id, ok: true }), /own group/); assert.equal((await TS.queue(db, dee)).waiting.some((s) => s.id === m.shift.id), false);
+  await TS.decide(db, own, { id: m.shift.id, ok: true });
+  /* a worker with no login: an administrator enters it (it waits); an owner entering it approves it; a coach cannot enter for somebody else */
+  const r1 = await TS.save(db, ann, { worker: 'Rob Nologin', date: '2026-11-17', position: 'maintenance', start: 8, end: 12 }); assert.equal(r1.shift.key, 'robnologin'); assert.equal(r1.shift.status, 'submitted'); assert.equal(r1.shift.source, 'desk');
+  const r2 = await TS.save(db, own, { worker: 'Rob Nologin', date: '2026-11-18', position: 'maintenance', start: 8, end: 12 }); assert.equal(r2.shift.status, 'approved');
+  const r3 = await TS.save(db, quinn, { worker: 'Rob Nologin', date: '2026-11-16', position: 'fullday', start: 14, end: 15 }); assert.equal(r3.shift.key, 'quinn', 'a coach logs only their own');
+  d = await P2.period(db, own, per); assert.equal(d.rows.find((r) => r.name === 'Max Tenance').toPay, 140); assert.equal(d.rows.find((r) => r.name === 'Rob Nologin').toPay, 80);
+  /* My Pay: a person's own row, nobody else's */
+  const mp = await TS.myPay(db, quinn, per); assert.equal(mp.row.total, 300); assert.equal(mp.row.pendingShifts, 2); assert.equal(mp.row.lines[0].cls, 'Full Day'); assert.equal(JSON.stringify(mp).includes('Max Tenance'), false);
+  assert.equal((await TS.myPay(db, { email: 'new@x.com', name: 'New Person', role: 'coach' }, per)).row, null);
+  /* a late shift: the first half of November is marked paid, then a shift of Nov 10 arrives; it is flagged and paid in the next period */
+  P2._today(() => '2026-11-20'); await P2.lock(db, own, { from: '2026-11-01', to: '2026-11-15', anyway: true });
+  const late = await TS.save(db, max, { date: '2026-11-10', position: 'maintenance', start: 8, end: 10 }); assert.equal(late.carry, true); await TS.decide(db, own, { id: late.shift.id, ok: true });
+  d = await P2.period(db, own, per); const mx = d.rows.find((r) => r.name === 'Max Tenance'); assert.equal(mx.hours, 9); assert.equal(mx.toPay, 180); assert.ok(mx.lines[0].notes.join(' ').includes('late shifts'));
+  assert.equal((await P2.period(db, own, { from: '2026-11-01', to: '2026-11-15' })).locked, true);
+  /* marking a period paid: shifts still waiting stop it unless the owner says so; the paid shifts are then closed, the waiting ones carry */
+  TS._today(() => '2026-12-02'); P2._today(() => '2026-12-02'); await assert.rejects(() => P2.lock(db, own, per), /still waiting to be approved/);
+  const lk = await P2.lock(db, own, Object.assign({ anyway: true }, per)); assert.equal(lk.locked, true);
+  await assert.rejects(() => TS.remove(db, own, { id: m.shift.id }), /already marked paid/); await assert.rejects(() => TS.decide(db, own, { id: m.shift.id, ok: false, reason: 'x' }), /already marked paid/);
+  await TS.decide(db, dee, { id: fri.shift.id, ok: true });
+  d = await P2.period(db, own, { from: '2026-12-01', to: '2026-12-15' }); q = d.rows.find((r) => r.key === 'quinn'); assert.equal(q.hours, 3, 'the shift approved after the lock is paid in December'); assert.equal(q.toPay, 75);
+  TS._today(); P2._today();
+  const pg = fs.readFileSync(path.join(__dirname, '..', '..', 'timesheet', 'index.html'), 'utf8'); for (const s of ['"/api/team/" + path', 'id="clock-in"', 'data-tab="pay"', 'api("timesheet/decide"']) assert.ok(pg.includes(s), s);
+  const ix = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); for (const r of ['/team/timesheet', '/team/timesheet/save', '/team/timesheet/queue', '/team/timesheet/decide', '/team/pay']) assert.ok(ix.includes(`route === 'POST ${r}'`), r);
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', '..', 'shared', 'design.js'), 'utf8').includes('href="/timesheet">Timesheet</a>'));
+});

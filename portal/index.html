@@ -2797,7 +2797,7 @@ const PW_CONFIG = {
       : [['home', 'Reminders', { view: 'home' }], ['players', 'Players', { view: 'players' }]]
         // the four a coach has (Antonio and Lorenzo, Nov 13, the whiteboard): Reminders · Players · Contact (texts and calls) · Privates (the booking page).
         // Try-outs, the Coach Board, Attendance, Courts and Staff & access left this row: they open from the Dashboard menu (Coaches), for directors and owners.
-        .concat(EDITION === 'web' ? [['contact', 'Contact', { view: 'messages' }], ['team', 'Locker Room', '/team'], ['privates', 'Privates', '/backend#privates'], ['calendar', 'Calendar', { view: 'calendar' }]] : [])
+        .concat(EDITION === 'web' ? [['contact', 'Contact', { view: 'messages' }], ['team', 'Locker Room', '/team'], ['privates', 'Privates', '/backend#privates'], ['calendar', 'Calendar', { view: 'calendar' }], ['timesheet', 'Timesheet', '/timesheet'], ['mypay', 'My Pay', '/timesheet#pay']] : [])
         // Nov 18, 2026 (management): the strip carries the whole Coaches menu, so nothing is two taps away. A director's has it all.
         .concat(EDITION === 'web' && WEB.isDirector ? [['attendance', 'Attendance', '/backend#attendance'], ['board', 'Coach Board', { view: 'board' }], ['news', 'Parent news', '/backend#news'], ['staff', 'Staff & access', { view: 'staff' }]] : []);   // Team (Nov 15): the team's own messaging, /team
     const items = items0.filter((x) => hasBk || !(typeof x[2] === 'string' && x[2].indexOf('/backend') === 0));

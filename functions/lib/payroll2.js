@@ -83,6 +83,9 @@ async function build(db, from, to) {
   const family = []; try { (await db.collection('familyPrivates').get()).docs.forEach((d) => family.push(Object.assign({ id: d.id }, d.data() || {}))); } catch (e) { /* none */ }
   const checkins = new Map(); try { (await db.collection('privateCheckins').where('date', '>=', monthFrom).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.date <= to) checkins.set(d.id, x.mark); }); } catch (e) { /* none */ }
   const extras = []; try { (await db.collection('payExtras').where('date', '>=', monthFrom).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.date <= to) extras.push(Object.assign({ id: d.id }, x)); }); } catch (e) { /* none */ }
+  /* timesheets (step 3): approved shifts not yet paid, of this period, plus late ones carried over from a period already marked paid */
+  const shifts = []; try { (await db.collection('shifts').where('date', '>=', CAL.addDays(monthFrom, -70)).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.date <= to && !x.paidIn && x.status !== 'rejected') shifts.push(Object.assign({ id: d.id }, x)); }); } catch (e) { /* none */ }
+  const shiftIds = [];
   const ctx = { today, state, family, byId, checkins };
   /* everybody: the coaches on the calendar, and every saved profile */
   const people = new Map(); let coaches = []; try { coaches = await CC.coaches(db); } catch (e) { coaches = []; }
@@ -96,8 +99,12 @@ async function build(db, from, to) {
     const f = monthly && kind === 'b' ? monthFrom : from; const days = daysOf(f, to);
     const line = new Map(); const L = (c) => { if (!line.has(c)) line.set(c, { cls: c, hours: 0, base: 0, privates: 0, extras: 0, total: 0, notes: [] }); return line.get(c); };
     const missing = []; let hours = 0, ahead = 0;
+    /* a person who logged a shift in the period is paid from their approved shifts; a coach who logged none is still read from the calendar */
+    const sh = wait ? [] : shifts.filter((x) => x.key === w.key && ((x.date >= f && x.date <= to) || (x.carry === true && x.date < f))); const tsMode = sh.length > 0 || !w.coach; const pendingShifts = sh.filter((x) => x.status === 'submitted').length;
+    sh.filter((x) => x.status === 'approved').forEach((x) => { const h = Number(x.hours) || 0; if (!h) return; hours += h; const l = L(cls(x.position)); l.hours = r2(l.hours + h); shiftIds.push(x.id); if (x.carry === true && x.date < f && !l.notes.includes('Includes late shifts from an earlier period')) l.notes.push('Includes late shifts from an earlier period');
+      if (p && p.payType === 'hourly') { const rate = (p.hourly.find((y) => y.position === x.position) || p.hourly[0] || {}).rate; if (rate > 0) l.base = r2(l.base + h * rate); else if (!missing.includes('hourly rate')) missing.push('hourly rate'); } });
     /* academy hours, by position; hours after today are what is scheduled and are not paid yet */
-    if (w.coach) { const cal = await CC.calDoc(db, w.key); const by = {};
+    if (w.coach && !tsMode) { const cal = await CC.calDoc(db, w.key); const by = {};
       days.forEach((d) => { const sp = academySplit(players, w.key, cal, d); Object.keys(sp).forEach((g) => { if (d > today) ahead += sp[g]; else by[g] = (by[g] || 0) + sp[g]; }); });
       Object.keys(by).forEach((g) => { const h = r2(by[g]); if (!h) return; hours += h; const l = L(cls(g)); l.hours = r2(l.hours + h);
         if (p && p.payType === 'hourly') { const rate = (p.hourly.find((x) => x.position === g) || p.hourly[0] || {}).rate; if (rate > 0) l.base = r2(l.base + h * rate); else if (!missing.includes('hourly rate')) missing.push('hourly rate'); } }); }
@@ -118,12 +125,13 @@ async function build(db, from, to) {
     mine.forEach((x) => { const c = x.cls ? cls(x.cls) : (p && p.positions[0] ? cls(p.positions[0]) : 'Other'); const amt = Number(x.amount) ? Number(x.amount) : (Number(x.hours) || 0) * ((p && (p.hourly.find((h) => h.position === x.cls) || {}).rate) || firstRate);
       const l = L(c); l.extras = r2(l.extras + amt); l.notes.push(`${x.label}${x.reason ? ' (' + x.reason + ')' : ''}`); if (!Number(x.amount) && Number(x.hours) && !amt) missing.push('rate for extra hours'); });
     const lines = Array.from(line.values()).map((l) => Object.assign(l, { total: r2(l.base + l.privates + l.extras) })).filter((l) => l.hours || l.total || l.notes.length);
-    const worked = hours > 0 || counted.length > 0 || mine.length > 0; const total = r2(lines.reduce((n, l) => n + l.total, 0));
+    const worked = hours > 0 || counted.length > 0 || mine.length > 0 || pendingShifts > 0; const total = r2(lines.reduce((n, l) => n + l.total, 0));
     if (worked && !p && !missing.includes('no profile')) missing.push('no profile');
     if (p && !excluded && worked) { if (!p.payout.method) missing.push('pay method'); if (!p.payout.qbAccount) missing.push('QuickBooks account'); }
     const status = excluded ? 'excluded' : wait ? 'month-end' : (worked || total) && (missing.some((m) => /rate|rule|profile|salary/.test(m)) || (worked && !total && !(p && p.payType === 'salary'))) ? 'missing' : total > 0 ? 'ready' : 'zero';
     if (!p && !worked) continue;                                                              // somebody with no profile and nothing in the period is not on the sheet
-    rows.push({ key: w.key, name: w.name, status, missing, excluded, payType: p ? p.payType : '', cadence: p ? p.cadence : '', hours: r2(hours), aheadHours: r2(ahead), privates: counted.length, privateHours: privHours, booked: lessons.filter((l) => l.state === 'booked').length, rain: lessons.filter((l) => l.state === 'rain').length, unconfirmed: counted.filter((l) => l.state === 'unconfirmed').length,
+    hours = r2(hours);
+    rows.push({ key: w.key, name: w.name, status, missing, excluded, pendingShifts, hoursFrom: hours ? (tsMode ? 'timesheet' : 'calendar') : '', payType: p ? p.payType : '', cadence: p ? p.cadence : '', hours: r2(hours), aheadHours: r2(ahead), privates: counted.length, privateHours: privHours, booked: lessons.filter((l) => l.state === 'booked').length, rain: lessons.filter((l) => l.state === 'rain').length, unconfirmed: counted.filter((l) => l.state === 'unconfirmed').length,
       owedBack, lines, total, toPay: excluded ? 0 : total, via: '', pass: null, payout: p ? { method: p.payout.method, payee: p.payout.payee || p.name || w.name, qbAccount: p.payout.qbAccount, passThrough: p.payout.passThrough, passRate: p.payout.passRate } : { method: '', payee: w.name, qbAccount: '', passThrough: '', passRate: 0 },
       lessons: lessons.map((l) => ({ date: l.date, start: l.start, minutes: l.minutes, player: l.player, pid: l.pid, price: l.price, kind: l.kind, tier: l.tier, comped: l.comped, paid: l.paid, state: l.state, pay: l.pay || 0, owedBack: l.owedBack || 0, why: l.why || '' })) });
   }
@@ -143,15 +151,17 @@ async function build(db, from, to) {
   unpaid.sort((a, b) => a.date.localeCompare(b.date));
   return { from, to, today, kind, rows, unpaid, unpaidTotal: r2(unpaid.reduce((n, u) => n + u.price, 0)),
     warn: rows.filter((r) => r.status === 'missing').map((r) => ({ name: r.name, missing: r.missing })),
+    shiftIds, pendingShifts: rows.reduce((n, r) => n + (r.pendingShifts || 0), 0),
     totals: { hours: sum((r) => r.hours), privateHours: sum((r) => r.privateHours), toPay: sum((r) => r.toPay), owedBack: sum((r) => r.owedBack) }, open: to >= today };
 }
 
-async function period(db, who, body) {
-  owner(who); const { from, to } = range(body);
+/* the sheet of a period: the frozen one once it is marked paid, else worked out now */
+async function sheet(db, from, to) {
   const lock = await db.doc(`payPeriods/${from}_${to}`).get();
   if (lock.exists) { const x = lock.data() || {}; return Object.assign({}, x.data || {}, { locked: true, lockedBy: x.lockedBy || '', lockedAt: x.lockedAt || 0 }); }
   return Object.assign(await build(db, from, to), { locked: false });
 }
+async function period(db, who, body) { owner(who); const { from, to } = range(body); return sheet(db, from, to); }
 /* Mark a period paid: the sheet is frozen as it stands. A period that is not over, or that still has somebody with hours and no rate, is not locked. */
 async function lock(db, who, body) {
   owner(who); const { from, to } = range(body); const ref = db.doc(`payPeriods/${from}_${to}`);
@@ -159,7 +169,11 @@ async function lock(db, who, body) {
   const data = await build(db, from, to);
   if (to >= data.today) throw S.err(400, 'open', 'This period is not over yet. Mark it paid from the day after it ends.');
   if (data.warn.length && body.anyway !== true) throw S.err(400, 'missing', `${data.warn.length === 1 ? data.warn[0].name + ' has' : data.warn.length + ' people have'} hours or lessons and no rate. Finish the profile first, or lock anyway.`);
+  if (data.pendingShifts && body.anyway !== true) throw S.err(400, 'pending', `${data.pendingShifts} shift${data.pendingShifts === 1 ? ' is' : 's are'} still waiting to be approved. Approve or reject ${data.pendingShifts === 1 ? 'it' : 'them'} first, or lock anyway: a shift approved later is carried into the next period.`);
   const rec = { from, to, lockedBy: who.email || '', lockedAt: CLOCK(), data }; await ref.set(rec);
+  for (const id of data.shiftIds || []) { try { await db.doc('shifts/' + id).set({ paidIn: `${from}_${to}` }, { merge: true }); } catch (e) { /* the frozen sheet is the record */ } }
+  /* a shift of this period that was not approved in time is paid in the next one */
+  try { for (const d of (await db.collection('shifts').where('date', '>=', from).get()).docs) { const x = d.data() || {}; if (x.date <= to && !x.paidIn && x.status !== 'rejected' && x.carry !== true) await db.doc('shifts/' + d.id).set({ carry: true }, { merge: true }); } } catch (e) { /* it is flagged when it is approved */ }
   return Object.assign({}, data, { locked: true, lockedBy: rec.lockedBy, lockedAt: rec.lockedAt });
 }
 /* One row per worker and QuickBooks class. */
@@ -190,4 +204,4 @@ async function legacy(db, who, body) {
   await ref.set({ legacyRate: body.on === true, legacyRateBy: who.email || '', legacyRateAt: CLOCK() }, { merge: true }); return { ok: true, on: body.on === true };
 }
 
-module.exports = { period, lock, csv, checkin, marksOf, legacy, build, passThrough, kindOf, academySplit, PRIV_CLASS, _clock: (f) => { CLOCK = f || (() => Date.now()); }, _today: (f) => { TODAY = f || (() => CAL.todayET()); } };
+module.exports = { sheet, period, lock, csv, checkin, marksOf, legacy, build, passThrough, kindOf, academySplit, PRIV_CLASS, _clock: (f) => { CLOCK = f || (() => Date.now()); }, _today: (f) => { TODAY = f || (() => CAL.todayET()); } };

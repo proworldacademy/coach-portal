@@ -81,6 +81,7 @@ const ATTEND = require('./lib/attend');
 const PAYROLL = require('./lib/payroll');
 const PAYPROFILE = require('./lib/payprofile');
 const PAYROLL2 = require('./lib/payroll2');
+const TIMESHEET = require('./lib/timesheet');
 const CLIENT = require('./lib/client');
 const ASSISTANT = require('./lib/assistant');
 const BRAIN = require('./lib/brain');
@@ -639,6 +640,14 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       // who hold no Coach Portal (the same engine as /api/coach/push/*). Anyone active on the staff list.
       const who = await ADMIN.requireTeam(req); const b = req.body || {};
       if (route === 'GET /team/people') return send(res, 200, await TEAM.people(ctx.db));
+      // timesheets and My Pay (Dec 22, 2026; payroll step 3): anyone on the team logs their own shifts; a director or an owner approves; a person reads their own pay
+      if (route === 'POST /team/timesheet') return send(res, 200, await TIMESHEET.view(ctx.db, who, b));
+      if (route === 'POST /team/timesheet/save') { const out = await TIMESHEET.save(ctx.db, who, b); logger.info('shift logged', { by: who.email, key: out.shift.key, date: out.shift.date, carry: out.carry }); return send(res, 200, out); }
+      if (route === 'POST /team/timesheet/confirm') { const out = await TIMESHEET.confirm(ctx.db, who, b); logger.info('shifts confirmed', { by: who.email, saved: out.saved }); return send(res, 200, out); }
+      if (route === 'POST /team/timesheet/remove') return send(res, 200, await TIMESHEET.remove(ctx.db, who, b));
+      if (route === 'POST /team/timesheet/queue') return send(res, 200, await TIMESHEET.queue(ctx.db, who));
+      if (route === 'POST /team/timesheet/decide') { const out = await TIMESHEET.decide(ctx.db, who, b); logger.info('shift decided', { by: who.email, status: out.status }); return send(res, 200, out); }
+      if (route === 'POST /team/pay') return send(res, 200, await TIMESHEET.myPay(ctx.db, who, b));
       if (route === 'POST /team/here') return send(res, 200, await TEAM.here(ctx.db, who, b));
       if (route === 'POST /team/profile') return send(res, 200, await TEAM.setProfile(ctx.db, who, b));
       if (route === 'GET /team/ice') return send(res, 200, await TEAM.ice(ctx.db));
