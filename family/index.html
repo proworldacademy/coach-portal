@@ -979,15 +979,18 @@ function adPaint(){let el=document.getElementById('ad');if(!AD){if(el)el.remove(
 function wkOpen(pid){const p=(me.players||[]).find(q=>q.id===pid);if(!p||!p.week)return;const by={};(p.days||[]).forEach(d=>{if(d.kind==='book')by[d.date]=d.sessions||[]});
   const any=p.week.days.some(d=>(by[d]||[]).length);const picks={};
   p.week.days.forEach(d=>{const prev=ymd(new Date(new Date(d+'T12:00:00').getTime()-7*864e5));picks[d]=((any?by[d]:by[prev])||[]).slice()});
-  WK={pid,picks,busy:false,err:'',done:null};wkPaint()}
+  /* A package player never opens on more sessions than the package has left (Lorenzo, Dec 21, 2026: Sam, 2 left, opened on 5). What is
+     already booked for that week is held from the package already, so it counts as room. */
+  let max=Infinity;if(p.pack){max=Math.max(0,Number(p.pack.left)||0)+p.week.days.reduce((n,d)=>n+(by[d]||[]).length,0);let n=0;p.week.days.forEach(d=>{picks[d]=picks[d].filter(()=>n<max&&++n)})}
+  WK={pid,picks,max,busy:false,err:'',done:null};wkPaint()}
 function wkClose(){WK=null;wkPaint()}
 function wkPaint(){let el=document.getElementById('wk');if(!WK){if(el)el.remove();return}if(!el){el=document.createElement('div');el.id='wk';el.className='nc';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Book my week');document.body.appendChild(el)}
   const p=(me.players||[]).find(q=>q.id===WK.pid);if(!p||!p.week){WK=null;el.remove();return}const nm=esc(p.shortName||String(p.name||'').split(' ')[0]);
-  const n=Object.values(WK.picks).reduce((a,b)=>a+b.length,0);const ses=p.sessions||[];const dl=(d,o)=>new Date(d+'T12:00:00').toLocaleDateString('en-US',o);let h='';
+  const n=Object.values(WK.picks).reduce((a,b)=>a+b.length,0);const ses=p.sessions||[];const dl=(d,o)=>new Date(d+'T12:00:00').toLocaleDateString('en-US',o);let h='';const over=n>WK.max;
   if(WK.done)h=`<div class="nc-ok" aria-hidden="true">✓</div><h2>Week booked</h2><div class="nc-o" role="status"><b>${WK.done.sessions} session${WK.done.sessions===1?'':'s'} for the week of ${esc(dl(p.week.monday,{month:'short',day:'numeric'}))}</b>The academy knows. You can change it here until Sunday at 6 PM.</div><button type="button" class="ch-btn" data-wk-x>Done</button>`;
   else h=`<span class="nc-k">${nm} · week of ${esc(dl(p.week.monday,{month:'short',day:'numeric'}))}</span><h2>Book my week</h2>${p.week.days.map(d=>`<div class="nc-l">${esc(dl(d,{weekday:'long',month:'short',day:'numeric'}))}</div><div class="nc-r" style="grid-template-columns:repeat(${Math.max(1,Math.min(4,ses.length))},1fr)" role="group" aria-label="${esc(dl(d,{weekday:'long'}))}">${ses.map(m=>`<button type="button" data-wk-s="${d}|${esc(m.id)}" aria-pressed="${(WK.picks[d]||[]).includes(m.id)}" aria-label="${esc(m.time+' '+m.label)}">${esc(m.time)}</button>`).join('')}</div>`).join('')}
-    ${p.pack?`<div class="nc-o no" role="status"><b>${p.pack.left} session${p.pack.left===1?'':'s'} left in the package</b>Sessions booked are held from it.</div>`:''}${WK.err?`<div class="nc-e" role="alert">${esc(WK.err)}</div>`:''}
-    <button type="button" class="ch-btn" data-wk-go ${WK.busy?'disabled':''}>${WK.busy?'Booking…':n?'Confirm '+n+' session'+(n===1?'':'s'):'Confirm: no sessions next week'}</button><button type="button" class="ch-btn line" data-wk-x>Not now</button>`;
+    ${p.pack?(over?`<div class="nc-e" role="alert">You have ${WK.max} session${WK.max===1?'':'s'} left: pick up to ${WK.max} this week, or buy a new package for more.</div>`:`<div class="nc-o no" role="status"><b>${p.pack.left} session${p.pack.left===1?'':'s'} left in the package</b>Sessions booked are held from it.${n<WK.max?'':' That is all of them.'}</div>`):''}${WK.err?`<div class="nc-e" role="alert">${esc(WK.err)}</div>`:''}
+    <button type="button" class="ch-btn" data-wk-go ${WK.busy||over?'disabled':''}>${WK.busy?'Booking…':n?'Confirm '+n+' session'+(n===1?'':'s'):'Confirm: no sessions next week'}</button><button type="button" class="ch-btn line" data-wk-x>Not now</button>`;
   el.innerHTML=`<div class="nc-in">${h}</div>`;
   el.onclick=(e)=>{if(e.target===el&&!WK.busy)wkClose()};
   el.querySelectorAll('[data-wk-x]').forEach(b=>b.onclick=wkClose);
