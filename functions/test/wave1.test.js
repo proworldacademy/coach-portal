@@ -742,3 +742,67 @@ test('the phone inside the app (owners\' call, Dec 21): a call ends in the call 
   assert.ok(fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8').includes('<script src="/shared/softphone.js" defer></script>'));
   const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); for (const s of ["route.startsWith('POST /voice/done/')", "'GET /voice/calls'", "tag: 'call'"]) assert.ok(idx.includes(s), s);
 });
+
+test('F-122: the coach\'s calendar knows the break, the closed days and the half days (Dec 24, 25, 26, 31, Jan 1)', () => {
+  const C = require('../lib/coachcal'); const academy = { sun: [], mon: [[16, 18]], tue: [[16, 18]], wed: [[16, 18]], thu: [[16, 18]], fri: [[16, 18]], sat: [[9, 11]] };
+  const day = (date) => C.dayOf({ date, academy, privates: [], cal: {}, durMin: 60, now: { date: '2026-12-01', h: 8 } }); const has = (d) => d.busy.some((b) => b.what === 'academy');
+  const term = day('2026-12-14'); assert.ok(has(term)); assert.equal(term.note, ''); assert.ok(term.slots.some((s) => s.start === 14)); assert.ok(has(day('2026-12-12')), 'a Saturday in term keeps its session');
+  for (const d of ['2026-12-21', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-31', '2027-01-01']) assert.ok(!has(day(d)), d + ': no academy session in the break');
+  const xmas = day('2026-12-25'); assert.equal(xmas.closed, true); assert.equal(xmas.slots.length, 0); assert.equal(xmas.note, 'The academy is closed'); const ny = day('2027-01-01'); assert.equal(ny.closed, true); assert.equal(ny.slots.length, 0);
+  const eve = day('2026-12-24'); assert.equal(eve.closed, false); assert.ok(eve.slots.length > 0); assert.ok(eve.slots.every((s) => s.start + 1 <= 13), 'a half day stops at its hour'); assert.match(eve.note, /^Half day: until 1(:00)? ?PM · Winter break, no academy sessions$/i);
+  assert.ok(day('2026-12-31').slots.every((s) => s.start + 1 <= 13));
+  const brk = day('2026-12-22'); assert.equal(brk.note, 'Winter break: no academy sessions'); assert.ok(brk.slots.some((s) => s.start === 16), 'in a break the academy hours are free for privates');
+  assert.ok(has(day('2027-01-04')), 'back to normal on Jan 4');
+  const R = require('../lib/calendar').RULES; assert.deepEqual(R.academy_closed.dates, ['2026-12-25', '2027-01-01']);
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'billing-rules.json'), 'utf8'), fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'billing-rules.json'), 'utf8'), 'the two rule files are one');
+  const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); assert.ok(portal.includes('${x.note ? `<p class="hint" style="margin:0 0 6px"><b>${esc(x.note)}</b></p>`')); assert.ok(portal.includes('!past && !x.closed && CALV.off'));
+});
+
+test('Data health check (F-123 to F-129): one read-only pass finds the same child twice, contact gaps, program mismatches, test records and small test charges', async () => {
+  const { fakeDb } = require('./fake-db'); const H = require('../lib/health');
+  for (const [a, b] of [['Romil Sha', 'Romil Shah'], ['Ornella Lomenzo', 'Ornellla Lomenzo'], ['Fabiano Rosa', 'Fabiano Feu Rosa'], ['Alex Hasday', 'Alexander Hasday'], ['Alex Jamen', 'alexander jamen'], ['Caroline Nicholls', 'Caroline Nichols'], ['Jaden Coley', 'Jayden Coley'], ['Kam Taub', 'Kamryn Taub'], ['Noah T', 'Noah Tauma']]) assert.ok(H.sameChild(a, b), a + ' / ' + b);
+  for (const [a, b] of [['Giulia Cava', 'Niccolo Cava'], ['Leo Marlowe', 'Mia Marlowe'], ['Sienna Somrock', 'Savina Somrock'], ['Ben Lee', 'Ben Li'], ['Noah T', 'Nora Tauma']]) assert.ok(!H.sameChild(a, b), a + ' / ' + b + ' are two children');
+  const seed = {
+    'players/r1': { name: 'Romil Sha', status: 'active', group: 'u10', enroll: { programShort: '10 & Under', programName: '10 & Under | Fall 2026', days: ['Tue', 'Thu'] } }, 'players/r1/private/contact': { guardian: 'Savan Sha', phone: '5615550101', email: 'savan@x.test' },
+    'players/r2': { name: 'Romil Shah', status: 'away', group: 'u10', enroll: { programShort: '10 & Under', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } }, 'players/r2/private/contact': { guardian: 'Priya Shah', phone: '5615550101', email: 'priya@x.test' },
+    'players/g': { name: 'Giulia Cava', status: 'active', group: 'u10', enroll: { programShort: '10 & Under', days: ['Mon'] } }, 'players/g/private/contact': { guardian: 'Olena Popova', email: 'fam@x.test' },
+    'players/n': { name: 'Niccolo Cava', status: 'active', group: 'as', enroll: { programShort: 'Full Time', programName: 'Full Time | Fall 2026', days: ['Mon'] } }, 'players/n/private/contact': { guardian: 'Lorenzo Cava', phone: '5615550109', email: 'fam@x.test' },
+    'players/t': { name: 'Noah T', status: 'active', group: 'as', enroll: { programShort: 'Afterschool', programName: 'Afterschool' } }, 'players/t/private/contact': { guardian: 'Noah Tauma', email: 'hello3@proworldtennis.com' },
+    'players/z': { name: 'Zed Nocard', status: 'active' },
+    'players/m': { name: 'Leo Marlowe', status: 'active', group: 'u10', enroll: { program: 'tester', programShort: 'Tester', days: ['Mon'] } }, 'players/m/private/contact': { guardian: 'Daniel Marlowe', phone: '5615550190', email: 'd@x.test' },
+    'players/old': { name: 'Romil Shaa', status: 'finished' },
+    'familyPrivates/p1': { player: 'g', key: 'antonio', coachName: 'Antonio Torri', date: '2026-10-24', status: 'done', bill: { state: 'owed', cents: 100 } },
+    'familyPrivates/p2': { player: 'g', key: 'petr', date: '2026-12-10', status: 'done', bill: { state: 'owed', cents: 15000 } },
+    'familyPrivates/p3': { player: 'm', key: 'antonio', date: '2026-12-10', status: 'done', bill: { state: 'owed', cents: 100 } },
+    'familyPrivates/p4': { player: 'g', key: 'antonio', date: '2026-11-01', status: 'canceled', bill: { state: 'owed', cents: 100 } }
+  };
+  const db = fakeDb(seed); const before = JSON.stringify(db._dump ? db._dump() : seed);
+  const r = await H.check(db, { now: 1 });
+  assert.equal(r.counts.live, 7, 'finished records are not read'); assert.equal(r.duplicates.length, 1); assert.deepEqual(r.duplicates[0].names, ['Romil Sha', 'Romil Shah']); assert.deepEqual(r.duplicates[0].differ, ['days', 'guardian']);
+  const why = (name) => (r.contacts.find((x) => x.name === name) || { why: [] }).why;
+  assert.deepEqual(why('Giulia Cava'), ['no phone']); assert.deepEqual(why('Zed Nocard'), ['no contact card']); assert.deepEqual(why('Noah T'), ['no phone', 'a staff address is the family e-mail (hello3@proworldtennis.com)']);
+  assert.equal(r.siblings.length, 1); assert.deepEqual(r.siblings[0].names, ['Giulia Cava', 'Niccolo Cava']); assert.deepEqual(r.siblings[0].differ, ['phone', 'parent name']);
+  const pw = (name) => (r.programs.find((x) => x.name === name) || { why: [] }).why;
+  assert.deepEqual(pw('Niccolo Cava'), ['coaches see Afterschool, the family is in Full Time']); assert.deepEqual(pw('Noah T'), ['enrolled, no training days on file']); assert.deepEqual(pw('Zed Nocard'), ['no group and no program']);
+  assert.deepEqual(r.tests.map((x) => x.name), ['Leo Marlowe']); assert.ok(!r.contacts.some((x) => x.name === 'Leo Marlowe'), 'a test record is listed once, as a test record');
+  assert.deepEqual(r.charges.map((c) => [c.name, c.usd, c.state, c.ref]), [['Giulia Cava', 1, 'owed', 'p1']], 'a real $150 lesson, a cancelled one and a test family\'s $1 are not listed');
+  const sheet = H.csv(r); assert.match(sheet.split('\r\n')[0], /^"Check","Player","Record id"/); assert.ok(sheet.includes('"Same child twice","Romil Sha"')); assert.ok(sheet.includes('Private with Antonio Torri · 2026-10-24 · $1 · owed')); assert.ok(!/savan@x\.test|5615550101/.test(sheet), 'no family e-mail or phone in the sheet');
+  // read only
+  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'health.js'), 'utf8'); assert.ok(!/\)\.(set|update|delete|add)\(|batch\(|runTransaction/.test(src), 'the check writes nothing');
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(idx.includes("route === 'GET /admin/health') { if (!seesBilling)"));
+  const admin = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8'); for (const s of ['id="health-run"', 'id="health-csv"', "liveApi('/api/admin/health')", 'nothing is changed, merged or hidden']) assert.ok(admin.includes(s), s);
+  const imp = fs.readFileSync(path.join(__dirname, '..', '..', 'import', 'index.html'), 'utf8'); for (const s of ['["Coach", (x)', '["Carried over", (x) => carried(x)]', '<b>packLeft</b> with <b>packDate</b>', '<b>makeups</b>']) assert.ok(imp.includes(s), s);
+});
+
+test('the chat-mood flags are kept for the owners\' Dashboard (Dec 21): newest first, the AI\'s sentence, owners only', async () => {
+  const { fakeDb } = require('./fake-db'); const CM = require('../lib/chatmood'); const NOW = Date.parse('2026-12-22T15:00:00Z'); const D = 24 * 3600e3;
+  const db = fakeDb({ 'settings/chatMood': { lastAt: NOW - 1000, lastRead: 4, lastUnhappy: 1, lastVeryHappy: 0 },
+    'chatMood/a': { player: 'p1', playerName: 'Ana A', coach: 'Kim', mood: 'unhappy', why: 'Classes were moved.', at: NOW - 2 * D, to: ['dir@x.test'] },
+    'chatMood/b': { player: 'p2', playerName: 'Ben B', coach: 'Lee', mood: 'very_happy', why: 'Delighted.', at: NOW - 1 * D, to: ['desk'] },
+    'chatMood/c': { player: 'p3', playerName: 'Old O', mood: 'unhappy', why: 'x', at: NOW - 45 * D, to: ['desk'] } });
+  const r = await CM.recent(db, NOW); assert.equal(r.lastRead, 4); assert.equal(r.lastUnhappy, 1);
+  assert.deepEqual(r.flags.map((f) => [f.player, f.mood, f.to]), [['Ben B', 'very_happy', 'front desk'], ['Ana A', 'unhappy', 'director']]);
+  assert.ok(!JSON.stringify(r).includes('dir@x.test'));
+  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(idx.includes("route === 'GET /admin/chatmood') { if (!who.owner)"));
+  const h = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8'); for (const s of ['id="mood-card"', 'Family mood, from the chats.', 'waitCard(); aiWeek(); moodCard();', 'if (!ctx.owner) return; const box = $("mood-card")']) assert.ok(h.includes(s), s);
+});

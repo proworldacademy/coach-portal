@@ -97,4 +97,13 @@ async function run(db, deps) {
   return out;
 }
 
-module.exports = { run, gather, parse, promptOf, SYSTEM, MOODS, MODEL };
+/* the flags of the last 30 days and the last run, for the owners' Dashboard (Dec 21, 2026: a flag sent to a channel could not be
+   found the next morning, so each one is also kept where the owners can read it) */
+async function recent(db, now) {
+  now = now || Date.now(); let rows = []; try { rows = (await db.collection('chatMood').get()).docs.map((d) => d.data() || {}); } catch (e) { rows = []; }
+  let st = {}; try { const x = await db.doc('settings/chatMood').get(); st = x.exists ? (x.data() || {}) : {}; } catch (e) { st = {}; }
+  const flags = rows.filter((r) => now - (Number(r.at) || 0) < 30 * 24 * 3600 * 1000).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 40)
+    .map((r) => ({ at: r.at, mood: r.mood, player: r.playerName || '', coach: r.coach || '', why: r.why || '', to: (r.to || []).includes('desk') ? 'front desk' : 'director' }));
+  return { lastAt: Number(st.lastAt) || 0, lastRead: Number(st.lastRead) || 0, lastUnhappy: Number(st.lastUnhappy) || 0, lastVeryHappy: Number(st.lastVeryHappy) || 0, flags };
+}
+module.exports = { recent, run, gather, parse, promptOf, SYSTEM, MOODS, MODEL };

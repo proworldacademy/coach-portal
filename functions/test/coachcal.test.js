@@ -21,7 +21,7 @@ test('academy hours come from the players on the coach, a coach in two groups ge
 });
 test('open times: inside 7 to 7, around the academy hours, a private and time off; nothing in the past', () => {
   const academy = { sun: [], mon: [[16, 18.5]], tue: [], wed: [], thu: [], fri: [], sat: [] };
-  const d = C.dayOf({ date: '2026-11-23', academy, privates: [{ date: '2026-11-23', start: 10, dur: 1 }], cal: { off: [{ date: '2026-11-23', start: 12, end: 14 }] }, durMin: 60, now: { date: '2026-11-19', h: 14 } });
+  const d = C.dayOf({ date: '2026-11-16', academy, privates: [{ date: '2026-11-16', start: 10, dur: 1 }], cal: { off: [{ date: '2026-11-16', start: 12, end: 14 }] }, durMin: 60, now: { date: '2026-11-12', h: 14 } });
   const starts = d.slots.map((s) => s.start);
   assert.ok(starts.includes(7) && starts.includes(9) && !starts.includes(9.5) && !starts.includes(10) && starts.includes(11));
   assert.ok(!starts.includes(11.5) && !starts.includes(13) && starts.includes(14) && starts.includes(15) && !starts.includes(15.5) && !starts.includes(17));
