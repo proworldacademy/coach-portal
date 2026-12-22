@@ -83,6 +83,7 @@ const PAYROLL = require('./lib/payroll');
 const PAYPROFILE = require('./lib/payprofile');
 const PAYROLL2 = require('./lib/payroll2');
 const TIMESHEET = require('./lib/timesheet');
+const COURTSHEET = require('./lib/courtsheet');
 const CLIENT = require('./lib/client');
 const ASSISTANT = require('./lib/assistant');
 const BRAIN = require('./lib/brain');
@@ -602,6 +603,12 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
           if (c.email) { await wd.tell(String(c.email).trim().toLowerCase(), { title: 'Day swapped, no charge', body: said, url: '/family', tag: 'swap' }); out.told = true; } } catch (e) { logger.warn('swap notice not sent', { message: e && e.message }); } }
         if (out.billing === 'dropin') { try { const pl = await WALKPAY.prepare(ctx.db, out.id, walkDeps(ctx.db, S.stripeFor(key))); out.pay = { card: pl.card, cardWords: pl.cardWords, sent: pl.sent, amount: pl.amount }; } catch (e) { logger.warn('walk-in link not made', { message: e && e.message }); } } logger.info('roster walk-in', { by: who.email, player: out.player, billing: out.billing }); return send(res, 200, out); }
       if (route === 'POST /coach/roster/walkout') { const out = await ATTEND.walkout(ctx.db, who, b); logger.info('roster walk-in removed', { by: who.email, id: out.id }); return send(res, 200, out); }
+      // the coach's court sheet (F-167, Dec 22, 2026): courts, coaches and names of a class; copy last week; post
+      if (route === 'POST /coach/sheet') return send(res, 200, await COURTSHEET.get(ctx.db, who, b));
+      if (route === 'POST /coach/sheet/save') return send(res, 200, await COURTSHEET.save(ctx.db, who, b));
+      if (route === 'POST /coach/sheet/copy') { const out = await COURTSHEET.copy(ctx.db, who, b); logger.info('court sheet copied', { by: who.email, from: out.from, kept: out.kept }); return send(res, 200, out); }
+      if (route === 'POST /coach/sheet/post') { const out = await COURTSHEET.post(ctx.db, who, b); logger.info('court sheet posted', { by: who.email, coaches: out.coaches.length, placed: out.placed }); return send(res, 200, out); }
+      if (route === 'POST /coach/sheet/utr') return send(res, 200, await COURTSHEET.utr(ctx.db, who, b));
       if (route === 'POST /coach/roster/mark') { const out = await ATTEND.mark(ctx.db, who, b); logger.info('roster mark', { by: who.email, player: out.player, mark: out.mark || 'cleared' }); return send(res, 200, out); }
       if (route === 'POST /coach/rain/sessions') { const r = await SCHED.rainSessions(ctx.db, S.clean(b.date, 12)); return send(res, 200, { date: r.date, sessions: r.sessions, outcomes: SCHED.RAIN_OUT }); }
       if (route === 'POST /coach/rain/call') { const out = await SCHED.rainCall(ctx.db, who, b, schedDeps(ctx.db)); logger.info('rain call', { by: who.email, key: S.clean(b.key, 80), outcome: out.outcome, credits: out.credits, told: out.told }); return send(res, 200, out); }
