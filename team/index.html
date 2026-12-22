@@ -367,7 +367,7 @@ html.dark .tc-flt button[aria-pressed="true"]{background:#F4F4F0;border-color:#F
   const rxi = (e, z) => (RXI[e] ? IC(RXI[e], z || 16) : esc(e));
   const EMO = ["👍", "❤️", "😂", "🎉", "✅", "👀", "🙏", "🔥"];
   const wide = () => window.innerWidth > 760;
-  const initials = (n) => (String(n || "").trim().split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?").toUpperCase();
+  const initials = (n) => (String(n || "").replace(/\([^)]*\)/g, " ").replace(/[^\p{L}\p{N}\s@._-]+/gu, "").trim().split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?").toUpperCase();
   /* F-117 (Dec 20, 2026): two people with the same first name ("Antonio", "Test") read the same under their circles. When a first
      name is shared in the row, the last initial is added: "Antonio T.", "Antonio F." */
   const shortName = (name, all) => { const w = String(name || "").trim().split(/\s+/); const f = w[0] || ""; const twin = (all || []).filter((y) => String(y.name || "").trim().split(/\s+/)[0].toLowerCase() === f.toLowerCase()).length > 1; return twin && w.length > 1 ? f + " " + w[w.length - 1][0].toUpperCase() + "." : f; };
@@ -462,7 +462,7 @@ html.dark .tc-flt button[aria-pressed="true"]{background:#F4F4F0;border-color:#F
     const pushCard = S.push.can && S.push.on === false ? '<div class="tc-push">Get a notification on this ' + (wide() ? "device" : "phone") + ' when someone writes to you.<br><button type="button" data-act="push-on"' + (S.push.busy ? " disabled" : "") + ">" + (S.push.busy ? "Turning on…" : "Turn on notifications") + "</button></div>" : "";
     const loading = !S.gotMine;
     return '<div class="tc-sh"><h1>Locker Room</h1><div class="tc-hb"><button type="button" class="tc-rb tc-find" data-act="find" aria-label="Search" aria-expanded="' + (S.find || q ? "true" : "false") + '">' + IC("search", 20) + '</button><button type="button" class="tc-rb tc-new" data-act="new" aria-label="New message or channel">' + IC("pen", 20) + '</button></div></div>' +
-      '<div class="tc-q' + (S.find || S.q ? "" : " off") + '"><input type="search" id="tcq" placeholder="Find a channel or a person" value="' + esc(S.q) + '" autocomplete="off" aria-label="Find a channel or a person"></div>' +
+      '<div class="tc-q' + (S.find || S.q ? "" : " off") + '"><input type="search" id="tcq" placeholder="Find a message, a channel or a person" value="' + esc(S.q) + '" autocomplete="off" aria-label="Find a message, a channel or a person"></div>' +
       '<div class="tc-list">' + pushCard +
       (q ? "" : '<div class="tc-flt" role="group" aria-label="Show">' + [["all", "All", 0], ["unread", "Unread", up.length], ["mentions", "Mentions", ment.length], ["calls", "Calls", live.length]].map((f) => '<button type="button" data-flt="' + f[0] + '" aria-pressed="' + (flt === f[0]) + '">' + f[1] + (f[2] ? "<i>" + f[2] + "</i>" : "") + "</button>").join("") + "</div>") +
       (flt === "mentions" ? (ment.length ? card(ment.map((id) => row(id, S.mine[id])).join("")) : '<div class="tc-none">Nobody is asking for you right now.</div>') : "") +
