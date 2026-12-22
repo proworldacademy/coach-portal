@@ -74,7 +74,11 @@ function monthlyQuote(programId, planId, start, today, now) {
     ? `No charge on ${next.label} (${CAL.breaksIn(an.y, an.m).filter((b) => b.billing === 'not charged').map((b) => b.label.toLowerCase()).join(', ')}).`
     : `${first} ${money(next.cents)} on ${next.label}${next.note && mode !== 'anchor' ? ' (' + next.note + ')' : ''},`)
     + ` and ${money(plan.monthly * 100)} on the 1st of every month after. Cancel from your account any time before the 1st.`;
-  return { program: prog, plan, start: q.start, startLabel: 'Starts ' + CAL.MONTHS[sp.m] + ' ' + sp.d, lines, dueCents, then, mode, anchor, anchorUnix, next };
+  /* F-132 (Dec 21, 2026): a start day inside a school break moves to the first day after it; say so, so "$0 due today" is not a riddle */
+  const brk = q.start > startDate ? (CAL.RULES.breaks || []).find((b) => startDate >= b.from && startDate <= b.to) : null;
+  const dayOf = (iso) => { const x = CAL.parts(iso); return CAL.MONTHS[x.m] + ' ' + x.d; };
+  const why = brk ? `${dayOf(brk.from)} to ${dayOf(brk.to)} is the ${brk.label}, with no sessions: the first day is ${dayOf(q.start)}${dueCents === 0 ? ', and nothing is due today' : ''}. ` : '';
+  return { program: prog, plan, start: q.start, startLabel: 'Starts ' + CAL.MONTHS[sp.m] + ' ' + sp.d, lines, dueCents, then: why + then, mode, anchor, anchorUnix, next };
 }
 /* A plan with its own cycle (the staff test, every 3 days): the first cycle is charged today and the plan renews from now — no 1st, no
    proration, no start-month payment. `mode` 'cycle': Checkout creates the subscription itself with no anchor. */
