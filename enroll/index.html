@@ -183,6 +183,8 @@ function load(){
 }
 const PROG=id=>CAT&&CAT.programs.find(p=>p.id===id);
 const CAMP=id=>CAT&&CAT.camps.find(c=>c.id===id);
+const campOpt=()=>{const C=e.camp?CAMP(e.camp):null;return C&&e.campOption?C.options.find(x=>x.id===e.campOption)||null:null};
+const campDayWords=()=>{const O=campOpt();return O&&O.pick?(e.campDays||[]).map(x=>((O.days.find(d=>d.date===x)||{}).label||x)).join(', '):''};
 
 function render(){
   const P=e.program?PROG(e.program):null;const C=e.camp?CAMP(e.camp):null;const plan=P&&e.plan?P.plans.find(x=>x.id===e.plan):null;const hasPlans=!!(P&&P.plans.length);
@@ -210,6 +212,9 @@ function render(){
     html+=`<section class="step" id="s-camp"><div class="step-head"><span class="step-num">${num()}</span><h2>Which option</h2></div><div class="opts">`;
     for(const o of C.options.slice().sort((x,y)=>x.price-y.price))html+=`<button class="opt" data-act="campopt" data-id="${o.id}" aria-pressed="${e.campOption===o.id}"><span><span class="t">${esc(o.label)}</span><span class="d">${esc(C.dates)}</span></span><span class="p">${money(o.price)}<small> once</small></span></button>`;
     html+=`</div></section>`;
+    /* F-154 (Dec 22, 2026): an option sold by the day ('3 HALF DAYS') asks which days, like the days of a 2 or 3 day plan */
+    const O=campOpt();
+    if(O&&O.pick){const got=e.campDays||[];html+=`<section class="step" id="s-campdays"><div class="step-head"><span class="step-num">${num()}</span><h2>Which days</h2></div><p class="step-help">Pick ${O.pick} camp day${O.pick>1?'s':''}. ${O.days.length>O.pick?'Only the days still to come are shown.':'These are the camp days still to come.'}</p><div class="chips">`;for(const d of O.days){const on=got.includes(d.date);html+=`<button class="chip" data-act="campday" data-id="${d.date}" aria-pressed="${on}" ${!on&&got.length>=O.pick?'disabled':''}>${esc(d.label)}</button>`}html+=`</div></section>`}
     if(e.campOption)html+=peopleStep(num(),false);
   }
   if(P){
@@ -251,28 +256,32 @@ function wizard(){
   let ids=secs.map(x=>x.id);
   // the days wait for "Continue": the first day is chosen on the same step
   if(ids.includes('s-days')&&ids.includes('s-player')&&!e.daysOk)ids=ids.filter(x=>x!=='s-player');
+  if(ids.includes('s-campdays')&&ids.includes('s-player')&&!e.campDaysOk)ids=ids.filter(x=>x!=='s-player');
   let cur=e.at&&ids.includes(e.at)?e.at:ids[ids.length-1];const ci=ids.indexOf(cur);
   const said={'s-program':()=>P?P.name:C?C.name:'','s-camp':()=>{const o=C&&C.options.find(x=>x.id===e.campOption);return o?o.label:''},'s-plan':()=>e.at!=='s-billing'&&e.kind==='dropin'?'Single session (drop-in)':e.at!=='s-billing'&&e.kind==='pack'?'Sessions, booked one by one':e.at!=='s-billing'&&e.kind==='trial'?'One free trial session':plan?plan.label:'',
     's-billing':()=>e.kind==='semester'?'Spring semester, one payment':e.kind==='monthly'?(plan&&cyc(plan)?plan.label:'Monthly'):e.kind==='weekly'?((P.weekly||[]).find(x=>x.id===e.option)||{}).label||'Weekly':e.kind==='pack'?((P.packs||[]).find(x=>x.id===e.option)||{}).label||'Sessions':e.kind==='dropin'?'Drop-in':e.kind==='trial'?'Free trial':'',
+    's-campdays':()=>campDayWords(),
     's-days':()=>e.days.join(' · ')+(e.kind==='semester'?' · '+CAT.term.dates:e.start&&!moving?' · from '+dayLabel(e.start):'')};
-  const names={'s-program':'Program','s-camp':'Option','s-plan':'How often','s-billing':'How you pay','s-days':'Days','s-player':'Details'};
+  const names={'s-program':'Program','s-camp':'Option','s-plan':'How often','s-billing':'How you pay','s-days':'Days','s-campdays':'Days','s-player':'Details'};
   secs.forEach(sec=>{const i=ids.indexOf(sec.id);
     if(i<0||i>ci){sec.remove();return}
     if(i<ci){const v=(said[sec.id]||(()=>''))();sec.className='step done';sec.innerHTML=`<div class="done-row"><span class="tick" aria-hidden="true">✓</span><span><small>${esc(names[sec.id]||'')}</small><b>${esc(v||'Chosen')}</b></span><button type="button" class="chg" data-goto="${sec.id}">Change</button></div>`;return}
     const total=Math.max(ids.length,sec.id==='s-player'?ids.length:ids.length+1);const h=sec.querySelector('.step-head');
     if(h)h.insertAdjacentHTML('beforebegin',`<div class="step-of">${i>0?`<button type="button" class="chg" data-goto="${ids[i-1]}" style="margin-right:10px">‹ Back</button>`:''}Step ${i+1}${sec.id==='s-player'?' of '+ids.length+' · then the card, on Stripe':''}</div>`);
     if(sec.id==='s-days'&&plan&&e.days.length===plan.days)sec.insertAdjacentHTML('beforeend','<div class="actions"><button type="button" class="btn lime" data-days-ok>Continue</button></div>');
+    if(sec.id==='s-campdays'){const O=campOpt();if(O&&O.pick&&(e.campDays||[]).length===O.pick)sec.insertAdjacentHTML('beforeend','<div class="actions"><button type="button" class="btn lime" data-campdays-ok>Continue</button></div>')}
     void total});
   const hero=app.querySelector('.hero');if(hero&&ci>0)hero.classList.add('small');
   try{if(wizard.cur!==cur){if(wizard.cur&&!wizard.pop)history.pushState({s:cur},'');else history.replaceState({s:cur},'');wizard.cur=cur}wizard.pop=false}catch(x){}
-  app.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{e.at=b.dataset.goto;if(e.at==='s-days')e.daysOk=false;render();reveal(e.at)});
+  app.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{e.at=b.dataset.goto;if(e.at==='s-days')e.daysOk=false;if(e.at==='s-campdays')e.campDaysOk=false;render();reveal(e.at)});
+  const cok=app.querySelector('[data-campdays-ok]');if(cok)cok.onclick=()=>{e.campDaysOk=true;e.at=null;render();reveal('s-player')};
   const ok=app.querySelector('[data-days-ok]');if(ok)ok.onclick=()=>{e.daysOk=true;e.at=null;render();reveal('s-player')};
   // answering the open step moves on, even when the answer is the one already chosen
-  const open=app.querySelector('#'+cur);if(open&&cur!=='s-days'&&cur!=='s-player')open.querySelectorAll('[data-act]').forEach(b=>b.addEventListener('click',()=>{const was=e.at;e.at=null;if(was)setTimeout(()=>{render();const now=Array.from($('#app').querySelectorAll('section.step:not(.done)')).pop();if(now)reveal(now.id)},0)}));
+  const open=app.querySelector('#'+cur);if(open&&cur!=='s-days'&&cur!=='s-campdays'&&cur!=='s-player')open.querySelectorAll('[data-act]').forEach(b=>b.addEventListener('click',()=>{const was=e.at;e.at=null;if(was)setTimeout(()=>{render();const now=Array.from($('#app').querySelectorAll('section.step:not(.done)')).pop();if(now)reveal(now.id)},0)}));
   if(cur==='s-days')open.querySelectorAll('[data-act="day"]').forEach(b=>b.addEventListener('click',()=>{e.daysOk=false},true));
 }
 /* F-158: the browser's Back goes to the step before, with everything picked kept */
-window.addEventListener('popstate',ev=>{const st=ev.state&&ev.state.s;if(!st||!document.getElementById('app'))return;wizard.pop=true;e.at=st;if(st==='s-days')e.daysOk=false;render();if(!document.getElementById(st)){e.at=null;wizard.pop=true;render()}});
+window.addEventListener('popstate',ev=>{const st=ev.state&&ev.state.s;if(!st||!document.getElementById('app'))return;wizard.pop=true;e.at=st;if(st==='s-days')e.daysOk=false;if(st==='s-campdays')e.campDaysOk=false;render();if(!document.getElementById(st)){e.at=null;wizard.pop=true;render()}});
 function peopleStep(n,monthly){
   const p=e.player,g=e.parent;const late=CAT.rules.late;const P0=e.program?PROG(e.program):null;const pl0=P0&&e.plan?P0.plans.find(x=>x.id===e.plan):null;const cy=monthly?cyc(pl0):null;
   return `<section class="step" id="s-player"><div class="step-head"><span class="step-num">${n}</span><h2>Details & agreement</h2></div>${FAM&&(FAM.players||[]).length?`<p class="subhead">Who is this for?</p><div class="chips" role="group" aria-label="Who is this for">${FAM.players.map(k=>`<button type="button" class="chip" data-fam="${esc(k.id)}" aria-pressed="${e.pick===k.id}">${esc(k.name)}</button>`).join('')}<button type="button" class="chip" data-fam="new" aria-pressed="${e.pick==='new'}">Someone new</button></div><p class="fam-note">Your details are filled in from your account. Change anything that is not right.</p>`:''}<div class="form"><div class="field"><label for="f-first">Player first name</label><input id="f-first" data-f="player.first" value="${esc(p.first)}" autocomplete="off"></div><div class="field"><label for="f-last">Player last name</label><input id="f-last" data-f="player.last" value="${esc(p.last)}" autocomplete="off"></div><div class="field"><label for="f-dob">Player date of birth</label><input id="f-dob" data-f="player.dob" type="date" value="${esc(p.dob)}"></div><div class="field"><label for="f-parent">Parent or guardian</label><input id="f-parent" data-f="parent.name" value="${esc(g.name)}" autocomplete="name"></div><div class="field"><label for="f-email">Email</label><input id="f-email" data-f="parent.email" type="email" value="${esc(g.email)}" autocomplete="email"><span class="hint">${e.kind==='monthly'?'Receipts and renewal reminders go here.':'Receipts go here.'}</span></div><div class="field"><label for="f-phone">Mobile</label><input id="f-phone" data-f="parent.phone" type="tel" value="${esc(g.phone)}" autocomplete="tel"><span class="hint">Text alerts for schedule changes and weather.</span></div></div>
@@ -287,7 +296,7 @@ function semQ(sm){const T=CAT.term;const n=(a,b)=>Math.round((Date.parse(b+'T12:
 function summaryHTML(){
   const re=e.at==='s-program'?0:e.at==='s-camp'||e.at==='s-plan'?1:e.at==='s-billing'?2:9;   /* F-157: how much of the old answer still stands while a step is open again */
   const P=e.program&&re>0?PROG(e.program):null;const C=e.camp&&re>0?CAMP(e.camp):null;const plan=P&&e.plan&&re>1?P.plans.find(x=>x.id===e.plan):null;let rows='';let due=null,then='';const kind=re>2?e.kind:null;
-  if(C){rows+=`<li><span>Camp</span><span>${esc(C.name)}</span></li>`;const o=re>1?C.options.find(x=>x.id===e.campOption):null;if(o){rows+=`<li><span>${esc(o.label)}</span><span>${money(o.price)}</span></li>`;due=money(o.price);then='One payment. See you at camp.'}}
+  if(C){rows+=`<li><span>Camp</span><span>${esc(C.name)}</span></li>`;const o=re>1?C.options.find(x=>x.id===e.campOption):null;if(o){rows+=`<li><span>${esc(o.label)}</span><span>${money(o.price)}</span></li>`;const cw=re>2?campDayWords():'';if(cw)rows+=`<li><span>Days</span><span>${esc(cw)}</span></li>`;due=money(o.price);then='One payment. See you at camp.'}}
   else if(P){rows+=`<li><span>Program</span><span>${esc(P.name)}</span></li>`;
     if(kind==='monthly'&&plan){rows+=`<li><span>Schedule</span><span>${esc(plan.label)}${e.days.length?' · '+e.days.join(', '):''}</span></li><li><span>Billing</span><span>${cyc(plan)?'Renews '+esc(cyc(plan).word):'Monthly, renews on the 1st'}</span></li>`;if(quote){for(const l of quote.lines)rows+=`<li><span>${esc(l.label)}</span><span>${l.cents?cents(l.cents):'—'}</span></li>`;const sb=famSibling();if(sb){const d=quote.dueCents-famOff(quote.dueCents);rows+=`<li><span>Sibling discount ${sb}%</span><span>${d?'−'+cents(d):'every month'}</span></li>`}let dc=sb?famOff(quote.dueCents):quote.dueCents;if(promoOk()&&e.promo.monthly){const a=promoCut(dc);rows+=`<li><span>Promo code ${esc(e.promo.code)} (${esc(e.promo.words)})</span><span>${dc-a?'−'+cents(dc-a):(e.promo.lasts==='always'?'every month':'first charge')}</span></li>`;dc=a}due=cents(dc);if(!dc&&quote.next&&quote.next.cents>0){let nc=sb?famOff(quote.next.cents):quote.next.cents;if(promoOk()&&e.promo.monthly)nc=promoCut(nc);rows+=`<li><span>First charge · ${esc(quote.next.label)}${quote.next.note?' ('+esc(quote.next.note)+')':''}</span><span>${cents(nc)}</span></li>`;due=`$0 today<small style="display:block;font-size:.42em;margin-top:3px">then ${cents(nc)} on ${esc(quote.next.label)}</small>`}then=quote.then+(sb?` Sibling discount ${sb}%: every charge of this plan is ${sb}% lower than the price shown.`:'')+(promoOk()&&e.promo.monthly?` Promo code ${e.promo.code}: ${e.promo.words}, ${e.promo.lastsWords}.`:'')}else if(e.days.length===plan.days){due='…';then='Working out your first month…'}}
     else if(kind==='semester'&&plan){const sm=(P.semester||[]).find(x=>x.id===e.option);const q=semQ(sm);const sb=famSibling();const dueC=sb?Math.round(q.pro*(100-sb)/100):q.pro;rows+=`<li><span>Schedule</span><span>${plan.days} days a week${e.days.length?' · '+e.days.join(', '):''}</span></li><li><span>Spring semester · ${esc(CAT.term.dates)}</span><span>${money(sm.price)}</span></li>`;if(q.pro<q.full)rows+=`<li><span>Joining late: ${q.left} of ${q.total} days</span><span>−${cents(q.full-q.pro)}</span></li>`;if(sb)rows+=`<li><span>Sibling discount ${sb}%</span><span>−${cents(q.pro-dueC)}</span></li>`;due=cents(dueC);then='One payment for the whole semester. Nothing is charged on the 1st of the month. Your card stays on file for extras you choose.'}
@@ -311,8 +320,9 @@ function bind(){
   app.querySelectorAll('[data-act]').forEach(el=>{const act=el.dataset.act,id=el.dataset.id;
     if(act==='program')el.onclick=()=>{if(e.program===id)return;Object.assign(e,{program:id,camp:null,campOption:null,kind:null,plan:null,option:null,days:[]});const P=PROG(id);render();reveal(P.plans.length?'s-plan':'s-billing')};
     if(act==='custom')el.onclick=()=>{e.custom=!e.custom;render();if(e.custom){const f=document.getElementById('cu-name');if(f)f.focus()}};
-    if(act==='camp')el.onclick=()=>{if(e.camp===id)return;Object.assign(e,{camp:id,program:null,kind:'camp',plan:null,option:null,days:[],campOption:null});render();reveal('s-camp')};
-    if(act==='campopt')el.onclick=()=>{e.campOption=id;render();reveal('s-player')};
+    if(act==='camp')el.onclick=()=>{if(e.camp===id)return;Object.assign(e,{camp:id,program:null,kind:'camp',plan:null,option:null,days:[],campOption:null,campDays:[],campDaysOk:false});render();reveal('s-camp')};
+    if(act==='campopt')el.onclick=()=>{if(e.campOption!==id){e.campDays=[];e.campDaysOk=false}e.campOption=id;const O=campOpt();render();reveal(O&&O.pick&&!e.campDaysOk?'s-campdays':'s-player')};
+    if(act==='campday')el.onclick=()=>{const g=(e.campDays||[]).slice();const i=g.indexOf(id);if(i>=0)g.splice(i,1);else g.push(id);e.campDays=g.sort();e.campDaysOk=false;render()};
     if(act==='plan')el.onclick=()=>{e.plan=id;e.days=[];e.kind=null;e.option=null;quote=null;render();reveal('s-billing')};
     if(act==='billing')el.onclick=()=>{const [k,opt]=id.split('|');const keep=e.days.slice();e.kind=k;e.option=opt||null;e.days=[];e.daysOk=false;quote=null;if(k==='monthly'||k==='semester'){const P=PROG(e.program);const pl=P.plans.find(x=>x.id===e.plan);if(pl.days>=P.days.length)e.days=P.days.slice();else if(keep.length===pl.days&&keep.every(d=>P.days.includes(d)))e.days=keep}render();if(k==='monthly'){refreshQuote();reveal('s-days')}else if(k==='semester')reveal('s-days');else reveal('s-player')};
     if(act==='day')el.onclick=()=>{const i=e.days.indexOf(id);if(i>=0)e.days.splice(i,1);else e.days.push(id);const P=PROG(e.program);e.days.sort((a,b)=>P.days.indexOf(a)-P.days.indexOf(b));const pl=P.plans.find(x=>x.id===e.plan);e.daysOk=false;render();refreshQuote()};
@@ -360,7 +370,7 @@ function pay(btn,other){
   if(busy||!validate())return;
   let body;const people={player:e.player,parent:e.parent,agree:true,smsOptIn:e.smsOptIn===true,by:e.by,care:e.care,cancel_url:location.href.split('#')[0],idempotency:(crypto.randomUUID?crypto.randomUUID():String(Date.now())),again:e.again===true};
   if(e.kind==='monthly')body=Object.assign({kind:'monthly',program:e.program,plan:e.plan,days:e.days,start:e.start,authorize:e.authorize===true},people);
-  else{const P=e.program?PROG(e.program):null;const C=e.camp?CAMP(e.camp):null;body=Object.assign({kind:'items',items:[itemFor(P,C)]},e.kind==='semester'?{days:e.days}:{},people)}
+  else{const P=e.program?PROG(e.program):null;const C=e.camp?CAMP(e.camp):null;const O=campOpt();if(O&&O.pick&&(e.campDays||[]).length!==O.pick){toast('Pick '+O.pick+' camp day'+(O.pick>1?'s':'')+' first.');e.at='s-campdays';e.campDaysOk=false;render();reveal('s-campdays');return}body=Object.assign({kind:'items',items:[itemFor(P,C)]},e.kind==='semester'?{days:e.days}:{},O&&O.pick?{campDays:e.campDays}:{},people)}
   if(promoOk())body.promo=e.promo.code;else{const pi=$('#pc');if(pi&&pi.value.trim()){toast('Tap Apply to use your code, or clear the box.');pi.focus();return}}
   const inApp=onFile()&&!other;const word=btn.textContent;
   busy=true;btn.disabled=true;btn.innerHTML=inApp?'<span class="spin"></span> Charging your card…':'<span class="spin"></span> Opening secure payment…';
