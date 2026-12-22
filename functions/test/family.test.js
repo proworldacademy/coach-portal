@@ -796,3 +796,11 @@ test('a package about to run out: one reminder 30 days before and one 7 days bef
   assert.equal((await FAMILY.packReminders(db, '2026-12-31', tell, o)).told.length, 0, 'run out: nothing to remind');
   assert.equal(sent.length, 2);
 });
+
+test('a Saturday is open for training in term and closed in a school break (Lorenzo, Dec 21, 2026)', () => {
+  assert.equal(FAMILY.isOpenDay('2026-12-26'), false, 'Saturday in the winter break');
+  assert.equal(FAMILY.isOpenDay('2027-01-09'), true, 'a Saturday in term');
+  assert.equal(FAMILY.isOpenDay('2027-01-10'), false, 'Sunday');
+  assert.equal(FAMILY.isOpenDay('2026-12-29'), false, 'a weekday in the break');
+  assert.equal(FAMILY.isOpenDay('2027-01-05'), true, 'a weekday in term');
+});
