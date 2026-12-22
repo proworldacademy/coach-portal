@@ -821,3 +821,13 @@ test('who may open the real page of a family (Antonio, Dec 21, 2026): owners; an
   for (const ok of ['POST /family/court/slots', 'POST /family/court/list', 'POST /family/private/slots', 'POST /family/progress', 'POST /family/attendance']) assert.equal(re.test(ok), true, ok);
   for (const no of ['POST /family/days', 'POST /family/court/book', 'POST /family/private/book', 'POST /family/enroll/pay', 'POST /family/message', 'POST /family/chat', 'POST /family/notices/prefs', 'POST /family/profile', 'POST /family/card/backup/set', 'POST /family/request', 'POST /family/daychange', 'POST /family/person', 'POST /family/people', 'POST /family/ask']) assert.equal(re.test(no), false, no);
 });
+
+test('F-124: a family brought over from Play by Point reads the same program word as coaches and Admin (U8, U10, not 10 & Under)', async () => {
+  wire(); const db = seedClient(); const who = { email: 'maria.rivera@example.com', name: 'Maria Rivera' };
+  const read = async (enroll) => { await db.doc('players/as-mia-r').set({ enroll }, { merge: true }); return (await FAMILY.me(db, null, who, { today: '2026-12-22' })).players.find((p) => p.id === 'as-mia-r').enroll.programShort; };
+  assert.equal(await read({ programName: '10 & Under Pathway | Fall 2026', programShort: '10 & Under', days: ['Tue'] }), 'U8');
+  assert.equal(await read({ programName: '10 & Under Advanced | Fall 2026', programShort: '10 & Under', days: ['Tue'] }), 'U10');
+  assert.equal(await read({ programName: 'Something of its own', programShort: 'Own', days: ['Tue'] }), 'Own');
+  /* the Saturday morning time is found by the program word: U8 has to be one of them */
+  assert.ok(require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'family', 'index.html'), 'utf8').includes('10u|u10|\\bu8\\b'));
+});
