@@ -9,6 +9,9 @@
    - Money: nothing is charged by the change. When the number of days changes, the plan's price in Stripe is swapped at once with no
      proration, so the charge on the 1st is already the new price; the plan's own record (days, plan name) and the roster change on the
      1st, in the daily job (tick). Picking the days the child has now takes a waiting change back, price included.
+   - Old prices (Antonio, Dec 22, 2026: "if there's any change to the program, they go to the new prices"): a family kept on an older
+     price moves to today's price with ANY change, also when only the weekdays change; the sheet says so before it saves. A change
+     taken back is no change: the family returns to the very price it had (wasPrice), not to today's.
    One waiting change per plan: dayChanges/<subscription>. */
 const S = require('./stripe');
 const CAT = require('./catalog');
@@ -51,7 +54,7 @@ async function options(db, p, today, deps) {
   if (w0) return { can: false, why: WHY[w0] };
   const now = clean(en.days); const t = table(prog); const r = await room(db, p, deps); const wait = await waiting(db, en.subscription);
   const days = clean(prog.days).map((d) => { const left = r.cap ? Math.max(0, r.cap - (r.load[d] || 0)) : null; return { day: d, mine: now.includes(d), left, full: left === 0 && !now.includes(d) && !(wait && (wait.days || []).includes(d)) }; });
-  return { can: true, from: next1(today), now: { days: now, monthly: (t.find((x) => x.id === en.plan) || {}).monthly || null }, plans: t.map((x) => ({ days: x.days, monthly: x.monthly, label: x.label })), days, waiting: wait ? { days: wait.days, monthly: wait.monthly, from: wait.from } : null };
+  return { can: true, from: next1(today), now: { days: now, monthly: Number((wait && wait.wasMonthly) || en.monthly) || (t.find((x) => x.id === en.plan) || {}).monthly || null }, plans: t.map((x) => ({ days: x.days, monthly: x.monthly, label: x.label })), days, waiting: wait ? { days: wait.days, monthly: wait.monthly, from: wait.from } : null };
 }
 
 /* the change itself. deps: { capacityOf, tellFamily(title, text), tellDesk(text), now } */
@@ -65,16 +68,21 @@ async function change(stripe, db, who, p, body, today, deps) {
   if (!to) throw S.err(400, 'count', `${prog.short} has no plan with ${pick.length} day${pick.length === 1 ? '' : 's'} a week. Pick ${t.map((x) => x.days).join(' or ')}.`);
   const now = clean(en.days); const wait = await waiting(db, en.subscription); const short = String(p.name || '').split(' ')[0]; const from = next1(today);
   const item = sub.items && sub.items.data && sub.items.data[0]; if (!item) throw S.err(409, 'not_here', WHY.plan);
+  /* the family's own price today: an older one if it was kept on it. While a change waits, the plan already sits on the next price, so the old one is on the record */
+  const had = item.price || {}; const ownId = wait ? (wait.wasPrice || '') : (had.id || '');
+  const own = Number(wait ? wait.wasMonthly : had.unit_amount ? had.unit_amount / 100 : 0) || cur.monthly;
+  const setPrice = (id) => stripe.subscriptions.update(sub.id, { items: [{ id: item.id, price: id }], proration_behavior: 'none' });
   const swap = async (plan) => { const { price } = await S.monthlyPlanPrice(stripe, prog.id, plan.id); if (item.price && item.price.id === price.id) return; await stripe.subscriptions.update(sub.id, { items: [{ id: item.id, price: price.id }], proration_behavior: 'none' }); };
   /* the days the child has now: nothing to change, or a waiting change is taken back */
   if (same(pick, now)) {
     if (!wait) throw S.err(400, 'same', `${short} already trains ${now.join(', ')}.`);
-    await swap(cur); await stripe.subscriptions.update(sub.id, { metadata: { days_next: '', plan_next: '', days_from: '' } });
+    if (!ownId) await swap(cur); else if (had.id !== ownId) await setPrice(ownId);
+    await stripe.subscriptions.update(sub.id, { metadata: { days_next: '', plan_next: '', days_from: '' } });
     await db.doc('dayChanges/' + sub.id).set({ status: 'taken back', backAt: deps.now || Date.now() }, { merge: true });
-    if (deps.tellDesk) { try { await deps.tellDesk(`${p.name}: the change of days for ${from} was taken back by the family. Stays ${now.join(', ')}, $${cur.monthly} a month.`); } catch (e) { /* kept */ } }
-    return { ok: true, back: true, days: now, monthly: cur.monthly };
+    if (deps.tellDesk) { try { await deps.tellDesk(`${p.name}: the change of days for ${from} was taken back by the family. Stays ${now.join(', ')}, $${own} a month.`); } catch (e) { /* kept */ } }
+    return { ok: true, back: true, days: now, monthly: own };
   }
-  if (wait && same(pick, clean(wait.days))) return { ok: true, days: pick, monthly: to.monthly, from: wait.from, was: cur.monthly };
+  if (wait && same(pick, clean(wait.days))) return { ok: true, days: pick, monthly: to.monthly, from: wait.from, was: own };
   const r = await room(db, p, deps);
   const full = pick.filter((d) => !now.includes(d) && r.cap && (r.load[d] || 0) >= r.cap);
   if (full.length) throw S.err(409, 'full', `${full.join(' and ')} ${full.length === 1 ? 'is' : 'are'} full in ${short}'s group. Pick another day.`);
@@ -82,12 +90,12 @@ async function change(stripe, db, who, p, body, today, deps) {
   /* the price is swapped first; if the record of the change cannot be written, the price goes back, so a price never changes alone */
   try {
   await stripe.subscriptions.update(sub.id, { metadata: { days_next: pick.join(','), plan_next: to.id, days_from: from } });
-  await db.doc('dayChanges/' + sub.id).set({ status: 'waiting', subscription: sub.id, player: p.id, name: p.name || '', email: String(who.email || '').toLowerCase(), program: prog.id, was: now, wasPlan: cur.id, wasMonthly: cur.monthly, days: pick, plan: to.id, planLabel: to.label, monthly: to.monthly, from, at: deps.now || Date.now() });
-  } catch (e) { try { const back = await S.monthlyPlanPrice(stripe, prog.id, (wait ? wait.plan : cur.id)); await stripe.subscriptions.update(sub.id, { items: [{ id: item.id, price: back.price.id }], proration_behavior: 'none' }); } catch (e2) { /* told below */ } throw S.err(502, 'not_saved', 'That did not save. Nothing changed. Try again in a minute.'); }
-  const money = to.monthly === cur.monthly ? `The price stays $${cur.monthly} a month.` : `The price goes from $${cur.monthly} to $${to.monthly} a month, first charged on ${CAL.nice ? CAL.nice(from) : from}.`;
+  await db.doc('dayChanges/' + sub.id).set({ status: 'waiting', subscription: sub.id, player: p.id, name: p.name || '', email: String(who.email || '').toLowerCase(), program: prog.id, was: now, wasPlan: cur.id, wasMonthly: own, wasPrice: ownId, days: pick, plan: to.id, planLabel: to.label, monthly: to.monthly, from, at: deps.now || Date.now() });
+  } catch (e) { try { if (had.id) await setPrice(had.id); } catch (e2) { /* told below */ } throw S.err(502, 'not_saved', 'That did not save. Nothing changed. Try again in a minute.'); }
+  const money = to.monthly === own ? `The price stays $${own} a month.` : `The price goes from $${own} to $${to.monthly} a month, first charged on ${CAL.nice ? CAL.nice(from) : from}.`;
   if (deps.tellFamily) { try { await deps.tellFamily(`${short}: new training days from ${from.slice(5).replace('-', '/')}`, `${short} trains ${pick.join(', ')} from ${from} (now ${now.join(', ')}). ${money} Nothing is charged today. To take it back, open Change my plan and pick the old days before ${from}.`); } catch (e) { /* kept */ } }
   if (deps.tellDesk) { try { await deps.tellDesk(`${p.name} (${prog.short}): the family changed the training days from ${from}: ${now.join(', ')} to ${pick.join(', ')}. ${money}`); } catch (e) { /* kept */ } }
-  return { ok: true, days: pick, monthly: to.monthly, from, was: cur.monthly };
+  return { ok: true, days: pick, monthly: to.monthly, from, was: own };
 }
 
 /* the daily job: on its day a waiting change becomes the plan. The price was swapped when the family asked. */

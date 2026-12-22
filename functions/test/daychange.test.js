@@ -52,3 +52,30 @@ test('R-059: a plan that is past due, ending or on hold is not changed here', as
   const db = fakeDb({ 'players/p1': kid() });
   for (const patch of [{ status: 'past_due' }, { cancel_at_period_end: true }, { metadata: { hold: '2027-01' } }]) { const sub = Object.assign(mkSub(), patch); const st = fakeStripe(sub); await assert.rejects(() => DC.change(st, db, who, kid(), { days: ['Tue', 'Thu'] }, '2026-12-18', {}), (e) => e.status === 409); assert.equal(st.calls.length, 0); }
 });
+
+/* Antonio, Dec 22, 2026: "if there's any change to the program, they go to the new prices"; a change taken back is no change */
+const OLD = P2.monthly - 100;
+const oldFamily = () => { const sub = mkSub(); sub.items.data[0].price = { id: 'price_old', lookup_key: null, metadata: { pw_plan: 'x' }, unit_amount: OLD * 100 }; const k = kid(); k.enroll.monthly = OLD; return { sub, k }; };
+test('a family on an older price: more days go to the new price, the text names its own old price; taken back, it has its old price again', async () => {
+  const { sub, k } = oldFamily(); const db = fakeDb({ 'players/p1': k }); const st = fakeStripe(sub); const told = [];
+  assert.equal((await DC.options(db, k, '2026-12-22', {})).now.monthly, OLD, 'the sheet shows what the family pays now');
+  const out = await DC.change(st, db, who, k, { days: ['Mon', 'Wed', 'Thu'] }, '2026-12-22', { tellFamily: async (t, x) => told.push(x) });
+  assert.deepEqual([out.was, out.monthly], [OLD, P3.monthly]); assert.equal(sub.items.data[0].price.id, 'price_' + P3.id);
+  assert.ok(told[0].includes(`from $${OLD} to $${P3.monthly} a month`));
+  await DC.change(st, db, who, k, { days: ['Tue', 'Wed', 'Thu'] }, '2026-12-22', {});                     // a second change while the first waits keeps the first old price on record
+  assert.equal((await DC.options(db, k, '2026-12-22', {})).now.monthly, OLD);
+  const back = await DC.change(st, db, who, k, { days: ['Mon', 'Wed'] }, '2026-12-23', {});
+  assert.deepEqual([back.back, back.monthly], [true, OLD]); assert.equal(sub.items.data[0].price.id, 'price_old');
+});
+test('a family on an older price: only the weekdays change, it still goes to the new price', async () => {
+  const { sub, k } = oldFamily(); const db = fakeDb({ 'players/p1': k }); const st = fakeStripe(sub);
+  const out = await DC.change(st, db, who, k, { days: ['Tue', 'Thu'] }, '2026-12-22', {});
+  assert.deepEqual([out.was, out.monthly], [OLD, P2.monthly]); assert.equal(sub.items.data[0].price.id, 'price_' + P2.id);
+  await DC.tick(st, db, '2027-01-01', null); assert.equal((await db.doc('players/p1').get()).data().enroll.monthly, P2.monthly);
+});
+test('the change cannot be saved: the family is back on its own older price', async () => {
+  const { sub, k } = oldFamily(); const db = fakeDb({ 'players/p1': k }); const st = fakeStripe(sub); const up = st.subscriptions.update;
+  st.subscriptions.update = async (id, patch) => { if (patch.metadata) throw new Error('down'); return up(id, patch); };
+  await assert.rejects(() => DC.change(st, db, who, k, { days: ['Tue', 'Thu'] }, '2026-12-22', {}), /Nothing changed/);
+  assert.equal(sub.items.data[0].price.id, 'price_old');
+});
