@@ -518,7 +518,7 @@ test('credits the academy gives (brief 2C, 2D, Dec 17): a rain out gives a make-
   await db.doc(`familyDays/as-gone_${today}`).set({ player: 'as-gone', date: today, kind: 'away' });
   const told = []; const deps = { tellFamily: async (email, m) => told.push({ email, m }), tellDesk: async () => {} };
   const r = await SCHED.rainSessions(db, today); const ses = r.sessions.find((x) => x.n >= 2);
-  if (dow !== 'Sun' && dow !== 'Sat') {
+  if (dow !== 'Sun' && dow !== 'Sat' && !SCHED.dayOff(today)) {   // F-165: in a break or on a closed day there is no program session to call
     assert.ok(ses, 'a session with the players is on the schedule');
     await assert.rejects(() => SCHED.rainCall(db, { email: 'lee@example.test', name: 'Lee Coach' }, { key: ses.key, outcome: 'maybe' }, deps), /Say what happened/);
     const call = await SCHED.rainCall(db, { email: 'lee@example.test', name: 'Lee Coach' }, { key: ses.key, outcome: 'under' }, deps);

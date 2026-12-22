@@ -59,7 +59,8 @@ async function build(db, who, date) {
     const rc = (r.sessions.find((k) => k.key === s.key) || {}).called || null;
     return { key: s.key, label: s.label, from: s.from, to: s.to, start: s.start, rain: rc, players: rows, marked: rows.filter((x) => x.mark).length, expected: rows.filter((x) => !x.away).length };
   }).filter((s) => all || s.players.some((p) => p.mine)).sort((a, b) => a.start - b.start);
-  return { date: r.date, today: CAL.todayET(), level: sc.level, sessions, marks: MARKS, billing: BILLING, kinds: KINDS };
+  const off = SCHED.dayOff(r.date);
+  return Object.assign({ date: r.date, today: CAL.todayET(), level: sc.level, sessions, marks: MARKS, billing: BILLING, kinds: KINDS }, off ? { off: off.note } : {});
 }
 
 async function roster(db, who, body) {

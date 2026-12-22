@@ -5248,7 +5248,7 @@ const PW_CONFIG = {
     if (!ROS.data && !ROS.busy && !ROS.err) rosLoad();
     const head = `<div class="roshead"><b>Today's roster</b><span>Tap Present, Late or Absent for each player.</span></div>`;
     if (!ROS.data) return `<section class="roscard">${head}<p class="hint">${ROS.err ? esc(ROS.err) + ' <button type="button" class="rosb" data-ros="again">Try again</button>' : 'Loading the roster…'}</p></section>`;
-    const d = ROS.data; if (!d.sessions.length) return `<section class="roscard">${head}<p class="hint">No session with your players today.</p></section>`;
+    const d = ROS.data; if (!d.sessions.length) return `<section class="roscard">${head}<p class="hint">${d.off ? esc(d.off) : 'No session with your players today.'}</p></section>`;
     const open = ROS.open || (d.sessions.find((x) => x.marked < x.expected) || d.sessions[0]).key;
     const ses = d.sessions.map((x) => { const on = x.key === open;
       const rows = on ? x.players.map((p) => `<div class="rosrow${p.away ? ' away' : ''}"><div><b>${esc(p.name)}</b>${p.note ? `<small>${esc(p.note)}</small>` : ''}${p.mark && p.by ? `<small>Marked by ${esc(p.by)}</small>` : ''}${p.walkin ? `<button type="button" class="lnk" data-ros="walkout" data-id="${esc(p.walkin)}">take off the list</button>` : ''}</div><div class="rosm" role="group" aria-label="Attendance for ${esc(p.name)}">${[['present', 'Present'], ['late', 'Late'], ['absent', 'Absent']].map(([k, l]) => `<button type="button" class="rosb ${k}" data-ros="mark" data-key="${esc(x.key)}" data-p="${esc(p.id)}" data-m="${k}" aria-pressed="${p.mark === k}">${l}</button>`).join('')}</div></div>`).join('') : '';
