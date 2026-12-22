@@ -211,6 +211,19 @@ test('a family that already exists is reused, never duplicated', async () => {
   assert.equal(stripe._calls.find((c) => c.name === 'checkout.sessions.create').args.params.customer, 'cus_existing');
 });
 
+test('F-155: a session pack is sold under its own product once the sync has made it ("… 10 FLEX Sessions" on the payment page), at the catalog price; before that, the program price line as before', async () => {
+  const base = PRICES.concat(PRICES.some((x) => x.lookup_key === 'afterschool_2027_flex10') ? [] : [{ id: 'price_as27_flex10', lookup_key: 'afterschool_2027_flex10', unit_amount: 109500, type: 'one_time', active: true, currency: 'usd', product: 'prod_VSweKxrlHVGGqf' }]);
+  const s1 = fakeStripe({ prices: base, products: PRODUCTS });
+  await CHECKOUT.createOneTimeSession(s1, Object.assign({ kind: 'items', items: [{ lookup: 'afterschool_2027_flex10' }] }, family));
+  const l1 = s1._calls.find((c) => c.name === 'checkout.sessions.create').args.params.line_items[0];
+  assert.ok(l1.price && !l1.price_data);
+  const s2 = fakeStripe({ prices: base, products: Object.assign({}, PRODUCTS, { pw_pack_afterschool_2027_flex10: { id: 'pw_pack_afterschool_2027_flex10', name: 'Afterschool · 10 FLEX Sessions | Tennis Only', active: true } }) });
+  const out = await CHECKOUT.createOneTimeSession(s2, Object.assign({ kind: 'items', items: [{ lookup: 'afterschool_2027_flex10' }] }, family));
+  const l2 = s2._calls.find((c) => c.name === 'checkout.sessions.create').args.params.line_items[0];
+  assert.deepEqual(l2, { price_data: { currency: 'usd', product: 'pw_pack_afterschool_2027_flex10', unit_amount: 109500 }, quantity: 1 });
+  assert.equal(out.quote.dueCents, 109500);
+});
+
 test('one-time purchase: camps and packs in payment mode, card saved for the file, invoice kept for the books', async () => {
   const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
   const out = await CHECKOUT.createOneTimeSession(stripe, Object.assign({ kind: 'items', items: [{ lookup: 'tg26_u10_full3' }, { lookup: 'fulltime_fall26_core_weekly', qty: 2 }, { lookup: 'sparring_1p_60m' }] }, family));
@@ -364,27 +377,27 @@ function liveLikeProducts() {
   return out;
 }
 test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by Point, the staff test with its monthly plan, the three winter camps, the six Full Time 2027 prices); the sync creates the start-month products and rewrites descriptions, never prices', async () => {
-  assert.equal(SYNC.expectedProducts().length, 31);
+  assert.equal(SYNC.expectedProducts().length, 36);   // + the five session packs on sale, each a product of its own (F-155)
   assert.equal(SYNC.expectedPrices().length, 156);   // + the two Tester plans by number of days (Dec 18, 2026)   // + F-104 U10 single $85, F-106 U14 three sessions $1,650, F-108 Afterschool drop-in $125, F-107 nine Spring semester prices
   const wi = SYNC.expectedPrices().filter((x) => /^wi26_/.test(x.lookup));
   assert.equal(wi.length, 18); assert.ok(wi.every((x) => !x.recurring && /^prod_VUk/.test(x.product)));
   assert.equal(wi.find((x) => x.lookup === 'wi26_u10_week').cents, 51500);
   const stripe = fakeStripe({ prices: PRICES, products: liveLikeProducts() });
   const before = await SYNC.checkCatalog(stripe);
-  assert.equal(before.products.missing.length, 6); assert.ok(before.products.missing.every((m) => m.create && /^pw_firstmonth_/.test(m.id)));
+  assert.equal(before.products.missing.length, 11); assert.ok(before.products.missing.every((m) => m.create && /^pw_(firstmonth|pack)_/.test(m.id)));
   assert.equal(before.products.stale.length, 25); assert.equal(before.products.ok, 0);
   assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [156, 156, 0, 0]);
-  assert.equal(before.fixable, 31); assert.equal(before.blocking, 0); assert.equal(before.ready, false);
+  assert.equal(before.fixable, 36); assert.equal(before.blocking, 0); assert.equal(before.ready, false);
   const lines = [];
   const out = await SYNC.syncCatalog(stripe, (l) => lines.push(l));
-  assert.equal(out.done.created.length, 6); assert.equal(out.done.updated.length, 25); assert.ok(out.done.portal);
+  assert.equal(out.done.created.length, 11); assert.equal(stripe._db.products.pw_pack_afterschool_2027_flex10.name, 'Afterschool · 10 FLEX Sessions | Tennis Only'); assert.equal(out.done.updated.length, 25); assert.ok(out.done.portal);
   const made = stripe._db.products.pw_firstmonth_afterschool;
   assert.equal(made.name, 'Afterschool — start month (prorated by training days)');   // F-149: no past season on the payment page
   assert.equal(made.statement_descriptor, 'PROWORLD AFTERSCHOOL'); assert.equal(made.metadata.kind, 'first_month');
   assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.description, 'Afterschool program · tennis and fitness.');
   assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.name, 'Afterschool'); assert.equal(stripe._db.products.prod_VSwfrBU79qetLs.name, 'U8');   // F-149: the program products are renamed by the sync, nothing else
   assert.ok(!stripe._calls.some((c) => /^prices\.(create|update)/.test(c.name)), 'prices are never written');
-  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 156);
+  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 36); assert.equal(out.after.prices.ok, 156);
   // a second sync changes nothing
   const again = await SYNC.syncCatalog(stripe);
   assert.deepEqual([again.done.created.length, again.done.updated.length], [0, 0]);

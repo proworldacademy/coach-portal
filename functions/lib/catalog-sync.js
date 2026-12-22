@@ -53,6 +53,10 @@ function expectedProducts() {
   names.pw_tester_program = 'Tester Program — staff test';
   names.prod_VSwr73HB9EzSHx = 'Lesson Packages'; names.prod_VSwtDH5VO3FYSZ = 'Court Reservation'; names.prod_VSwuLdnecvHOo2 = 'Monthly Court Rentals (membership)';
   for (const [id, description] of Object.entries(DESCRIPTIONS)) out.push({ id, name: title[id] || names[id] || id, description, create: false, ...(title[id] ? { title: title[id] } : {}) });
+  /* F-155 (owner, Dec 22, 2026: 'Yes say flex'): a session pack has a product of its own, so Stripe's payment page names it
+     ('Afterschool · 10 FLEX Sessions | Tennis Only'), not only the program. Created by the sync; the price stays the catalog's. */
+  { const sold = new Set(); for (const p of CAT.PROGRAMS) for (const k of p.packs || []) if (!k.legacy) sold.add(k.lookup);   /* only the packs on sale today */
+    const seenPk = new Set(); for (const l of Object.values(CAT.oneTimeLines())) if (l.kind === 'pack' && l.sessions > 1 && sold.has(l.lookup) && !seenPk.has(l.lookup) && seenPk.add(l.lookup)) { const nm = CAT.display(l.label); out.push({ id: packProduct(l.lookup), name: nm, title: nm, description: 'Flexible sessions, booked one by one in the app. Good for 90 days from the day you buy it.', create: true }); } }
   for (const p of CAT.PROGRAMS) if (p.firstMonth && !p.alias) out.push({ id: p.firstMonth, name: `${CAT.display(p.name)} — start month (prorated by training days)`, title: `${CAT.display(p.name)} — start month (prorated by training days)`, description: FIRST_MONTH_DESCRIPTION, create: true, statement: STATEMENT[p.id] || 'PROWORLD', metadata: { kind: 'first_month', program: p.id, source: 'proworld-backend' } });
   return out;
 }
@@ -67,6 +71,7 @@ function expectedPrices() {
   return out;
 }
 
+const packProduct = (lookup) => 'pw_pack_' + String(lookup).replace(/[^a-zA-Z0-9_]/g, '_');
 const text = (s) => String(s == null ? '' : s).trim();
 const productId = (p) => typeof p === 'string' ? p : p && p.id;
 
@@ -129,4 +134,4 @@ async function syncCatalog(stripe, log) {
   return { before, done, after };
 }
 
-module.exports = { DESCRIPTIONS, FIRST_MONTH_DESCRIPTION, expectedProducts, expectedPrices, checkCatalog, syncCatalog };
+module.exports = { packProduct, DESCRIPTIONS, FIRST_MONTH_DESCRIPTION, expectedProducts, expectedPrices, checkCatalog, syncCatalog };
