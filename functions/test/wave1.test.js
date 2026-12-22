@@ -906,3 +906,75 @@ test('Pay profiles (payroll plan, step 1): owners only, the profile is checked, 
   const a = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8'); assert.ok(a.includes('function payProfilesMount(app)') && a.includes("liveApi('/api/coach/payroll/profile',{profile:p})"));
   const ix = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(ix.includes("route === 'POST /coach/payroll/profiles'") && ix.includes("route === 'POST /coach/payroll/profile'"));
 });
+
+test('Payroll engine (step 2): by QuickBooks class, lessons taught are paid, unpaid ones listed, the check, the CSV, the lock, the pass-through sum', async () => {
+  const P2 = require('../lib/payroll2'); const PP = require('../lib/payprofile'); const CAL = require('../lib/calendar'); require('../lib/coachcal')._reset(); P2._today(() => '2026-11-20');
+  const own = { owner: true, email: 'owner@x.com' };
+  const db = fakeDb({
+    'players/p1': { name: 'Ada One', status: 'active', group: 'ft', coach: 'Quinn', enroll: { programName: 'Full Time', time: '9:00 AM - 12:00 PM', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } },
+    'players/p2': { name: 'Ben Two', status: 'active', group: 'as', coach: 'Quinn', legacyRate: true, enroll: { programName: 'Afterschool', time: '3:00 PM - 5:00 PM', days: ['Mon', 'Wed'] } },
+    'backend/state': { privates: [{ id: 'd1', date: '2026-11-05', start: 13, dur: 1, coach: 'Quinn', pid: 'p1', cid: 'c1' }], charges: [{ id: 'c1', amount: 150, status: 'due' }] },
+    'familyPrivates/f1': { key: 'quinn', coach: 'Quinn', player: 'p2', playerName: 'Ben Two', date: '2026-11-03', start: 17, dur: 60, cents: 12000, status: 'done', bill: { state: 'paid', cents: 12000 } },
+    'familyPrivates/f2': { key: 'quinn', coach: 'Quinn', player: 'p1', playerName: 'Ada One', date: '2026-11-04', start: 13, dur: 60, cents: 15000, status: 'booked', bill: { state: 'owed', cents: 15000 } },
+    'familyPrivates/f3': { key: 'quinn', coach: 'Quinn', player: 'p1', date: '2026-11-06', start: 13, dur: 60, cents: 15000, status: 'canceled' },
+    'familyPrivates/f4': { key: 'quinn', coach: 'Quinn', player: 'p1', date: '2026-11-10', start: 13, dur: 60, cents: 15000, status: 'booked' },
+    'familyPrivates/f5': { key: 'quinn', coach: 'Quinn', player: 'p1', date: '2026-11-12', start: 13, dur: 60, cents: 0, status: 'done' },
+  });
+  await assert.rejects(() => P2.period(db, { admin: true }, { from: '2026-11-01', to: '2026-11-15' }), /owners/);
+  /* no profile yet: hours and lessons show, nothing is paid, and the banner names the person */
+  let d = await P2.period(db, own, { from: '2026-11-01', to: '2026-11-15' }); let q = d.rows.find((r) => r.key === 'quinn');
+  assert.equal(q.status, 'missing'); assert.ok(q.missing.includes('no profile')); assert.equal(d.warn.length, 1); assert.equal(q.toPay, 0);
+  await PP.save(db, own, { profile: { key: 'quinn', name: 'Quinn Vega', payType: 'hourly', positions: ['fullday', 'afterschool'], hourly: [{ position: 'fullday', rate: 25.55 }, { position: 'afterschool', rate: 30 }],
+    privates: { rules: [{ label: 'Legacy', tier: 'legacy', mode: 'pct', pct: 70 }, { label: 'Privates', mode: 'pct', pct: 60 }], comped: { m60: 77 } }, payout: { method: 'gusto_1099', payee: 'QV LLC', qbAccount: '5010' } } });
+  await P2.checkin(db, own, { coach: 'quinn', date: '2026-11-10', start: 13, mark: 'rain' });
+  d = await P2.period(db, own, { from: '2026-11-01', to: '2026-11-15' }); q = d.rows.find((r) => r.key === 'quinn');
+  const wd = (list) => { let n = 0; for (let x = '2026-11-01'; x <= '2026-11-15'; x = CAL.addDays(x, 1)) if (list.includes(CAL.dow(x))) n++; return n; };
+  const ft = q.lines.find((l) => l.cls === 'Full Day'), as = q.lines.find((l) => l.cls === 'Afterschool'), pv = q.lines.find((l) => l.cls === P2.PRIV_CLASS);
+  assert.equal(ft.hours, wd([1, 2, 3, 4, 5]) * 3); assert.equal(ft.base, Math.round(ft.hours * 25.55 * 100) / 100, 'cents on an hourly rate'); assert.equal(as.hours, wd([1, 3]) * 2); assert.equal(as.base, as.hours * 30);
+  /* lessons: f1 legacy 120 at 70% = 84 (paid); f2 150 at 60% = 90 (client unpaid, coach paid, not confirmed); d1 150 at 60% = 90 (unpaid); f3 canceled: gone; f4 rain: not paid; f5 comped: 77 */
+  assert.equal(q.privates, 4); assert.equal(pv.privates, 84 + 90 + 90 + 77); assert.equal(q.rain, 1); assert.equal(q.unconfirmed, 2);
+  assert.deepEqual(d.unpaid.map((u) => [u.date, u.price]), [['2026-11-04', 150], ['2026-11-05', 150]]); assert.equal(d.unpaidTotal, 300);
+  assert.equal(q.status, 'ready'); assert.equal(d.warn.length, 0); assert.equal(q.toPay, Math.round((ft.base + as.base + 341) * 100) / 100);
+  /* an adjustment with its class and reason */
+  await require('../lib/payroll').addExtra(db, own, { coach: 'quinn', date: '2026-11-14', label: 'Soccer share', amount: 400, cls: 'camps', reason: '40% of the clinic' }, {});
+  d = await P2.period(db, own, { from: '2026-11-01', to: '2026-11-15' }); q = d.rows.find((r) => r.key === 'quinn'); const cp = q.lines.find((l) => l.cls === 'Camps'); assert.equal(cp.extras, 400); assert.ok(cp.notes[0].includes('40% of the clinic'));
+  /* salary and the owner: half month once, a whole month twice; an excluded person is never in the totals */
+  await PP.save(db, own, { profile: { name: 'Sal Ary', payType: 'salary', salary: [{ position: 'fullday', amount: 2250 }, { position: 'afterschool', amount: 250 }], payout: { method: 'gusto_w2', qbAccount: '5000' } } });
+  await PP.save(db, own, { profile: { name: 'Olive Owner', payType: 'excluded' } });
+  d = await P2.period(db, own, { from: '2026-11-01', to: '2026-11-15' }); let s = d.rows.find((r) => r.name === 'Sal Ary'); assert.equal(s.toPay, 2500); assert.equal(d.rows.find((r) => r.name === 'Olive Owner').status, 'excluded');
+  assert.equal(d.totals.toPay, Math.round((q.toPay + 2500) * 100) / 100);
+  assert.equal((await P2.period(db, own, { from: '2026-11-01', to: '2026-11-30' })).rows.find((r) => r.name === 'Sal Ary').toPay, 5000);
+  /* the pass-through sum, exactly as the owners wrote it */
+  const pt = P2.passThrough([{ cls: 'Maintenance', total: 400 }, { cls: 'Full Day', total: 333 }], 70, 'Maintenance');
+  assert.equal(pt.sum, 916.25); assert.equal(pt.hours, 14); assert.equal(pt.gross, 980); assert.deepEqual(pt.lines, [{ cls: 'Maintenance', total: 500 + (980 - 916) }, { cls: 'Full Day', total: 416 }]); assert.equal(pt.lines.reduce((n, l) => n + l.total, 0), 980);
+  assert.equal(P2.passThrough([{ cls: 'Admin', total: 100 }], 0).noRate, true);
+  await PP.save(db, own, { profile: { name: 'Rob Field', payType: 'hourly', positions: ['maintenance'], hourly: [{ position: 'maintenance', rate: 20 }], payout: { method: 'gusto_w2', qbAccount: '6001', passThrough: 'Sal Ary', passRate: 70 } } });
+  await require('../lib/payroll').addExtra(db, own, { coach: 'quinn', date: '2026-11-13', label: 'x', amount: 1 }, {});
+  await db.collection('payExtras').add({ key: 'robfield', coach: 'Rob Field', date: '2026-11-12', label: 'Shifts', hours: 20, amount: 0, status: 'approved', cls: 'maintenance' });
+  d = await P2.period(db, own, { from: '2026-11-01', to: '2026-11-15' }); const rob = d.rows.find((r) => r.name === 'Rob Field'); s = d.rows.find((r) => r.name === 'Sal Ary');
+  assert.equal(rob.total, 400); assert.equal(rob.toPay, 0); assert.equal(rob.status, 'through'); assert.equal(rob.via, 'Sal Ary'); assert.equal(s.pass.hours, 8); assert.equal(s.pass.gross, 560); assert.equal(s.toPay, 2500 + 560);
+  /* the QuickBooks sheet: one row per person and class */
+  const csv = P2.csv(d).split('\n'); assert.equal(csv[0], 'Period,Coach,Payee / QB Vendor,Pay Method,QB Account,QB Class,Hours,Hourly / Salary,Private Pay,Extras,Total to Pay,Notes');
+  assert.ok(csv.some((l) => l.includes('"Quinn Vega","QV LLC","Gusto 1099","5010","Full Day"'))); assert.ok(csv.some((l) => l.includes('"Rob Field"') && l.includes('Paid through Sal Ary') && /,0,"/.test(l))); assert.ok(!csv.some((l) => l.includes('Olive Owner')));
+  /* the lock: not before the period is over; once locked, later changes do not move it */
+  P2._today(() => '2026-11-15'); await assert.rejects(() => P2.lock(db, own, { from: '2026-11-01', to: '2026-11-15' }), /not over/); P2._today(() => '2026-11-20');
+  const locked = await P2.lock(db, own, { from: '2026-11-01', to: '2026-11-15' }); assert.equal(locked.locked, true); const was = locked.totals.toPay;
+  await PP.save(db, own, { profile: { key: 'quinn', name: 'Quinn Vega', payType: 'hourly', hourly: [{ position: 'fullday', rate: 99 }], payout: { method: 'gusto_1099', qbAccount: '5010' } } });
+  const after = await P2.period(db, own, { from: '2026-11-01', to: '2026-11-15' }); assert.equal(after.locked, true); assert.equal(after.totals.toPay, was, 'a later rate edit does not rewrite a paid period');
+  await assert.rejects(() => P2.lock(db, own, { from: '2026-11-01', to: '2026-11-15' }), /already/);
+  await assert.rejects(() => P2.checkin(db, { email: 'c@x.com', keys: ['Quinn'] }, { date: '2026-11-10', start: 13, mark: 'in' }), /already marked paid/);
+  /* a coach marks their own lesson, not somebody else's; closed days carry no academy hours */
+  assert.equal((await P2.checkin(db, { email: 'c@x.com', keys: ['Quinn'] }, { date: '2026-11-18', start: 13, mark: 'in' })).mark, 'in');
+  await assert.rejects(() => P2.checkin(db, { email: 'z@x.com', keys: ['Zed'] }, { coach: 'quinn', date: '2026-11-18', start: 13, mark: 'in' }), /their own/);
+  assert.deepEqual(P2.academySplit([{ coach: 'Quinn', group: 'ft', enroll: { time: '9:00 AM - 12:00 PM' } }], 'quinn', {}, '2026-12-25'), {}); assert.deepEqual(P2.academySplit([{ coach: 'Quinn', group: 'ft', enroll: { time: '9:00 AM - 12:00 PM' } }], 'quinn', {}, '2026-12-22'), {});
+  assert.equal(P2.kindOf('2026-11-01', '2026-11-15'), 'a'); assert.equal(P2.kindOf('2026-11-16', '2026-11-30'), 'b'); assert.equal(P2.kindOf('2026-11-01', '2026-11-30'), 'm'); assert.equal(P2.kindOf('2026-11-03', '2026-11-20'), 'x');
+  P2._today(); const a = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8'); assert.ok(a.includes('function pay2Mount(app)') && a.includes('data-hr="${esc(x.id)}" min="0" step="0.01"'));
+  const pt2 = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); assert.ok(pt2.includes('function pvMarkHTML(d, x, it)') && pt2.includes("api('private/checkin'"));
+});
+
+test('F-153: what families asked is shown clean, and a team ticket is not a family question', async () => {
+  const B = require('../lib/brain');
+  assert.equal(B.tidyQ('Is 10 &amp; Under on? Samuel\\\'s class'), "Is 10 & Under on? Samuel's class"); assert.equal(B.tidyQ('Can we move it? [Context for you, not from them: a current client] Thanks'), 'Can we move it? Thanks');
+  assert.equal(B.isInternal('APPROVE OLIVIA HANDOFF WORDING (S-51)?'), true); assert.equal(B.isInternal('[Context for you, not from them: x]'), true); assert.equal(B.isInternal('Do you have camps in January?'), false);
+  const ix = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8'); assert.ok(ix.includes('Flags of the last 30 days, newest first'));
+});
