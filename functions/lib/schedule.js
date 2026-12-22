@@ -194,10 +194,13 @@ async function rentSlots(db, who, body) {
   if (!isDate(date) || date < today || date > CAL.addDays(today, r.aheadDays)) throw S.err(400, 'date', `A court is reserved up to ${r.aheadDays} days ahead.`);
   const now = CC.nowET(); const start = Number(body.start);
   if (Number.isFinite(start) && body.start !== '' && body.start != null) return { date, dur, start, courts: await COURTS.free(db, date, start, dur, 'tennis') };
+  /* F-147 (Dec 21, 2026): a court is not rented on a day the academy is closed, and on a half day only until the hour the day ends
+     (both from the rules file, the same as private lessons). */
+  const dk = CC.dayKind(date); if (dk.closed) return { date, dur, slots: [], note: 'The academy is closed that day.', rules: { aheadDays: r.aheadDays, maxMin: r.maxMin } };
   const state = (await db.doc('backend/state').get()); const st = state.exists ? (state.data() || {}) : {}; const slots = [];
   if (Array.isArray(st.blocks)) { const held = new Set((await COURTS.holdsOn(db, date)).map((x) => x.court + '|' + x.h));
-    for (let h = COURTS.OPEN_H; h + dur / 60 <= COURTS.END_H + 1e-9; h += 0.5) { if (date === now.date && h < now.h - 1e-9) continue; const n = COURTS.freeCourts(st, held, date, h, dur / 60, 'tennis').length; if (n) slots.push({ start: h, label: fmtT(h), free: n }); } }
-  return { date, dur, slots, rules: { aheadDays: r.aheadDays, maxMin: r.maxMin } };
+    for (let h = COURTS.OPEN_H; h + dur / 60 <= COURTS.END_H + 1e-9; h += 0.5) { if (date === now.date && h < now.h - 1e-9) continue; if (dk.until != null && h + dur / 60 > dk.until + 1e-9) continue; const n = COURTS.freeCourts(st, held, date, h, dur / 60, 'tennis').length; if (n) slots.push({ start: h, label: fmtT(h), free: n }); } }
+  return Object.assign({ date, dur, slots, rules: { aheadDays: r.aheadDays, maxMin: r.maxMin } }, dk.until != null ? { note: 'Half day: courts until ' + fmtT(dk.until) + '.' } : {});
 }
 async function rentMine(db, email, today) {
   const out = []; try { const snap = await db.collection('rentals').where('email', '==', email).get();
@@ -236,6 +239,7 @@ async function rentBook(db, who, body, deps) {
   await rentSweep(db); const r = await rentRules(db); const today = CAL.todayET(); const now = CC.nowET(); const date = String(body.date || ''); const start = Number(body.start); const dur = rentDur(body.dur, r);
   if (!isDate(date) || date < today || date > CAL.addDays(today, r.aheadDays) || !Number.isFinite(start)) throw S.err(400, 'slot', 'Pick a day and a time.');
   if (date === now.date && start < now.h - 1e-9) throw S.err(400, 'past', 'That time has already started. Pick the next one.');
+  { const dk = CC.dayKind(date); if (dk.closed) throw S.err(400, 'closed', 'The academy is closed that day.'); if (dk.until != null && start + dur / 60 > dk.until + 1e-9) throw S.err(400, 'halfday', 'That is a half day: courts until ' + fmtT(dk.until) + '. Pick an earlier time.'); }
   const court = S.clean(body.court, 4); const c = COURTS.byId(court); if (!c || c.kind !== 'tennis') throw S.err(400, 'court', 'Pick a court.');
   const email = String(who.email || '').toLowerCase(); const mine = (await rentMine(db, email, today)).filter((x) => x.date === date);
   if (mine.length >= r.perDay) throw S.err(400, 'limit', r.perDay === 1 ? 'You already have a court that day. Cancel it first to pick another time.' : `That is the limit of ${r.perDay} courts in one day.`);
@@ -345,7 +349,7 @@ async function rainSessions(db, date) {
   /* a plan with no hours of its own takes its program's (the staff test: 4:00 to 5:00 PM), so its session can get a rain call too */
   const CAT = require('./catalog'); const norm = (t) => { const m = /^(\d{1,2}:\d{2})\s*(AM|PM)?\s*[–-]\s*(\d{1,2}:\d{2})\s*(AM|PM)$/i.exec(String(t || '').trim()); return m ? `${m[1]} ${(m[2] || m[4]).toUpperCase()}-${m[3]} ${m[4].toUpperCase()}` : String(t || ''); };
   const roster = (await CC.roster(db)).map((p) => { const en = p.enroll || {}; if ((en.pbp && en.pbp.time) || en.time || !en.program) return p; const pr = CAT.program(en.program); return pr && pr.time ? Object.assign({}, p, { enroll: Object.assign({}, en, { time: norm(pr.time), programName: en.programName || pr.short }) }) : p; });
-  const list = sessionsOn(roster, date).map((x) => ({ key: `${x.start}-${x.end}-${x.label}`.replace(/[^A-Za-z0-9.-]/g, '_'), label: x.label, from: fmtT(x.start), to: fmtT(x.end), start: x.start, end: x.end, n: x.n, players: x.players }));
+  const list = sessionsOn(roster, date).map((x) => ({ key: `${x.start}-${x.end}-${x.raw || x.label}`.replace(/[^A-Za-z0-9.-]/g, '_'), label: x.label, from: fmtT(x.start), to: fmtT(x.end), start: x.start, end: x.end, n: x.n, players: x.players }));
   let calls = []; try { calls = (await db.collection('rainCalls').where('date', '==', date).get()).docs.map((d) => d.data() || {}); } catch (e) { calls = []; }
   return { date, sessions: list.map((x) => { const c = calls.find((k) => k.key === x.key); return { key: x.key, label: x.label, from: x.from, to: x.to, n: x.n, called: c ? { outcome: c.outcome, words: RAIN_OUT[c.outcome] || '', by: c.byName || '', at: c.at, credits: c.credits || 0, everyDay: c.everyDay || 0 } : null }; }), _full: list };
 }
@@ -379,6 +383,9 @@ async function rainCall(db, who, body, deps) {
 /* ── the academy's courts, worked out from who is enrolled ── */
 /* The sessions of a day: the players who train that weekday, grouped by their hours. Mornings and the 2 pm session play two to a
    court; after school starts at two and may go up to four when courts are short; 10 and under play four to a court. */
+/* F-138 (Dec 21, 2026): a program's name carries the term it was first sold in ("Full Time Program | Fall 2026"). On a roster that reads as
+   the wrong term from January on, so the session is named without it. The session's key keeps the full name, so marks already saved stay attached. */
+function plainName(n) { return String(n || '').replace(/\s*\|\s*(Fall|Spring|Summer|Winter)\s+20\d\d\s*$/i, '').trim() || String(n || ''); }
 function sessionsOn(players, date) {
   const w = DOW3[CAL.dow(date)]; const by = new Map();
   for (const p of players) {
@@ -391,7 +398,7 @@ function sessionsOn(players, date) {
     rs.forEach((r) => { const k = (u10 ? 'u10' : 'reg') + '|' + r[0] + '|' + r[1]; if (!by.has(k)) by.set(k, { u10, start: r[0], end: r[1], players: [], progs: new Map() }); const s = by.get(k); s.players.push({ id: p.id, name: p.name || '' }); if (prog) s.progs.set(prog, (s.progs.get(prog) || 0) + 1); });
   }
   return Array.from(by.values()).map((s) => { const top = Array.from(s.progs.entries()).sort((a, b) => b[1] - a[1])[0]; const per = s.u10 ? 4 : 2; const max = s.u10 || s.start >= 15 ? 4 : 2;
-    return { label: s.u10 ? '10 and under' : (top ? top[0] : s.start < 12 ? 'Morning session' : s.start < 15 ? 'Afternoon session' : 'After school'), start: s.start, end: s.end, n: s.players.length, players: s.players, per, max, want: Math.ceil(s.players.length / per), least: Math.ceil(s.players.length / max) }; })
+    return { label: s.u10 ? '10 and under' : (top ? plainName(top[0]) : s.start < 12 ? 'Morning session' : s.start < 15 ? 'Afternoon session' : 'After school'), start: s.start, end: s.end, n: s.players.length, players: s.players, per, max, want: Math.ceil(s.players.length / per), least: Math.ceil(s.players.length / max), raw: s.u10 ? '' : (top ? top[0] : '') }; })
     .sort((a, b) => a.start - b.start || b.n - a.n);
 }
 /* the half hours a session touches: 7:45 to 9:45 takes 7:30 to 10:00 */

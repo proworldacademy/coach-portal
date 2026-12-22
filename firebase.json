@@ -36,6 +36,10 @@
     ],
     "cleanUrls": true,
     "trailingSlash": false,
+    "redirects": [
+      { "source": "/admin", "destination": "/backend", "type": 302 },
+      { "source": "/admin/**", "destination": "/backend", "type": 302 }
+    ],
     "rewrites": [
       {
         "source": "/api/**",

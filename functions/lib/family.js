@@ -887,7 +887,7 @@ async function account(db, who, body, players) {
    Both are OFF by default: until an owner turns one on, that family keeps being billed where it is today and the app charges nothing.
    settings/billing.inApp = { programs: { <program id>: true }, families: { <e-mail>: true } }; `invite` has the same shape. */
 async function inAppSettings(db) { try { const x = await db.doc('settings/billing').get(); const d = x.exists ? (x.data() || {}) : {}; const sh = (o) => ({ programs: Object.assign({}, (o || {}).programs), families: Object.assign({}, (o || {}).families) }); return { inApp: sh(d.inApp), invite: sh(d.invite) }; } catch (e) { return { inApp: { programs: {}, families: {} }, invite: { programs: {}, families: {} } }; } }
-function programIdOf(p) { const en = p.enroll || {}; if (en.program) return en.program; const nm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(); const pr = CAT.PROGRAMS.find((x) => nm(x.name) === nm(en.programName)); return pr ? pr.id : ''; }
+function programIdOf(p) { const en = p.enroll || {}; if (en.program) return en.program; const nm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(); const pr = CAT.PROGRAMS.find((x) => nm(x.name) === nm(en.programName) || (Array.isArray(x.aka) && x.aka.some((k) => nm(k) === nm(en.programName)))); return pr ? pr.id : ''; }
 function billedInApp(set, p, email) { const s = (set && set.inApp) || { programs: {}, families: {} }; return s.families[String(email || '').toLowerCase()] === true || s.programs[programIdOf(p)] === true; }
 function renewOf(p, today) {
   const en = p.enroll || {}; if (!en.pbp || en.subscription) return null;

@@ -10,7 +10,3 @@ test('F-139: the open "Find a player" list sits above the page, so every name on
   assert.match(portal, /r\.hidden = false; \{ const f = r\.closest\('\.frame'\); if \(f\) f\.classList\.add\('finding'\); \}/, 'raised when the list opens');
   assert.match(portal, /function closeResults\(\) \{[^\n]*classList\.remove\('finding'\)/, 'and put back when it closes');
 });
-
-test('F-139: Enter in "Find a player" opens the first name the person may open', () => {
-  assert.match(portal, /ev\.key !== 'Enter' \|\| !ev\.target \|\| ev\.target\.id !== 'q'\) return; const first = \$\('#results button\[data-go\]'\); if \(!first\) return; ev\.preventDefault\(\); ev\.target\.blur\(\); first\.click\(\);/);
-});

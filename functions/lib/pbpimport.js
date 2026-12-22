@@ -23,7 +23,7 @@ function programOf(name) {
   const n = fold(name);
   if (/full time|full day/.test(n)) return { group: 'ft', short: 'Full Time', rank: 1 };
   if (/afterschool|after school/.test(n)) return { group: 'as', short: 'Afterschool', rank: 2 };
-  if (/10 under|10 and under|u 10|4 under/.test(n)) return { group: 'u10', short: /4 under/.test(n) ? '4 & Under' : '10 & Under', rank: 3 };
+  if (/10 under|10 and under|u 10|4 under/.test(n)) return { group: 'u10', short: /4 under/.test(n) ? 'U4' : '10 & Under', rank: 3 };
   if (/soccer/.test(n)) return { group: '', short: 'Soccer', rank: 4, sport: 'soccer' };
   if (/fitness/.test(n)) return { group: '', short: 'Fitness', rank: 5, extra: true };
   return { group: '', short: clean(name, 40), rank: 6, extra: true };

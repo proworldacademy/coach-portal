@@ -466,6 +466,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         if (route.endsWith('/courts')) return send(res, 200, await COACHCAL.familyCourts(ctx.db, who, b, players));
         const out = route.endsWith('/slots') ? await COACHCAL.familySlots(ctx.db, who, b, players) : route.endsWith('/book') ? await COACHCAL.familyBook(ctx.db, who, b, players, deps) : await COACHCAL.familyCancel(ctx.db, who, b, players, deps);
         if (!route.endsWith('/slots')) logger.info('family private ' + route.slice(21), { by: who.email, id: out.id || S.clean(b.id, 80) });
+        /* F-148 (Dec 21, 2026): a day the academy is closed says so, not 'No open time that day' */
+        if (route.endsWith('/slots') && out && typeof out === 'object') { try { const dk = COACHCAL.dayKind(S.clean(b.date, 12)); if (dk.closed) out.closed = true; else if (dk.until != null) out.halfUntil = dk.until; } catch (e) { /* the times as they are */ } }
         return send(res, 200, out);
       }
       // notifications on a parent's phone (Nov 19, 2026): the same subscriptions the team has, kept under the parent's e-mail
