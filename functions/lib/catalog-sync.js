@@ -10,13 +10,13 @@ const S = require('./stripe');
 
 /* What families read under each product name (Checkout, invoices, receipts) — no internal notes. */
 const DESCRIPTIONS = {
-  prod_VSwdkFe4BriwDa: 'Full day program · Aug 10 – Dec 18, 2026.',
-  prod_VSweKxrlHVGGqf: 'Afterschool program · Aug 10 – Dec 18, 2026.',
-  prod_VSwfSjJ9qNDzc9: '10 & under · Aug 10 – Dec 19, 2026.',
-  prod_VSwfrBU79qetLs: '10 & under · Aug 10 – Dec 19, 2026.',
-  prod_VSwgYEOleDHEs3: 'ProWorld TOTS, ages 2–4 · Aug 12 – Dec 19, 2026.',
-  prod_VSwgIlb17cIxza: 'Fitness · Aug 10 – Dec 18, 2026.',
-  prod_VSwhdbxWJc3MMh: 'Soccer · Aug 11 – Dec 19, 2026.',
+  prod_VSwdkFe4BriwDa: 'Full day program · tennis, fitness and mental training.',
+  prod_VSweKxrlHVGGqf: 'Afterschool program · tennis and fitness.',
+  prod_VSwfSjJ9qNDzc9: '10 & under · tennis.',
+  prod_VSwfrBU79qetLs: '10 & under · tennis.',
+  prod_VSwgYEOleDHEs3: 'U4, ages 2–4 · tennis.',
+  prod_VSwgIlb17cIxza: 'Fitness sessions.',
+  prod_VSwhdbxWJc3MMh: 'Soccer.',
   prod_VSwh6EJ8SieFMo: 'Thanksgiving week camp, ages 13+ · Nov 23–27, 2026 (no camp Thu Nov 26). Half day 9–12, full day 9–3.',
   prod_VSwi9IRjxaAEH7: 'Thanksgiving week camp, ages 10–12 · Nov 23–27, 2026 (no camp Thu Nov 26). Half day 9–12, full day 9–3.',
   prod_VSwjnorEwHU1r8: 'Thanksgiving week camp, 10 & under · Nov 23–27, 2026. Half day, full day and Saturday drop-in.',
@@ -44,13 +44,16 @@ const STATEMENT = { fulltime: 'PROWORLD FULL TIME', afterschool: 'PROWORLD AFTER
 function expectedProducts() {
   const out = [];
   const names = {};
-  for (const p of CAT.PROGRAMS) if (!p.alias) names[p.product] = p.name;   // a program that borrows another's product (ITF Pro) does not rename it
+  /* F-149 (Dec 21, 2026): what a family reads on the payment page is the program's name as the app shows it, with no past season in
+     it ('Afterschool', not 'Afterschool | Fall 2026'). Only these program products and their start-month products are renamed. */
+  const title = {};
+  for (const p of CAT.PROGRAMS) if (!p.alias) { names[p.product] = p.name; title[p.product] = CAT.display(p.name); }   // a program that borrows another's product (ITF Pro) does not rename it
   for (const c of CAT.CAMPS) names[c.product] = c.name;
   for (const [tier, t] of Object.entries(CAT.LESSON_TIERS)) names[t.product] = tier === 'Sparring' ? 'Sparring — 1 hour' : (tier.startsWith('FITNESS') ? 'Fitness Session — ' : tier.startsWith('SOCCER') ? 'Soccer Private — ' : 'Private Lesson — ') + tier;
   names.pw_tester_program = 'Tester Program — staff test';
   names.prod_VSwr73HB9EzSHx = 'Lesson Packages'; names.prod_VSwtDH5VO3FYSZ = 'Court Reservation'; names.prod_VSwuLdnecvHOo2 = 'Monthly Court Rentals (membership)';
-  for (const [id, description] of Object.entries(DESCRIPTIONS)) out.push({ id, name: names[id] || id, description, create: false });
-  for (const p of CAT.PROGRAMS) if (p.firstMonth && !p.alias) out.push({ id: p.firstMonth, name: `${p.name} — start month (prorated by training days)`, description: FIRST_MONTH_DESCRIPTION, create: true, statement: STATEMENT[p.id] || 'PROWORLD', metadata: { kind: 'first_month', program: p.id, source: 'proworld-backend' } });
+  for (const [id, description] of Object.entries(DESCRIPTIONS)) out.push({ id, name: title[id] || names[id] || id, description, create: false, ...(title[id] ? { title: title[id] } : {}) });
+  for (const p of CAT.PROGRAMS) if (p.firstMonth && !p.alias) out.push({ id: p.firstMonth, name: `${CAT.display(p.name)} — start month (prorated by training days)`, title: `${CAT.display(p.name)} — start month (prorated by training days)`, description: FIRST_MONTH_DESCRIPTION, create: true, statement: STATEMENT[p.id] || 'PROWORLD', metadata: { kind: 'first_month', program: p.id, source: 'proworld-backend' } });
   return out;
 }
 
@@ -77,7 +80,8 @@ async function checkCatalog(stripe) {
     const p = have[e.id];
     if (!p) { products.missing.push({ id: e.id, name: e.name, create: e.create }); continue; }
     if (p.active === false) { products.archived.push({ id: e.id, name: e.name }); continue; }
-    if (text(p.description) !== e.description) products.stale.push({ id: e.id, name: e.name, from: text(p.description), to: e.description });
+    const rename = e.title && p.name !== e.title;
+    if (text(p.description) !== e.description || rename) products.stale.push({ id: e.id, name: e.name, from: text(p.description), to: e.description, ...(rename ? { nameFrom: p.name, nameTo: e.title } : {}) });
     else products.ok++;
   }
   const prices = { expected: 0, ok: 0, missing: [], mismatched: [] };
@@ -117,8 +121,8 @@ async function syncCatalog(stripe, log) {
     done.created.push(e.id); log(`created ${e.id} (${e.name})`);
   }
   for (const s of before.products.stale) {
-    await stripe.products.update(s.id, { description: s.to });
-    done.updated.push(s.id); log(`description: ${s.name}`);
+    await stripe.products.update(s.id, Object.assign({ description: s.to }, s.nameTo ? { name: s.nameTo } : {}));
+    done.updated.push(s.id); log(`${s.nameTo ? 'name and description' : 'description'}: ${s.name}`);
   }
   done.portal = await S.portalConfiguration(stripe);
   const after = await checkCatalog(stripe);
