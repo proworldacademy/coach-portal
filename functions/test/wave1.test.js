@@ -816,3 +816,11 @@ test('People & access (owner, Dec 21): the table header locks while the list scr
   assert.ok(body.indexOf('ownerArm !== arm') < body.indexOf('owner: true'), 'Owner is written only after the second choice'); assert.ok(body.includes('if (s.owner === true) data.owner = false;'));
   const rules = fs.readFileSync(path.join(__dirname, '..', '..', 'firestore.rules'), 'utf8'); assert.ok(rules.includes("request.resource.data.get('owner', false) != true"), 'the database still lets only an owner write Owner');
 });
+
+test('Admin batch 14 (F-135 to F-138): Privates never sits on Loading, no price before a coach, one "unpaid", kinds in words, one row per payment, Attendance wording, the current term', () => {
+  const a = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
+  for (const s of ["setTimeout(()=>no(new Error('timeout')),15000)", 'id="pv-uploading"', "console.error('privates: the list arrived but the screen did not redraw',e)", 'The price shows once a coach is picked.', "document.body.appendChild(m);return b}", "function invKind(k)", "late_fee:'Late fee'", "s.status!=='unpaid'?' <span class=\"pill warn\">unpaid '", "placed on a court · not posted yet", "const seen=new Set();const one=rows.filter(r=>{if(!r.ref)return true;", "document.addEventListener('visibilitychange',check)"]) assert.ok(a.includes(s), s);
+  assert.ok(!a.includes("const SEMESTER={label:'Fall 2026',end:'Dec 18'"), 'the term is not typed by hand'); assert.ok(!/· \$\{esc\(i\.kind\)\}<\/div>/.test(a), 'no raw kind in the unpaid list');
+  const p = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); assert.ok(p.includes("' · <br>' + lines.join(' · <br>')")); assert.ok(p.includes('still to write</li>'));
+  const H = fs.readFileSync(path.join(__dirname, '..', 'lib', 'health.js'), 'utf8'); assert.ok(H.includes('staffAsPlayers')); assert.ok(H.includes('coachNames'));
+});

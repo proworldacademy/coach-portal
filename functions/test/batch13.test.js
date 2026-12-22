@@ -12,7 +12,7 @@ test('F-109: asking which courts are held is a read, it writes nothing in the Ac
 
 test('F-110: Admin, Privates, Upcoming says "loading" or "did not load", and "No privates booked yet." only once the list is here', () => {
   assert.match(html, /FAMPV_ST==='failed'\?'<p class="muted" id="pv-upfail">The privates booked by families did not load\./);
-  assert.match(html, /FAMPV_ST==='ok'\?'<p class="muted">No privates booked yet\.<\/p>':'<p class="muted">Loading the privates booked by families…<\/p>'/);
+  assert.match(html, /FAMPV_ST==='ok'\?'<p class="muted">No privates booked yet\.<\/p>':'<p class="muted" id="pv-uploading">Loading the privates booked by families…<\/p>'/);
   assert.match(html, /if\(FAMPV_ST==='loading'\)\{if\(then\)FAMPV_WAIT\.push\(then\);return\}/, 'a screen that asks during a fetch is redrawn when it lands');
 });
 
