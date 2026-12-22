@@ -379,9 +379,10 @@ test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by P
   const out = await SYNC.syncCatalog(stripe, (l) => lines.push(l));
   assert.equal(out.done.created.length, 6); assert.equal(out.done.updated.length, 25); assert.ok(out.done.portal);
   const made = stripe._db.products.pw_firstmonth_afterschool;
-  assert.equal(made.name, 'Afterschool | Fall 2026 — start month (prorated by training days)');
+  assert.equal(made.name, 'Afterschool — start month (prorated by training days)');   // F-149: no past season on the payment page
   assert.equal(made.statement_descriptor, 'PROWORLD AFTERSCHOOL'); assert.equal(made.metadata.kind, 'first_month');
-  assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.description, 'Afterschool program · Aug 10 – Dec 18, 2026.');
+  assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.description, 'Afterschool program · tennis and fitness.');
+  assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.name, 'Afterschool'); assert.equal(stripe._db.products.prod_VSwfrBU79qetLs.name, 'U8');   // F-149: the program products are renamed by the sync, nothing else
   assert.ok(!stripe._calls.some((c) => /^prices\.(create|update)/.test(c.name)), 'prices are never written');
   assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 31); assert.equal(out.after.prices.ok, 156);
   // a second sync changes nothing
