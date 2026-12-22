@@ -3,6 +3,12 @@ const test = require('node:test'); const assert = require('node:assert/strict');
 const SCH = require('../lib/schedule'); const C = require('../lib/coachcal'); const COURTS = require('../lib/courts');
 const { fakeDb } = require('./fake-db');
 
+/* Dec 22, 2026: the court tests below book "in two days" on the real clock, and from Dec 22 to Dec 30 that day is Dec 24, 25, 31 or
+   Jan 1: closed or a half day, so four tests failed and no merge could publish that week. Every test here runs with no holiday on
+   the list, except the test of the holiday rule itself (F-147), which reads the real list. */
+const HOL = (() => { const R = require('../lib/calendar').RULES; return { R, closed: R.academy_closed, half: R.half_days }; })();
+test.beforeEach((t) => { const real = /^F-147/.test(t.name); HOL.R.academy_closed = real ? HOL.closed : { dates: [] }; HOL.R.half_days = real ? HOL.half : { days: [] }; });
+
 /* The rest of the one schedule (Nov 20, 2026). Invented people; a Monday far ahead. */
 const DAY = '2027-03-01'; const NOW = Date.parse('2027-02-01T15:00:00Z');
 const kid = (i, coach, time, prog, days) => ({ name: 'Kid ' + i, coach, status: 'active', enroll: { days: days || ['Mon'], programName: prog, pbp: { time } } });

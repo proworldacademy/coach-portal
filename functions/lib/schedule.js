@@ -392,9 +392,19 @@ function plainName(n) { return String(n || '').replace(/\s*\|\s*(Fall|Spring|Sum
    with no number set it is 2, and 4 for 10 and under, as before. Ten players at 2 a court is 5 courts. */
 const perOf = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 8 ? n : 0; };
 async function perCourtRules(db) { const out = {}; try { const s = await db.collection('groups').get(); s.docs.forEach((d) => { const n = perOf((d.data() || {}).perCourt); if (n) out[d.id] = n; }); } catch (e) { /* the usual numbers */ } return out; }
+/* A day with no program sessions (F-165, Dec 22, 2026: the coach's roster listed the Full Time players on Dec 21, inside the winter
+   break, while Admin, Attendance said 0 expected). Inside a break, or on a day the academy is shut, the weekly program hours do not
+   run; a plan whose name says camp stays, as on the Courts page. The dates are the ones in billing-rules.json. */
+function dayOff(date) {
+  const R = CAL.RULES || {}; if (!isDate(date)) return null;
+  if (((R.academy_closed && R.academy_closed.dates) || []).includes(date) || (R.closed_days || []).includes(date)) return { closed: true, label: 'The academy is closed', note: 'The academy is closed today.' };
+  const b = (R.breaks || []).find((x) => date >= x.from && date <= x.to);
+  return b ? { closed: false, label: b.label, note: `${b.label}: no program sessions today. Camps and privates only.` } : null;
+}
 function sessionsOn(players, date, rules) {
-  const w = DOW3[CAL.dow(date)]; const by = new Map();
+  const w = DOW3[CAL.dow(date)]; const by = new Map(); const off = dayOff(date);
   for (const p of players) {
+    if (off && (off.closed || !/camp/i.test(String(((p.enroll || {}).programName) || ((p.enroll || {}).programShort) || ((p.enroll || {}).program) || '')))) continue;
     const en = p.enroll || {}; let rs = CC.ranges((en.pbp && en.pbp.time) || en.time || ''); if (!rs.length) continue;
     let days = (Array.isArray(en.days) ? en.days : []).map((d) => String(d).slice(0, 3).toLowerCase()).filter((d) => DOW3.includes(d)); if (!days.length) days = ['mon', 'tue', 'wed', 'thu', 'fri'];
     if (!days.includes(w)) continue;
@@ -468,5 +478,5 @@ async function nightly(db, log) {
 async function planAuto(db, who, body) { if (!who.owner) throw S.err(403, 'owner', 'Only an owner switches the nightly plan.'); await db.doc('settings/courtPlan').set({ auto: body.on === true, by: who.email, at: CLOCK() }, { merge: true }); return { ok: true, auto: body.on === true }; }
 async function planState(db) { try { const s = await db.doc('settings/courtPlan').get(); return { auto: !!(s.exists && (s.data() || {}).auto === true) }; } catch (e) { return { auto: false }; } }
 
-module.exports = { sessionsOn, perCourtRules, calLink, rainSessions, rainCall, RAIN_OUT, scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentKey, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
+module.exports = { sessionsOn, dayOff, perCourtRules, calLink, rainSessions, rainCall, RAIN_OUT, scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentKey, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
   _clock: (f) => { CLOCK = f || (() => Date.now()); } };

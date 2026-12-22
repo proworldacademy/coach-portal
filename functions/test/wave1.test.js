@@ -978,3 +978,17 @@ test('F-153: what families asked is shown clean, and a team ticket is not a fami
   assert.equal(B.isInternal('APPROVE OLIVIA HANDOFF WORDING (S-51)?'), true); assert.equal(B.isInternal('[Context for you, not from them: x]'), true); assert.equal(B.isInternal('Do you have camps in January?'), false);
   const ix = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8'); assert.ok(ix.includes('Flags of the last 30 days, newest first'));
 });
+
+test('F-165 (Dec 22, 2026): inside a break or on a closed day the coach roster has no program session; a camp stays; a normal day is as before', async () => {
+  const SCH = require('../lib/schedule'); const ATT = require('../lib/attend'); const { fakeDb } = require('./fake-db');
+  const kids = [{ id: 'a', name: 'Ann Example', enroll: { programName: 'Full Time Program', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], time: '8:00 AM-12:00 PM' } }, { id: 'b', name: 'Ben Example', enroll: { programName: 'Winter Camp U-13', days: ['Mon', 'Tue', 'Wed', 'Thu'], time: '9:00 AM-12:00 PM' } }];
+  assert.equal(SCH.dayOff('2027-01-11'), null); assert.equal(SCH.sessionsOn(kids, '2027-01-11').length, 2);
+  const brk = SCH.sessionsOn(kids, '2026-12-22'); assert.equal(brk.length, 1); assert.deepEqual(brk[0].players.map((p) => p.id), ['b']);
+  assert.match(SCH.dayOff('2026-12-22').note, /^Winter break: no program sessions today\. Camps and privates only\.$/);
+  assert.equal(SCH.sessionsOn(kids, '2026-12-25').length, 0); assert.equal(SCH.dayOff('2026-12-25').closed, true);
+  require('../lib/coachcal')._reset();
+  const db = fakeDb({ 'players/a': Object.assign({ status: 'active', coach: 'Nico' }, kids[0]) }); const owner = { email: 'own@example.test', name: 'Olive Owner', keys: ['olive'], owner: true, admin: true, director: true };
+  const off = await ATT.roster(db, owner, { date: '2026-12-22' }); assert.equal(off.sessions.length, 0); assert.match(off.off, /Winter break/);
+  const on = await ATT.roster(db, owner, { date: '2027-01-11' }); assert.equal(on.sessions.length, 1); assert.equal(on.off, undefined);
+  const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); assert.match(page, /d\.off \? esc\(d\.off\) : 'No session with your players today\.'/);
+});
