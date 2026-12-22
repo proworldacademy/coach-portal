@@ -174,7 +174,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
   try {
     await PRICEEDIT.load(ctx.db);   // the owners' price changes, laid over the catalog (Dec 22, 2026)
     if (route === 'GET /health') return send(res, 200, { ok: true, mode: mode(key), today: CAL.todayET(), rules: CAL.RULES.version });
-    if (route === 'GET /catalog') return send(res, 200, Object.assign({ mode: mode(key), rules: { version: CAL.RULES.version, bill_day: CAL.RULES.bill_day, late: CAL.RULES.late_policy, terms: CAL.RULES.terms, breaks: CAL.RULES.breaks } }, CAT.publicCatalog(CAL.todayET())));
+    if (route === 'GET /catalog') return send(res, 200, Object.assign({ mode: mode(key), rules: { version: CAL.RULES.version, bill_day: CAL.RULES.bill_day, late: CAL.RULES.late_policy, terms: CAL.RULES.terms, breaks: CAL.RULES.breaks } }, CAT.publicCatalog(CAL.todayET(), CAL.firstCampDay())));
     // A parent signs in with six digits sent to their e-mail (lib/signin.js) — the sign-in that works inside the App Store app.
     /* Open sign-up (Nov 21, 2026): a profile without a child. The page then asks for the six-digit code like any sign-in. */
     if (route === 'POST /family/signup') {

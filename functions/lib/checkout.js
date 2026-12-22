@@ -399,7 +399,7 @@ function campDaysOf(lines, body) {
   if (!withDays.length) return null;
   if (withDays.length > 1) throw S.err(400, 'days', 'Buy one camp option with days at a time. Nothing was charged.');
   let dates = null;
-  try { dates = CAT.campDaysPicked(withDays[0], body.campDays, body._today || CAL.todayET()); } catch (e) { throw S.err(400, 'days', e.message); }
+  try { dates = CAT.campDaysPicked(withDays[0], body.campDays, body._today || CAL.firstCampDay()); } catch (e) { throw S.err(400, 'days', e.message); }
   return dates ? { dates, words: dates.map(CAT.campDayLabel).join(', ') } : null;
 }
 async function createOneTimeSession(stripe, body, opts) {
