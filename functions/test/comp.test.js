@@ -53,8 +53,21 @@ test('the list: who is flagged, the waiting ones first, finished players left ou
 
 test('the Admin page: the control in the player popup, the tag, and an approved player is not billed when a list is posted', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
-  for (const s of ['<li><span>Free / guest / tryout</span>', "/api/admin/comp/set", "/api/admin/comp/decide", 'waiting for an owner', "if(compOk(p)){(recon.free=recon.free||[]).push(p.id);recon.ok++;continue}"]) assert.ok(html.includes(s), s);
+  for (const s of ['<li><span>Free / scholarship / guest / tryout</span>', "/api/admin/comp/set", "/api/admin/comp/decide", 'waiting for an owner', "if(compOk(p)){(recon.free=recon.free||[]).push(p.id);recon.ok++;continue}"]) assert.ok(html.includes(s), s);
   /* the free branch sits before any charge is added for that player */
   const post = html.slice(html.indexOf('function postSheet'), html.indexOf('function postSheet') + 1500);
   assert.ok(post.indexOf('if(compOk(p))') > 0 && post.indexOf('if(compOk(p))') < post.indexOf("if(p.plan==='flex')"));
+});
+
+test('Scholarship is its own mark beside Free; coaches see the label only once an owner approved it, next to the other labels, and never "unpaid"', async () => {
+  const ATT = require('../lib/attend'); const CAL = require('../lib/calendar'); const CC = require('../lib/coachcal'); CC._reset(); const day = '2027-01-12';
+  const kid = (name) => ({ name, status: 'active', group: 'as', coach: 'Quinn', enroll: { programName: 'Afterschool', time: '4:00 PM - 7:00 PM', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } });
+  const db = fakeDb({ 'players/a': kid('Ana'), 'players/b': kid('Ben'), 'players/c': kid('Cleo'), 'players/d': Object.assign(kid('Dan'), { invoiceOpen: true }), 'familyDays/x': { date: day, player: 'a', kind: 'makeup' } });
+  const own = { owner: true, email: 'o@x.com', name: 'Owner', role: 'owner', keys: [] }, desk = { admin: true, email: 'd@x.com', name: 'Desk', role: 'admin' };
+  assert.equal((await CP.set(db, own, { player: 'a', kind: 'scholarship' })).words, 'Scholarship'); await CP.set(db, own, { player: 'b', kind: 'free' });
+  assert.equal((await CP.set(db, desk, { player: 'c', kind: 'scholarship' })).status, 'needs_approval');
+  const read = async () => { CC._reset(); const s = (await ATT.roster(db, own, { date: day })).sessions[0]; return Object.fromEntries(s.players.map((p) => [p.id, p.flags || []])); };
+  let f = await read(); assert.deepEqual(f.a, ['SCHOLARSHIP']); assert.deepEqual(f.b, ['FREE']); assert.deepEqual(f.c, [], 'waiting for an owner: no label yet'); assert.deepEqual(f.d, []);
+  await CP.decide(db, own, { player: 'c', ok: true }); f = await read(); assert.deepEqual(f.c, ['SCHOLARSHIP']);
+  const pt = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); assert.ok(pt.includes('(p.flags || []).map') && !/p\.flag\b/.test(pt) && !/UNPAID/.test(pt)); void CAL;
 });
