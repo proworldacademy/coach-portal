@@ -584,7 +584,7 @@ let CALSEL='';let CHAT=null;let CALOPEN={};let PICK=null;let ADDP=false;
 const d3=(dt)=>DOW[dt.getDay()];
 function trainSet(p){return ((p.enroll&&p.enroll.days)||[]).map(d=>String(d).slice(0,3).toLowerCase()).filter(d=>DOW.includes(d))}
 function dayInfo(p,iso){const dt=new Date(iso+'T12:00:00');const w=d3(dt);const closed=(p.closed||[]).includes(iso);const tr=trainSet(p);const k=dayKind(p,iso);
-  const kind=k||(tr.includes(w)&&!closed?'train':'');const open=(p.openDays||[]).map(x=>String(x).toLowerCase()).includes(w)&&!closed;
+  const kind=k||(tr.includes(w)&&!closed&&!brkOf(iso)?'train':'');   /* Dec 21, 2026 (Lorenzo): a usual training weekday inside a school break is not a training day, so it is not lit */const open=(p.openDays||[]).map(x=>String(x).toLowerCase()).includes(w)&&!closed;
   return{iso,dt,kind,past:iso<me.today,open,pick:iso>=me.today&&(!!kind||open),noDays:!tr.length,flex:!!p.flex&&(p.sessions||[]).length>0}}
 let MKMODE=false;   // Nov 23, 2026: "Make up a session" first, then the calendar shows only the days that can take it
 const brkOf=(iso)=>(me.breaks||[]).find(b=>iso>=b.from&&iso<=b.to)||null;

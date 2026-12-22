@@ -207,7 +207,10 @@ const dowOf = (d) => DOW3[CAL.dow(d)];
 const cap3 = (d) => { const x = String(d || '').slice(0, 3).toLowerCase(); return x ? x[0].toUpperCase() + x.slice(1) : ''; };
 function trainDays(p) { const en = p.enroll || {}; return (Array.isArray(en.days) ? en.days : []).map(cap3).filter((d) => DOW3.includes(d)); }
 function openDays(p) { const en = p.enroll || {}; const prog = en.program ? CAT.program(en.program) : null; const d = prog && Array.isArray(prog.days) ? prog.days.map(cap3).filter((x) => DOW3.includes(x)) : []; return d.length ? d : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']; }
-const isOpen = (d) => { try { return CAL.isTrainingDay(d); } catch (e) { return true; } };
+/* Dec 21, 2026 (Lorenzo, Fix Log row 461): a Saturday is a training day for a program that runs on Saturdays, except in a school break,
+   outside the term or on a closed day. Before, no Saturday counted as open (so a Saturday could not be marked or made up) and a
+   Saturday inside a break was still lit on the family's calendar. Every use below also asks whether the program runs that weekday. */
+const isOpen = (d) => { try { if (CAL.dow(d) === 6) return CAL.inTerm(d) && !CAL.inBreak(d) && !((CAL.RULES.closed_days || []).includes(d)); return CAL.isTrainingDay(d); } catch (e) { return true; } };
 /* By the session (Nov 18, 2026 — management: "people that have the flex sessions should have the calendar open, and mark which
    sessions they are attending… the 7:45, the 9:45, the afterschool"). The sessions a player of each group can pick; the ids are
    the attendance board's own (backend SESSIONS), so a booked player is expected in that session and nowhere else. */
@@ -925,7 +928,7 @@ async function me(db, stripe, who, opts) {
     privates = (Array.isArray(list) ? list : []).filter((x) => x && mine.has(x.pid) && isDate(x.date) && x.date >= today).map((x) => ({ pid: x.pid, date: x.date, start: Number(x.start), time: Number.isFinite(Number(x.start)) ? hm(x.start) : '', coach: firstName(x.coach) })).sort((a, b) => CAL.cmp(a.date, b.date)); } catch (e) { privates = []; }
   const out = [];
   try { const own = await ownH(); own.forEach((o) => { if (!privates.some((x) => x.pid === o.pid && x.date === o.date && x.start === o.start)) privates.push(o); }); } catch (e) { /* the desk's privates still show */ }
-  const closed = []; for (let d = today, i = 0; i <= AHEAD; i++, d = CAL.addDays(d, 1)) { const w = CAL.dow(d); if (w && w < 6 && !isOpen(d)) closed.push(d); }   // weekdays with no training (a break): the calendar greys them
+  const closed = []; for (let d = today, i = 0; i <= AHEAD; i++, d = CAL.addDays(d, 1)) { const w = CAL.dow(d); if (w && !isOpen(d)) closed.push(d); }   // weekdays with no training (a break): the calendar greys them
   for (const p of players) {
     const en = p.enroll || {};
     const prog = en.program ? CAT.program(en.program) : null;
@@ -1031,4 +1034,4 @@ async function customRequest(db, body) {
   return { ok: true, id: ref.id };
 }
 
-module.exports = { inTimeToBook, weekFor, capacityOf, idsByParent, forgetParents, packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, packReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
+module.exports = { isOpenDay: isOpen, inTimeToBook, weekFor, capacityOf, idsByParent, forgetParents, packOf, weekReminders, inAppSettings, billedInApp, programIdOf, creditsOf, grantCredit, creditReminders, packReminders, countable, monthEndOf: (m) => monthEnd(m), enrollInfo, customRequest, account, accountOf, people, SESSION_MENU, requireFamily, findPlayers, attendance, reports, reportOf, billing, me, portal, request, days, daysOf, everyDay, creditFrom, inTimeToCancel, makeupsLeft, makeupMonths, breaksAhead, chat, message, coachesOf, REQUEST_KINDS, TITLES };
