@@ -19,6 +19,17 @@ async function all(iter, cap) { const out = []; for await (const x of iter) { ou
    so it is said in plain words and never retried here. */
 function needsAccess(e) { const t = String((e && (e.code || e.type)) || '') + ' ' + String((e && e.message) || ''); return (e && e.statusCode === 403) || /permission|restricted|does not have access/i.test(t); }
 
+/* the permission Stripe names in its refusal ("rak_payout_read"), and nothing else of the message: it can hold a part of the key */
+function needed(e) { return Array.from(new Set(String((e && e.message) || '').match(/\brak_[a-z_]+/g) || [])).join(', '); }
+
+/* put the payment or the refund back on each line, for the name and what was paid for. If Stripe does not answer, the money columns stand and the name stays blank */
+async function fillSources(stripe, lines, since) {
+  const by = {}; const q = { created: { gte: since }, limit: 100 };
+  try { for (const c of await all(stripe.charges.list(q), MAX_LINES)) by[c.id] = c; } catch (e) { /* names stay blank */ }
+  try { for (const x of await all(stripe.refunds.list(Object.assign({ expand: ['data.charge'] }, q)), MAX_LINES)) by[x.id] = x; } catch (e) { /* names stay blank */ }
+  for (const bt of lines) if (typeof bt.source === 'string' && by[bt.source]) bt.source = by[bt.source];
+}
+
 /* one row of the sheet from one balance transaction; `payouts` maps a transaction id to its payout */
 function row(bt, payouts) {
   const src = bt.source && typeof bt.source === 'object' ? bt.source : null;
@@ -39,14 +50,18 @@ async function read(stripe, opts) {
   const now = (opts && opts.now) || Date.now();
   const days = Math.min(MAX_DAYS, Math.max(1, Math.round(Number(opts && opts.days) || 60)));
   const since = Math.floor((now - days * DAY) / 1000);
-  let lines, pos;
+  let lines, pos, step = 'the fees (Balance)';
+  /* Dec 22, 2026: the lines are asked for WITHOUT their payment inside (expand data.source). With Read on Balance and on Payouts saved
+     on the key, Stripe still refused that request. The payments and refunds are read on their own below, which the key already may do. */
   try {
-    lines = await all(stripe.balanceTransactions.list({ created: { gte: since }, limit: 100, expand: ['data.source'] }), MAX_LINES);
+    lines = await all(stripe.balanceTransactions.list({ created: { gte: since }, limit: 100 }), MAX_LINES);
+    step = 'the payouts (Payouts)';
     pos = await all(stripe.payouts.list({ created: { gte: since }, limit: 100 }), MAX_PAYOUTS);
   } catch (e) {
-    if (needsAccess(e)) return { ok: false, reason: 'access', message: "The app's Stripe key cannot read fees and payouts yet. An owner gives the key Read on Balance and on Payouts in Stripe; nothing else changes." };
+    if (needsAccess(e)) { const need = needed(e); return { ok: false, reason: 'access', step, need, message: `Stripe did not let the app read ${step}. An owner checks that the app's Stripe key has Read on Balance and on Payouts; nothing else changes.${need ? ' Stripe asks for: ' + need + '.' : ''}` }; }
     throw e;
   }
+  await fillSources(stripe, lines, since);
   /* which movement left in which payout: Stripe answers that per payout */
   const payouts = {}; let unknown = 0;
   for (const po of pos) {

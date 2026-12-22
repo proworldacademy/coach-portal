@@ -17,9 +17,13 @@ function fake(over) {
     { id: 'txn_3', type: 'charge', amount: 300, fee: 39, net: 261, created: sec(21), available_on: sec(23), source: { id: 'ch_3', object: 'charge', description: '=Tester', payment_intent: { id: 'pi_3' }, billing_details: { name: 'Sara Marlowe' } } },
     { id: 'txn_po', type: 'payout', amount: -1912, fee: 0, net: -1912, created: sec(20), source: 'po_1' },
   ];
+  /* as Stripe answers without expand: the line names its payment, the payment is read on its own */
+  const objs = lines.map((l) => l.source).filter((x) => x && typeof x === 'object'); const bare = lines.map((l) => Object.assign({}, l, { source: typeof l.source === 'object' ? l.source.id : l.source }));
   const stripe = {
     _calls: calls,
-    balanceTransactions: { list: (p) => { calls.push(['bt', p]); if (over && over.deny) throw Object.assign(new Error('The provided key does not have the required permissions for this endpoint.'), { statusCode: 403, type: 'StripePermissionError' }); return listOf(p.payout ? lines.filter((l) => l.id === 'txn_1' || l.id === 'txn_po') : lines); } },
+    balanceTransactions: { list: (p) => { calls.push(['bt', p]); if (p.expand || (over && over.deny)) throw Object.assign(new Error('The provided key does not have the required permissions for this endpoint: rk_live_abc needs rak_balance_read.'), { statusCode: 403, type: 'StripePermissionError' }); return listOf(p.payout ? bare.filter((l) => l.id === 'txn_1' || l.id === 'txn_po') : bare.map((l) => Object.assign({}, l))); } },
+    charges: { list: (p) => { calls.push(['ch', p]); if (over && over.noNames) throw new Error('down'); return listOf(objs.filter((x) => x.object === 'charge')); } },
+    refunds: { list: (p) => { calls.push(['re', p]); if (over && over.noNames) throw new Error('down'); return listOf(objs.filter((x) => x.object === 'refund')); } },
     payouts: { list: (p) => { calls.push(['po', p]); return listOf([{ id: 'po_1', amount: 1912, status: 'paid', arrival_date: sec(21) }, { id: 'po_bad', amount: 5, status: 'failed', arrival_date: sec(21) }]); } },
   };
   return stripe;
@@ -41,8 +45,8 @@ test('a refund is its own row with the name of the payment; a payment not paid o
 test('a failed payout is not counted and nothing but reads is asked of Stripe', async () => {
   const s = fake(); const out = await F.read(s, { now: NOW });
   assert.deepStrictEqual(out.payouts.map((p) => p.id), ['po_1']);
-  assert.ok(s._calls.every((c) => c[0] === 'bt' || c[0] === 'po'));
-  assert.deepStrictEqual(Object.keys(s), ['_calls', 'balanceTransactions', 'payouts']);   // the stand-in has no way to write
+  assert.ok(s._calls.every((c) => ['bt', 'po', 'ch', 're'].includes(c[0])));
+  assert.deepStrictEqual(Object.keys(s), ['_calls', 'balanceTransactions', 'charges', 'refunds', 'payouts']);   // the stand-in has no way to write
 });
 test('the sheet never carries an e-mail or a phone, and a formula-like cell is made plain text', async () => {
   const c = F.csv(await F.read(fake(), { now: NOW }));
@@ -54,6 +58,7 @@ test('the sheet never carries an e-mail or a phone, and a formula-like cell is m
 test('a key without read access is said in plain words for an owner, not thrown', async () => {
   const out = await F.read(fake({ deny: true }), { now: NOW });
   assert.strictEqual(out.ok, false); assert.strictEqual(out.reason, 'access'); assert.ok(/owner/.test(out.message) && /Read on Balance and on Payouts/.test(out.message));
+  assert.strictEqual(out.need, 'rak_balance_read'); assert.ok(!/rk_live/.test(JSON.stringify(out)), 'no part of the key is repeated');
 });
 test('the period is kept between 1 and 120 days', async () => {
   assert.strictEqual((await F.read(fake(), { now: NOW, days: 9999 })).days, 120);
@@ -65,4 +70,8 @@ test('the route is for owners and admins and Books has the button', () => {
   assert.ok(/route === 'GET \/admin\/books\/stripe'\) \{ if \(!\(who\.owner \|\| who\.admin\)\) throw/.test(idx));
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8');
   assert.ok(html.includes('id="bk-fees"') && html.includes("/api/admin/books/stripe?days=60"));
+});
+test('the payment names cannot be read: the fees and payouts still come, the name is blank', async () => {
+  const out = await F.read(fake({ noNames: true }), { now: NOW });
+  assert.strictEqual(out.ok, true); assert.strictEqual(out.feeCents, 127); assert.strictEqual(out.rows.find((r) => r.id === 'txn_1').name, ''); assert.strictEqual(out.rows.find((r) => r.id === 'txn_1').reference, 'ch_1');
 });
