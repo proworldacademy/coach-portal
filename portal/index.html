@@ -2805,7 +2805,7 @@ const PW_CONFIG = {
     const wkLeft = S.db && S.loaded.contacts ? contactTally(WEB.isDirector ? S.players.filter(active) : myPlayers()).left : 0;   // families still to reach this week (mine, or everyone's for a director)
     const TI = { home: 'bell', players: 'users', contact: 'msg', team: 'team', privates: 'cal', calendar: 'cal', attendance: 'check', grouptext: 'send', board: 'users', news: 'file', staff: 'file' }; const ti = (k) => (TI[k] ? a2i(TI[k], 'ti') : '');
     el.classList.toggle('many', items.length > 6);
-    el.innerHTML = items.map(([k, label, r]) => typeof r === 'string' ? `<a class="${k === sec ? 'on' : ''}" href="${r}"${k === 'team' ? ' data-team-dot' : ''}>${ti(k)}${label}</a>` : `<button type="button" class="${k === sec ? 'on' : ''}" ${goAttr(r)}${k === sec ? ' aria-current="page"' : ''}>${ti(k)}${label}${k === 'followup' && nOpen ? `<small>${nOpen}</small>` : ''}${k === 'home' && wkLeft ? `<small class="red">${wkLeft}</small>` : ''}${k === 'contact' && msgUnread() ? `<small class="red">${msgUnread()}</small>` : ''}</button>`).join('');
+    el.innerHTML = items.map(([k, label, r]) => typeof r === 'string' ? `<a class="${k === sec ? 'on' : ''}" href="${r}"${k === 'team' ? ' data-team-dot' : ''}${r.indexOf('/backend') === 0 ? ' title="Opens in Admin" data-admin-jump' : ''}>${ti(k)}${label}${r.indexOf('/backend') === 0 ? ' <span aria-hidden="true" style="opacity:.6">\u2197</span><span class="sr" style="position:absolute;left:-9999px"> (opens in Admin)</span>' : ''}</a>` : `<button type="button" class="${k === sec ? 'on' : ''}" ${goAttr(r)}${k === sec ? ' aria-current="page"' : ''}>${ti(k)}${label}${k === 'followup' && nOpen ? `<small>${nOpen}</small>` : ''}${k === 'home' && wkLeft ? `<small class="red">${wkLeft}</small>` : ''}${k === 'contact' && msgUnread() ? `<small class="red">${msgUnread()}</small>` : ''}</button>`).join('');
     if (EDITION === 'web' && WEB.stage === 'in' && !S.msg.at && !S.msg.busy.inbox) loadInbox(true);
     { const on = el.querySelector('.on'); if (on && el.scrollWidth > el.clientWidth + 2) { const x = on.offsetLeft - 16; if (x > 0) el.scrollLeft = x; } }
     if (window.PWDesign) {
@@ -5147,6 +5147,10 @@ const PW_CONFIG = {
     Object.assign(full, patch, { updatedAt: Date.now(), updatedBy: WEB.email });
     try { await WEB.fs.doc('groups/' + gid).set(full, { merge: true }); } catch (e) { toast('Not saved: ' + (e && e.code === 'permission-denied' ? 'a director sets this.' : (e && e.message) || e)); }
   }
+  /* F-141 (Dec 21, 2026): a group card can name its director in words ("Nico & Tonio") without the director being linked to the group here.
+     The board said "No group yet" for them, against the group's own card. It now says where they are named and how to link it. Nothing is saved by this. */
+  function namedOn(d, gs) { const plain = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); const first = plain(d.name || d.id).split(/[\s@.]+/)[0]; const al = { tonio: ['tonio', 'tono', 'tony', 'antonio'], kamryn: ['kamryn', 'kam'], kam: ['kamryn', 'kam'], nico: ['nico', 'nicolas', 'nicolo'] }[first] || [first]; const on = first.length > 1 ? gs.filter((g) => plain(g.director).split(/[^a-z]+/).some((w) => al.includes(w))) : [];
+    return on.length ? `<p class="hint" style="margin:6px 0">Named as director on ${esc(on.map((g) => g.label).join(', '))} · not linked yet: pick the group under “+ group” to link it</p>` : '<p class="hint" style="margin:6px 0">No group yet · sees every coach</p>'; }
   function dirSection() {
     if (!(EDITION === 'web' && WEB.isDirector)) return '';
     const staff = dirStaff(); const gs = groups(); const all = coachList();
@@ -5158,7 +5162,7 @@ const PW_CONFIG = {
           <div class="chips dchips">${cs.map((c) => `<span class="chip dchip">${esc(c)}<button type="button" data-dir-act="drop-coach" data-gid="${esc(g.id)}" data-coach="${esc(c)}" aria-label="Take ${esc(c)} off ${esc(g.label)}">×</button></span>`).join('')}
           ${sel(`data-dir-act="add-coach" data-gid="${esc(g.id)}" aria-label="Add a coach under ${esc(g.label)}"`, all.filter((c) => !cs.includes(c)).map((c) => ({ v: c, t: c })), '+ coach')}</div></div>`; }).join('');
       const addG = gs.filter((g) => !gDirectors(g).includes(d.id));
-      return `<div class="ccard dcard"><div class="top"><div class="cname">${esc(d.name || d.id)}</div><div class="count">${mineG.length}</div></div>${rows || '<p class="hint" style="margin:6px 0">No group yet · sees every coach</p>'}
+      return `<div class="ccard dcard"><div class="top"><div class="cname">${esc(d.name || d.id)}</div><div class="count">${mineG.length}</div></div>${rows || namedOn(d, gs)}
         ${addG.length ? sel(`data-dir-act="add-group" data-email="${esc(d.id)}" aria-label="Add a group under ${esc(d.name || d.id)}"`, addG.map((g) => ({ v: g.id, t: g.label })), '+ group') : ''}</div>`; }).join('');
     return `<div class="sect"><h2>Directors</h2><span class="muted" style="font-size:12px">who directs which group, and the coaches under them there · a coach can sit under two directors in two groups</span></div>
       ${staff.length ? `<div class="ccards dcards">${cards}</div>` : '<p class="hint">Loading the team…</p>'}`;

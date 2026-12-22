@@ -833,3 +833,24 @@ test('F-139 the player search opens a result; F-144 Admin Attendance and Courts 
   const R = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'billing-rules.json'), 'utf8')); const m = /academyClosed:(\[[^\]]*\])/.exec(a); assert.deepEqual(JSON.parse(m[1].replace(/'/g, '"')), R.academy_closed.dates, 'the Admin page and the rules file name the same closed days');
   assert.deepEqual(R.half_days.days.map((d) => d.date), ['2026-12-24', '2026-12-31']);
 });
+
+test('Batch 15: closed-day Courts grid, one unpaid, payment time in Books, session names without the old term, /admin, Locker Room initials', () => {
+  const root = path.join(__dirname, '..', '..'); const rd = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+  const a = rd('backend/index.html');
+  for (const s of ['if(acadOff(b,dateStr,h))continue;return b}', "return !!k.closed||!!(k.half&&h>=k.half.until)}", "(s.holdInvoice?(s.latestInvoice&&s.latestInvoice.status==='open'?'':' · unpaid')", "toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})", 'Posting sends the list to the Locker Room']) assert.ok(a.includes(s), s);
+  for (const s of ['sends the list to Slack', 'paste it into Slack', 'writes the summary to Slack']) assert.ok(!a.includes(s), s);
+  /* the block rule itself, run on its own */
+  const src = /function acadOff\(b,dateStr,h\)\{[^\n]*\}/.exec(a)[0];
+  const acadOff = new Function('tagOfBlock', 'dayKindB', src + ';return acadOff')((b) => ({ id: b.tag || 'academy' }), (d) => ({ closed: d === '2026-12-25', half: d === '2026-12-24' ? { until: 13 } : null }));
+  const wk = { label: 'Full Time' };
+  assert.equal(acadOff(wk, '2026-12-25', 9.5), true); assert.equal(acadOff(wk, '2026-12-24', 9.5), false); assert.equal(acadOff(wk, '2026-12-24', 13), true); assert.equal(acadOff(wk, '2026-12-22', 15), false);
+  assert.equal(acadOff({ tag: 'tournament' }, '2026-12-25', 9), false); assert.equal(acadOff({ private: true }, '2026-12-25', 9), false); assert.equal(acadOff({ from: '2026-12-25', until: '2026-12-25' }, '2026-12-25', 9), false);
+  const sc = rd('functions/lib/schedule.js'); const plainName = new Function(/function plainName\(n\) \{[^\n]*\}/.exec(sc)[0] + ';return plainName')();
+  assert.equal(plainName('Full Time Program | Fall 2026'), 'Full Time Program'); assert.equal(plainName('Afterschool | Spring 2027'), 'Afterschool'); assert.equal(plainName('Winter Camp'), 'Winter Camp');
+  assert.ok(sc.includes('${x.raw || x.label}'), 'the key keeps the full name');
+  const fb = JSON.parse(rd('firebase.json')); const h = Array.isArray(fb.hosting) ? fb.hosting[0] : fb.hosting; assert.ok(h.redirects.some((r) => r.source === '/admin' && r.destination === '/backend'));
+  const t = rd('team/index.html'); const ini = new Function('return ' + /const initials = (\(n\) => [^\n]*?\.toUpperCase\(\));/.exec(t)[1])();
+  assert.equal(ini('Manu (Emmanuelle Letertre)'), 'M'); assert.equal(ini('Antonio Torri'), 'AT'); assert.equal(ini('info@proworldacademy.com'), 'IP'); assert.equal(ini(''), '?');
+  assert.ok(t.includes('Find a message, a channel or a person'));
+  const p = rd('portal/index.html'); assert.ok(p.includes('function namedOn(d, gs)') && p.includes('data-admin-jump'));
+});

@@ -349,7 +349,7 @@ async function rainSessions(db, date) {
   /* a plan with no hours of its own takes its program's (the staff test: 4:00 to 5:00 PM), so its session can get a rain call too */
   const CAT = require('./catalog'); const norm = (t) => { const m = /^(\d{1,2}:\d{2})\s*(AM|PM)?\s*[–-]\s*(\d{1,2}:\d{2})\s*(AM|PM)$/i.exec(String(t || '').trim()); return m ? `${m[1]} ${(m[2] || m[4]).toUpperCase()}-${m[3]} ${m[4].toUpperCase()}` : String(t || ''); };
   const roster = (await CC.roster(db)).map((p) => { const en = p.enroll || {}; if ((en.pbp && en.pbp.time) || en.time || !en.program) return p; const pr = CAT.program(en.program); return pr && pr.time ? Object.assign({}, p, { enroll: Object.assign({}, en, { time: norm(pr.time), programName: en.programName || pr.short }) }) : p; });
-  const list = sessionsOn(roster, date).map((x) => ({ key: `${x.start}-${x.end}-${x.label}`.replace(/[^A-Za-z0-9.-]/g, '_'), label: x.label, from: fmtT(x.start), to: fmtT(x.end), start: x.start, end: x.end, n: x.n, players: x.players }));
+  const list = sessionsOn(roster, date).map((x) => ({ key: `${x.start}-${x.end}-${x.raw || x.label}`.replace(/[^A-Za-z0-9.-]/g, '_'), label: x.label, from: fmtT(x.start), to: fmtT(x.end), start: x.start, end: x.end, n: x.n, players: x.players }));
   let calls = []; try { calls = (await db.collection('rainCalls').where('date', '==', date).get()).docs.map((d) => d.data() || {}); } catch (e) { calls = []; }
   return { date, sessions: list.map((x) => { const c = calls.find((k) => k.key === x.key); return { key: x.key, label: x.label, from: x.from, to: x.to, n: x.n, called: c ? { outcome: c.outcome, words: RAIN_OUT[c.outcome] || '', by: c.byName || '', at: c.at, credits: c.credits || 0, everyDay: c.everyDay || 0 } : null }; }), _full: list };
 }
@@ -383,6 +383,9 @@ async function rainCall(db, who, body, deps) {
 /* ── the academy's courts, worked out from who is enrolled ── */
 /* The sessions of a day: the players who train that weekday, grouped by their hours. Mornings and the 2 pm session play two to a
    court; after school starts at two and may go up to four when courts are short; 10 and under play four to a court. */
+/* F-138 (Dec 21, 2026): a program's name carries the term it was first sold in ("Full Time Program | Fall 2026"). On a roster that reads as
+   the wrong term from January on, so the session is named without it. The session's key keeps the full name, so marks already saved stay attached. */
+function plainName(n) { return String(n || '').replace(/\s*\|\s*(Fall|Spring|Summer|Winter)\s+20\d\d\s*$/i, '').trim() || String(n || ''); }
 function sessionsOn(players, date) {
   const w = DOW3[CAL.dow(date)]; const by = new Map();
   for (const p of players) {
@@ -395,7 +398,7 @@ function sessionsOn(players, date) {
     rs.forEach((r) => { const k = (u10 ? 'u10' : 'reg') + '|' + r[0] + '|' + r[1]; if (!by.has(k)) by.set(k, { u10, start: r[0], end: r[1], players: [], progs: new Map() }); const s = by.get(k); s.players.push({ id: p.id, name: p.name || '' }); if (prog) s.progs.set(prog, (s.progs.get(prog) || 0) + 1); });
   }
   return Array.from(by.values()).map((s) => { const top = Array.from(s.progs.entries()).sort((a, b) => b[1] - a[1])[0]; const per = s.u10 ? 4 : 2; const max = s.u10 || s.start >= 15 ? 4 : 2;
-    return { label: s.u10 ? '10 and under' : (top ? top[0] : s.start < 12 ? 'Morning session' : s.start < 15 ? 'Afternoon session' : 'After school'), start: s.start, end: s.end, n: s.players.length, players: s.players, per, max, want: Math.ceil(s.players.length / per), least: Math.ceil(s.players.length / max) }; })
+    return { label: s.u10 ? '10 and under' : (top ? plainName(top[0]) : s.start < 12 ? 'Morning session' : s.start < 15 ? 'Afternoon session' : 'After school'), start: s.start, end: s.end, n: s.players.length, players: s.players, per, max, want: Math.ceil(s.players.length / per), least: Math.ceil(s.players.length / max), raw: s.u10 ? '' : (top ? top[0] : '') }; })
     .sort((a, b) => a.start - b.start || b.n - a.n);
 }
 /* the half hours a session touches: 7:45 to 9:45 takes 7:30 to 10:00 */
