@@ -896,3 +896,12 @@ test('camp days (F-154): 3 half days, 4 half days and 3 full days ask which days
   const page = fs.readFileSync(path.join(__dirname, '../../enroll/index.html'), 'utf8');
   assert.ok(/id="s-campdays"/.test(page) && /campDays:e\.campDays/.test(page) && /data-campdays-ok/.test(page));
 });
+
+test('F-154: today is on the camp day list until 9 AM Florida time, then the list starts tomorrow', () => {
+  const CAL = require('../lib/calendar'); const CAT = require('../lib/catalog');
+  assert.equal(CAL.firstCampDay(new Date('2026-12-22T13:59:00Z')), '2026-12-22');   // 8:59 AM
+  assert.equal(CAL.firstCampDay(new Date('2026-12-22T14:00:00Z')), '2026-12-23');   // 9:00 AM
+  assert.equal(CAL.firstCampDay(new Date('2026-12-23T04:30:00Z')), '2026-12-23');   // 11:30 PM on the 22nd
+  const pick = CAT.publicCatalog('2026-12-22', '2026-12-23').camps.find((c) => c.id === 'wiu10').options.find((o) => o.id === 'half3');
+  assert.equal(pick.days[0].date, '2026-12-23'); assert.equal(pick.pick, 3);
+});

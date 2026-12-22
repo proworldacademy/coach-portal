@@ -230,12 +230,12 @@ const RETIRED = ['soccer'];                                                     
 function display(name) {
   return String(name || '').replace(/\s*\|\s*Fall 2026/i, '').replace(/^(10\s*&\s*Under|10U|U10)\s+Advanced\b/i, 'U10').replace(/^(10\s*&\s*Under|10U|U10)\s+Pathway\b/i, 'U8').replace(/^4\s*&\s*Under\b/i, 'U4').replace(/^Tots\b/i, 'U4').trim();
 }
-function publicCatalog(today) {
+function publicCatalog(today, campFrom) {   // campFrom: the first camp day still on sale (after 9 AM that is tomorrow)
   return { programs: PROGRAMS.filter((p) => !RETIRED.includes(p.id)).map((p) => ({ id: p.id, name: (DISPLAY[p.id] || {}).name || display(p.name), short: (DISPLAY[p.id] || {}).short || display(p.short), sport: p.sport, ages: (DISPLAY[p.id] || {}).ages || p.ages, time: p.time, days: p.days, blurb: p.blurb, hidden: p.hidden === true,
     plans: p.plans.filter((x) => !x.legacy).map(({ id, label, sub, days, monthly, every }) => Object.assign({ id, label, sub, days, monthly }, every ? { every } : {})), weekly: (p.weekly || []).filter((w) => !w.legacy).map(({ id, label, price, lookup }) => ({ id, label, price, lookup })),
     packs: (p.packs || []).filter((k) => !k.legacy).map(({ id, sessions, label, price, lookup }) => ({ id, sessions, label, price, lookup })), semester: (p.semester || []).map(({ id, days, price, label, lookup }) => ({ id, days, price, label, lookup })), dropin: p.dropin ? { label: p.dropin.label, price: p.dropin.price, lookup: p.dropin.lookup } : null, trial: p.trial ? { label: p.trial.label, price: p.trial.price, lookup: p.trial.lookup } : null })),
     term: SEMESTER,
-    camps: CAMPS.filter((c) => !today || !c.to || c.to >= today).map((c) => ({ id: c.id, name: c.name, dates: c.dates, ages: c.ages, blurb: c.blurb, options: c.options.map(({ id, label, price, lookup, pick }) => { const d = pick ? campDays(c.id, id, today) : null; return Object.assign({ id, label, price, lookup }, d ? { pick: d.need, days: d.days } : {}); }) })),
+    camps: CAMPS.filter((c) => !today || !c.to || c.to >= today).map((c) => ({ id: c.id, name: c.name, dates: c.dates, ages: c.ages, blurb: c.blurb, options: c.options.map(({ id, label, price, lookup, pick }) => { const d = pick ? campDays(c.id, id, campFrom || today) : null; return Object.assign({ id, label, price, lookup }, d ? { pick: d.need, days: d.days } : {}); }) })),
     lessonPackages: LESSON_PACKAGES.map(({ id, label, hours, price }) => ({ id, label, hours, price })), pros: PROS, courts: Object.values(COURTS).map(({ label, price }) => ({ label, price })), memberships: MEMBERSHIP.map(({ id, label, price }) => ({ id, label, price })),   /* the Programs & prices page (Dec 22, 2026) */ tiers: Object.fromEntries(Object.entries(LESSON_TIERS).map(([k, v]) => [k, { 1: v[1], 2: v[2], 3: v[3], 4: v[4] }])) };
 }
 

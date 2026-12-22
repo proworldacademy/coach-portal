@@ -38,6 +38,8 @@ function tzOffsetMinutes(utcMs) {
   return Math.round((asUtc - utcMs) / 60000);
 }
 /* 'YYYY-MM-DD' in the academy's time zone for a unix timestamp. */
+/* the first day a camp day can still be bought for: today until 9:00 AM Florida time (camp starts at 9), then tomorrow */
+function firstCampDay(now) { now = now || new Date(); const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(now)); const t = todayET(now); return h >= 9 ? addDays(t, 1) : t; }
 function dateOfUnixET(unix) { return todayET(new Date(unix * 1000)); }
 
 /* ── the rules ── */
@@ -120,5 +122,5 @@ function firstChargeCents(priceCents, date, start) {
   return monthChargeCents(priceCents, p.y, p.m, from);
 }
 
-module.exports = { cutsIn: summerIn, inProratedBreak, RULES, TZ, MONTHS, MONTHS_LONG, ymd, parts, dow, daysInMonth, addDays, cmp, todayET, unixET, dateOfUnixET, tzOffsetMinutes,
+module.exports = { cutsIn: summerIn, inProratedBreak, RULES, TZ, MONTHS, MONTHS_LONG, ymd, parts, dow, daysInMonth, addDays, cmp, todayET, firstCampDay, unixET, dateOfUnixET, tzOffsetMinutes,
   isTrainingDay, isBillDay, billDaysIn, inTerm, inBreak, weekdaysIn, trainingDaysIn, monthChargeCents, monthCreditCents, monthFactor, breaksIn, firstTrainingDay, nextFirst, monthLabel, monthNote, firstMonthQuote, firstChargeCents };
