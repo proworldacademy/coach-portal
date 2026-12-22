@@ -11,6 +11,7 @@
    A child not found is added. Nothing here touches Stripe, a card or a charge, and nobody is ever removed: the players the app
    holds as active that Play by Point does not list come back as `notInPbp`, for a person to look at. */
 
+const { sameChild } = require('./health');
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const clean = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n || 120);
@@ -69,6 +70,10 @@ async function plan(db, rows) {
     else if (a.length > 1) { p = a.find((x) => x.group === r.prog.group) || null; how = p ? 'name + group' : ''; if (!p) { items.push({ kind: 'unsure', row: r, why: `${a.length} players are called ${r.child}` }); continue; } }
     if (!p) { const b = (shortBy.get(short(r.child)) || []).filter((x) => !used.has(x.id)); if (b.length === 1 && fold(r.child).split(' ').length > 1 && fold(b[0].name).split(' ').pop().length <= 2) { p = b[0]; how = 'first name + initial'; } }
     if (!p) { const c = (allBy.get(fold(r.child)) || []).filter((x) => !used.has(x.id) && x.status === 'finished'); if (c.length === 1) { p = c[0]; how = 'name (was finished)'; } }
+    /* F-123 (Dec 21, 2026): a name one letter away from a child already here (Sha / Shah, Alex / Alexander, Jaden / Jayden) is not
+       added as a second record. It is left alone and listed under "Not sure", for a person to say whether it is the same child. */
+    if (!p) { const twin = live.find((x) => fold(x.name) !== fold(r.child) && sameChild(x.name, r.child)); if (twin) { items.push({ kind: 'unsure', row: r, why: `looks like ${twin.name}, already in the app: the same child, or a brother or sister?` }); continue; }
+      const seen = items.find((i) => i.kind === 'new' && sameChild(i.row.child, r.child)); if (seen) { items.push({ kind: 'unsure', row: r, why: `looks like ${seen.row.child}, also in this list: the same child, or a brother or sister?` }); continue; } }
     if (!p) { items.push({ kind: 'new', row: r }); continue; }
     used.add(p.id);
     const en = p.enroll || {}; const changes = [];
