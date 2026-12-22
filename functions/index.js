@@ -301,14 +301,28 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       const viewPid = S.clean(req.headers['x-view-family'], 80); let acting = null;
       if (viewPid) {
         const o = await ADMIN.requireStaff(req).catch(() => null);
-        if (o && o.owner) {
+        if (o && (o.owner || o.viewFamilies === true)) {
           const snap = viewPid.includes('/') ? null : await ctx.db.doc('players/' + viewPid + '/private/contact').get();
           const c = snap && snap.exists ? snap.data() || {} : {}; const em = String(c.email || '').trim().toLowerCase();
           if (!em) throw S.err(404, 'noemail', 'This player has no parent e-mail on file, so the family has no account to open yet.');
           if (route.indexOf(' /family/push/') > 0 && req.method === 'POST') throw S.err(403, 'viewing', 'Notifications stay on the family\'s own phones. Your phone is not added to this account.');
-          acting = { email: em, name: String(c.guardian || ''), by: o.email };
+          acting = { email: em, name: String(c.guardian || ''), by: o.email, readOnly: !o.owner };
+          /* an administrator with the tick only looks: nothing is changed, booked, sent or charged from that view (Antonio, Dec 21, 2026) */
+          if (acting.readOnly && req.method !== 'GET' && !/^POST \/family\/(court\/slots|court\/list|private\/slots|private\/courts|progress|coaches|attendance)$/.test(route)) throw S.err(403, 'readonly', 'You are looking at this family\'s page. It is read only: nothing is changed from here.');
           logger.info(req.method === 'GET' ? 'view as client' : 'acting as client', { by: o.email, player: viewPid, route });
         }
+      }
+      /* The picker on the family page (Antonio, Dec 21, 2026): an owner, or an administrator with the tick, finds a player by name and opens
+         that family's page. An empty search only answers whether this sign-in may. Names only: no contact details leave the engine here. */
+      if (route === 'POST /family/view/find') {
+        const o = await ADMIN.requireStaff(req).catch(() => null);
+        if (!(o && (o.owner || o.viewFamilies === true))) return send(res, 200, { can: false, players: [] });
+        const q = S.clean((req.body || {}).q, 40).toLowerCase(); if (q.length < 2) return send(res, 200, { can: true, readOnly: !o.owner, players: [] });
+        const snap = await ctx.db.collection('players').get(); const out = [];
+        snap.docs.forEach((d) => { const x = d.data() || {}; if (x.status === 'finished') return; if (String(x.name || '').toLowerCase().includes(q)) out.push({ id: d.id, name: String(x.name || ''), group: String(x.group || '') }); });
+        out.sort((a, b) => (a.name < b.name ? -1 : 1));
+        logger.info('family view search', { by: o.email, found: out.length });
+        return send(res, 200, { can: true, readOnly: !o.owner, players: out.slice(0, 12) });
       }
       const who = acting ? { email: acting.email, name: acting.name } : await FAMILY.requireFamily(req);
       if (route === 'GET /family/me') { const out = await FAMILY.me(ctx.db, stripe, who); const cl = await CLIENT.get(ctx.db, who.email);

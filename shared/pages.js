@@ -32,6 +32,8 @@
       desc: "The academy's own system, replacing Play by Point: front desk, enroll, courts, attendance, players & billing, privates, books, messages. One player record drives everything — a family that enrolls online is on the roster, in the Coach Portal, on the attendance list and on Monday the same minute, and the coaches are told." },
     { id: "billing", section: "tools", door: "admin", name: "Billing · live actions", short: "Billing", color: "orchid", status: "here", opens: "site", url: "/backend#players", owner: "Owners · Front desk",
       desc: "On top of the Admin page: hold or release a player, cancel a plan at month end, charge the card on file, send a family its account link. Without this tick Admin shows billing read-only." },
+    { id: "view-families", section: "tools", door: "admin", name: "Open a family's page (read only)", short: "View families", color: "cyan", status: "here", opens: "site", url: "/family", owner: "Owners · chosen administrators",
+      desc: "For an administrator only: with this tick the person can open a real family's page from /family and look at it. Nothing can be changed, booked or charged from that view. It does nothing for a coach, a director or the front desk. Owners always can." },
     { id: "enroll", section: "tools", door: "admin", name: "Public enrollment page", short: "Enroll", color: "mint", status: "live", opens: "site", url: "/enroll", with: "backend", owner: "Clients · Front desk",
       desc: "Where families enroll and pay: program, days, parent, Stripe. Open it to see what a family sees, or send the prefilled link from Admin's Enroll tab. No sign-in needed — it is public. Comes with Admin." },
     { id: "clients", section: "tools", door: "admin", name: "Clients", short: "Clients", color: "cyan", status: "here", opens: "site", url: "/clients", with: "backend", desk: true, owner: "Front desk · Owners",
@@ -137,7 +139,7 @@
     coach: { label: "Coach", pages: ["start", "coach-portal", "tryouts", "backend"] },
     director: { label: "Tennis director", pages: ["start", "coach-portal", "tryouts", "backend", "attendance"], director: true },   // role "director" on the staff record: everything inside Coaches (Oct 24)
     desk: { label: "Front desk", pages: ["start", "tryouts", "desk-live", "ai-check", "backend", "billing", "attendance", "leads", "inbox-brief"] },
-    admin: { label: "Administrator", pages: all, admin: true },
+    admin: { label: "Administrator", pages: all.filter(function (x) { return x !== "view-families"; }), admin: true },   // opening a family's page is never part of a preset: an owner switches it on per person (Antonio, Dec 21, 2026)
     none: { label: "Nothing yet", pages: [] }
   };
   // People on the staff list from before the Dashboard had sign-in (added in the Coach Portal) carry no page list:
