@@ -569,7 +569,7 @@ let SEL='';
 const DOW=['sun','mon','tue','wed','thu','fri','sat'];
 const ymd=(d)=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 /* the hours of that day (Nov 21, 2026): a program can train at one time in the week and another on Saturday */
-function timeOn(p,iso){const en=p.enroll||{};const t=en.times||{};const d=DOW[new Date(String(iso)+'T12:00:00').getDay()];if(t[d])return t[d];if((d==='sat'||d==='sun')&&/10 *& *under|10u|u10/i.test(String(en.programShort||'')+' '+String(en.programName||''))&&/PM/i.test(String(en.time||'')))return '9:00–10:30 AM';return en.time||''}
+function timeOn(p,iso){const en=p.enroll||{};const t=en.times||{};const d=DOW[new Date(String(iso)+'T12:00:00').getDay()];if(t[d])return t[d];if((d==='sat'||d==='sun')&&/10 *& *under|10u|u10|\bu8\b/i.test(String(en.programShort||'')+' '+String(en.programName||''))&&/PM/i.test(String(en.time||'')))return '9:00–10:30 AM';return en.time||''}
 const pvWord=(v)=>v.kind==='fitness'?'Fitness private':v.kind==='mental'?'Mental private':'Private';
 /* today's session has ended (Eastern time), going by the end of the hours on file; no hours on file: over from 9 PM */
 function sessionOver(p,iso){try{const q=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).formatToParts(new Date());const g=(k)=>Number((q.find(x=>x.type===k)||{}).value||0);const now=(g('hour')%24)*60+g('minute');const m=fcMin(timeOn(p,iso));const end=m?(m[1]!=null?m[1]:m[0]+90):21*60;return now>=end}catch(e){return false}}
