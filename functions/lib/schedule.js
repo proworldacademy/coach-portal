@@ -257,11 +257,11 @@ async function rentBook(db, who, body, deps) {
   if (paid && body.card) {
     /* they chose the card on file: charged now, no payment page. If the bank says no or wants a check, the payment page opens instead. */
     const card = await rentCard(who, deps); let done = null;
-    if (card) { try { done = await deps.charge({ id, at, email, name, cents, card, label: `Court rental · ${held.courtName} · ${when} (${dur} min)` }); } catch (e) { done = null; } }
+    if (card) { try { done = await deps.charge({ id, at, email, name, cents, card, qb: require('./qb').forCourt({ court: held.courtName, when: date, child: name }), label: `Court rental · ${held.courtName} · ${when} (${dur} min)` }); } catch (e) { done = null; } }
     if (done && done.ok) { const how = cardOut(card).brand + ' ending ' + card.last4; await rentPaid(ref, id, { name, date, start, dur, court, price: cents }, email, done.intent, deps, how); return { ok: true, id, charged: true, cents, card: cardOut(card), time: fmtT(start), courtName: held.courtName }; }
   }
   if (paid) {
-    try { const pay = await deps.checkout({ id, at, email, name, cents, minutes: r.holdMin, label: `Court rental · ${held.courtName} · ${when} (${dur} min)` }); await ref.set({ payUrl: pay.url, session: pay.id }, { merge: true }); return Object.assign({ ok: true, id, pay: pay.url, cents, time: fmtT(start), courtName: held.courtName, holdMin: r.holdMin }, body.card ? { cardFailed: true } : {}); }
+    try { const pay = await deps.checkout({ id, at, email, name, cents, minutes: r.holdMin, qb: require('./qb').forCourt({ court: held.courtName, when: date, child: name }), label: `Court rental · ${held.courtName} · ${when} (${dur} min)` }); await ref.set({ payUrl: pay.url, session: pay.id }, { merge: true }); return Object.assign({ ok: true, id, pay: pay.url, cents, time: fmtT(start), courtName: held.courtName, holdMin: r.holdMin }, body.card ? { cardFailed: true } : {}); }
     catch (e) { await ref.set({ status: 'canceled', canceledAt: CLOCK(), canceledBy: 'checkout failed', payError: String((e && (e.code || e.type || e.message)) || '').slice(0, 120) }, { merge: true }); try { await COURTS.release(db, id); } catch (x) { /* next sweep */ } throw S.err(502, 'pay', 'The payment page could not be opened. The court was not reserved. Please try again.'); }
   }
   try { if (deps && deps.tellDesk) await deps.tellDesk(`Court reserved in the app: ${name}, ${when} (${dur} min), ${held.courtName}.`); } catch (e) { /* nicety */ }

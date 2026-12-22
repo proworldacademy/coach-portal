@@ -100,6 +100,8 @@ test('monthly enrollment: the start month is a plain payment that saves the card
   assert.equal(p.payment_intent_data.setup_future_usage, 'off_session');
   assert.equal(p.invoice_creation.enabled, true);
   assert.equal(p.metadata.kind, 'program'); assert.equal(p.metadata.days, 'Mon,Wed,Fri'); assert.equal(p.metadata.player, 'Ava Torres');
+  /* F-162: the QuickBooks fields, the same on the session, the payment and the invoice */
+  for (const m of [p.metadata, p.payment_intent_data.metadata, p.invoice_creation.invoice_data.metadata]) assert.deepEqual([m.qb_class, m.qb_item, m.revenue_type, m.service_month, m.child_name, m.coach_id], ['Afterschool', 'Afterschool · 3 Days per week', 'tuition_monthly', '2026-10', 'Ava Torres', undefined]);
   assert.equal(new Date(parseInt(p.metadata.anchor, 10) * 1000).toISOString(), '2026-11-01T11:00:00.000Z');
   assert.equal(p.metadata.price, 'price_afterschool_fall26_3d_monthly');
   assert.equal(p.customer, stripe._db.customers[0].id);
@@ -221,6 +223,8 @@ test('F-155: a session pack is sold under its own product once the sync has made
   const out = await CHECKOUT.createOneTimeSession(s2, Object.assign({ kind: 'items', items: [{ lookup: 'afterschool_2027_flex10' }] }, family));
   const l2 = s2._calls.find((c) => c.name === 'checkout.sessions.create').args.params.line_items[0];
   assert.deepEqual(l2, { price_data: { currency: 'usd', product: 'pw_pack_afterschool_2027_flex10', unit_amount: 109500 }, quantity: 1 });
+  const m2 = s2._calls.find((c) => c.name === 'checkout.sessions.create').args.params.payment_intent_data.metadata;
+  assert.deepEqual([m2.qb_class, m2.qb_item, m2.revenue_type, m2.child_name], ['Afterschool', 'Afterschool · 10 FLEX Sessions | Tennis Only', 'session_pack', 'Ava Torres']); assert.match(m2.service_month, /^\d{4}-\d{2}$/);
   assert.equal(out.quote.dueCents, 109500);
 });
 

@@ -182,7 +182,7 @@ async function chargeOnFile(stripe, body, who) {
   const { line, price } = await S.oneTimeLine(stripe, S.clean(body.lookup, 80));
   const qty = Math.max(1, Math.min(20, parseInt(body.qty, 10) || 1));
   const description = S.clean(body.description, 200) || line.label;
-  const inv = await stripe.invoices.create({ customer, collection_method: 'charge_automatically', auto_advance: true, pending_invoice_items_behavior: 'exclude', description, metadata: { kind: line.kind, lookup: line.lookup, player: S.clean(body.player, 80), by: who.email, qbo_class: line.qbo || '' } });
+  const inv = await stripe.invoices.create({ customer, collection_method: 'charge_automatically', auto_advance: true, pending_invoice_items_behavior: 'exclude', description, metadata: Object.assign({ kind: line.kind, lookup: line.lookup, player: S.clean(body.player, 80), by: who.email, qbo_class: line.qbo || '' }, require('./qb').forLines([line], { when: require('./calendar').todayET(), child: S.clean(body.player, 80) })) });
   await stripe.invoiceItems.create({ customer, invoice: inv.id, price: price.id, quantity: qty, description, metadata: { kind: line.kind, lookup: line.lookup } });
   const fin = await stripe.invoices.finalizeInvoice(inv.id);
   let paid = false, error = null;

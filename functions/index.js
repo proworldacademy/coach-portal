@@ -21,13 +21,13 @@ const LEDGER = require('./lib/ledger');
 function privateDeps(db, stripe) {
   return { tellCoach: (name, text) => LESSONS.tellCoach(db, name, text), tellDesk: (text) => NOTIFY.slack(db, 'desk', '*Private*', [text]),
     tellFamily: async (email, m) => { try { await PUSH.send(db, [email], m.push); } catch (e) { /* no phone on */ } try { await NOTICES.personal(db, email, m.push); } catch (e) { /* the bell misses one line */ } await MAIL.send(db, { to: email, subject: m.subject, text: await helloName(db, email, m.text) }); },
-    charge: async (email, cents, label, id) => {
+    charge: async (email, cents, label, id, qb) => {
       const set = await FAMILY.inAppSettings(db); let on = set.inApp.families[String(email || '').toLowerCase()] === true;
       if (!on) { try { const found = await FAMILY.findPlayers(db, stripe, email); on = (found.players || []).some((p) => FAMILY.billedInApp(set, p, email)); } catch (e) { on = false; } }
       if (!on) return { skip: true };
       const card = await S.cardOnFile(stripe, email); if (!card) return { ok: false };
       let pi = null;
-      try { pi = await stripe.paymentIntents.create({ amount: cents, currency: 'usd', customer: card.customer, payment_method: card.pm, payment_method_types: ['card'], confirm: true, description: String(label).slice(0, 900), metadata: { kind: 'lesson', private: id, source: 'proworld-backend', paid_with: 'card-on-file' }, receipt_email: email }, { idempotencyKey: 'private_' + id }); }
+      try { pi = await stripe.paymentIntents.create({ amount: cents, currency: 'usd', customer: card.customer, payment_method: card.pm, payment_method_types: ['card'], confirm: true, description: String(label).slice(0, 900), metadata: Object.assign({ kind: 'lesson', private: id, source: 'proworld-backend', paid_with: 'card-on-file' }, qb || {}), receipt_email: email }, { idempotencyKey: 'private_' + id }); }
       catch (e) { logger.warn('private not charged', { id, code: (e && e.code) || '', type: (e && e.type) || '' }); return { ok: false }; }
       if (pi.status === 'succeeded') return { ok: true, intent: pi.id, card: card.brand + ' ' + card.last4 };
       try { await stripe.paymentIntents.cancel(pi.id); } catch (e) { /* it expires on its own */ } return { ok: false }; } };
@@ -441,7 +441,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         /* the list must never fail because the member check did (the sheet then showed no courts at all): it only decides whether a card is offered */
         if (fn === 'list') { try { const f = await FAMILY.findPlayers(ctx.db, stripe, who.email); fam.member = await SCHED.rentFree(ctx.db, (f.players || []).some((p) => String(p.status || 'active') !== 'finished'), cl); } catch (e) { fam.member = true; logger.warn('family court list: member check failed', { by: who.email, error: String(e && e.message).slice(0, 200) }); } }
         const payDeps = Object.assign(schedDeps(ctx.db), {
-          checkout: async (o) => { const customer = await S.findOrCreateCustomer(stripe, { email: o.email, name: o.name }); const meta = { kind: 'court-rental', rental: o.id, source: 'proworld-backend' };
+          checkout: async (o) => { const customer = await S.findOrCreateCustomer(stripe, { email: o.email, name: o.name }); const meta = Object.assign({ kind: 'court-rental', rental: o.id, source: 'proworld-backend' }, o.qb || {});
             const ses = await stripe.checkout.sessions.create({ mode: 'payment', customer: customer.id, payment_method_types: ['card'], line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: o.cents, product_data: { name: o.label.slice(0, 240) } } }],
               payment_intent_data: { description: o.label.slice(0, 900), metadata: meta, setup_future_usage: 'off_session' }, metadata: meta, expires_at: Math.floor(Date.now() / 1000) + Math.max(30, o.minutes) * 60,
               success_url: `${ROSTER.SITE}/family?court=${encodeURIComponent(o.id)}`, cancel_url: `${ROSTER.SITE}/family?courtx=${encodeURIComponent(o.id)}` }, { idempotencyKey: SCHED.rentKey.page(o) });
@@ -451,7 +451,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
           card: async (email) => { const found = await stripe.customers.list({ email, limit: 1 }); const c = found.data[0]; if (!c) return null; const def = S.customerId((c.invoice_settings || {}).default_payment_method) || '';
             const pms = (await stripe.paymentMethods.list({ customer: c.id, type: 'card', limit: 10 })).data || []; const now = new Date(); const live = pms.filter((m) => m.card && (m.card.exp_year > now.getFullYear() || (m.card.exp_year === now.getFullYear() && m.card.exp_month >= now.getMonth() + 1)));
             const pm = live.find((m) => m.id === def) || live[0]; if (!pm) return null; const br = String(pm.card.brand || 'card'); return { customer: c.id, pm: pm.id, brand: br === 'amex' ? 'Amex' : br.charAt(0).toUpperCase() + br.slice(1), last4: pm.card.last4 }; },
-          charge: async (o) => { const meta = { kind: 'court-rental', rental: o.id, source: 'proworld-backend', paid_with: 'card-on-file' }; let pi = null;
+          charge: async (o) => { const meta = Object.assign({ kind: 'court-rental', rental: o.id, source: 'proworld-backend', paid_with: 'card-on-file' }, o.qb || {}); let pi = null;
             try { pi = await stripe.paymentIntents.create({ amount: o.cents, currency: 'usd', customer: o.card.customer, payment_method: o.card.pm, payment_method_types: ['card'], confirm: true, description: o.label.slice(0, 900), metadata: meta, receipt_email: o.email }, { idempotencyKey: SCHED.rentKey.card(o) }); }
             catch (e) { logger.warn('family court card not charged', { id: o.id, code: (e && e.code) || '', type: (e && e.type) || '', status: (e && e.statusCode) || 0 }); return { ok: false }; }
             if (pi.status === 'succeeded') return { ok: true, intent: pi.id };

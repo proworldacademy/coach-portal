@@ -11,6 +11,7 @@
 const CAL = require('./calendar');
 const CAT = require('./catalog');
 const S = require('./stripe');
+const QB = require('./qb');
 const ROSTER = require('./roster');
 const SMS = require('./sms');
 
@@ -152,6 +153,7 @@ async function monthlyPrep(stripe, body, opts) {
   // A start month the sibling discount brings under 50 cents is on the house too (Stripe cannot charge it).
   if (q.mode === 'charge' && off(q.dueCents) < MIN_CHARGE_CENTS) { q.mode = 'anchor'; q.dueCents = 0; q.then = q.then.replace(/^Then /, 'First charge: '); q.lines = [{ label: `${q.startLabel.replace('Starts ', '')} to the end of the month: on us — nothing due today`, cents: 0 }]; }
   const meta = { kind: 'program', program: prog.id, program_name: prog.name, plan: plan.id, plan_label: plan.label, days: sched.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', start: q.start, anchor: q.anchorUnix ? String(q.anchorUnix) : '', qbo_class: prog.qbo, source: 'proworld-backend', by: parent.by };
+  Object.assign(meta, QB.forPlan(prog, plan, { start: q.start, child: playerName }));   // F-162: the QuickBooks fields, on the session, the subscription, the invoice and the payment
   if (sib) { meta.sibling = String(sib); meta.coupon = coupon; }
   let promoCoupon = '';
   if (promo && (promo.lasts === 'always' || !firstIsToday)) { try { promoCoupon = await promoPlanCoupon(stripe, promo); } catch (e) { throw S.err(409, 'promo', 'The code could not be applied right now. Nothing was charged. Ask Admin.'); } }
@@ -283,6 +285,7 @@ async function createCustomSession(stripe, body, who) {
   const price = await stripe.prices.create({ currency: 'usd', unit_amount: Math.round(usd * 100), recurring: { interval: 'month' }, product: prog.product, nickname: `${prog.short} · ${label} · ${playerName}`.slice(0, 250),
     metadata: { kind: 'custom', program: prog.id, player: playerName, by: (who && who.email) || '', source: 'proworld-backend' } });
   const meta = { kind: 'program', custom: 'yes', program: prog.id, program_name: prog.name, plan: 'custom', plan_label: label, monthly_usd: String(usd), days: days.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: 'no', start: today, anchor: String(anchor), qbo_class: prog.qbo, source: 'proworld-backend', by: 'staff:' + ((who && who.email) || ''), custom_note: note };
+  Object.assign(meta, QB.forPlan(prog, null, { label: label, start: today, child: playerName }));
   const description = `${prog.short} · ${label}${days.length ? ' · ' + days.join('/') : ''} · ${playerName}`;
   const money2 = '$' + usd.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(usd) ? 0 : 2 });
   const session = await stripe.checkout.sessions.create({
@@ -394,7 +397,7 @@ async function createOneTimeSession(stripe, body, opts) {
   const items = Array.isArray(body.items) ? body.items.slice(0, 10) : [];
   if (!items.length) throw S.err(400, 'items', 'Nothing to buy.');
   const customer = await S.findOrCreateCustomer(stripe, parent);
-  const line_items = []; const labels = []; const quoteLines = []; let total = 0; let kinds = new Set();
+  const line_items = []; const labels = []; const quoteLines = []; let total = 0; let kinds = new Set(); const qbLines = [];
   let sem = null;
   for (const it of items) {
     const qty = Math.max(1, Math.min(20, parseInt(it.qty, 10) || 1));
@@ -404,7 +407,7 @@ async function createOneTimeSession(stripe, body, opts) {
     /* F-155: a pack is shown on Stripe's page under its own product ('… 10 FLEX Sessions'), at the catalog's price. Until the sync has
        made that product, the program's own price line is used, as before. */
     let own = null; if (line.kind === 'pack' && line.sessions > 1) { try { const pr = await stripe.products.retrieve(require('./catalog-sync').packProduct(line.lookup)); if (pr && pr.active !== false && !pr.deleted) own = pr.id; } catch (e) { own = null; } }
-    line_items.push(own ? { price_data: { currency: 'usd', product: own, unit_amount: price.unit_amount }, quantity: qty } : { price: price.id, quantity: qty }); labels.push(line.label + (qty > 1 ? ' × ' + qty : '')); quoteLines.push({ label: line.label + (qty > 1 ? ' × ' + qty : ''), cents: price.unit_amount * qty }); total += price.unit_amount * qty; kinds.add(line.kind);
+    line_items.push(own ? { price_data: { currency: 'usd', product: own, unit_amount: price.unit_amount }, quantity: qty } : { price: price.id, quantity: qty }); labels.push(line.label + (qty > 1 ? ' × ' + qty : '')); quoteLines.push({ label: line.label + (qty > 1 ? ' × ' + qty : ''), cents: price.unit_amount * qty }); total += price.unit_amount * qty; kinds.add(line.kind); qbLines.push(line);
   }
   const note = S.clean(body.note, 200);
   if (!line_items.length) {                                                       // free trial only: register the family, no payment
@@ -441,6 +444,7 @@ async function createOneTimeSession(stripe, body, opts) {
   }
   const description = labels.join(' + ') + ' · ' + playerName + (note ? ' · ' + note : '');
   const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by };
+  Object.assign(meta, QB.forLines(qbLines, { when: (sem && sem.line ? CAT.SEMESTER.start : CAL.todayET()), child: playerName }));
   if (semMeta) Object.assign(meta, semMeta);
   /* owners, Dec 20, 2026: a promo code may apply to anything, a semester too. It is taken off what is left after the days-left price and the
      sibling discount; Checkout takes one coupon, so the two are one coupon then. */
@@ -520,18 +524,19 @@ async function payOneTimeOnFile(stripe, body, card, opts) {
   if (!items.length) throw S.err(400, 'items', 'Nothing to buy.');
   const customer = await S.findOrCreateCustomer(stripe, parent);
   if (customer.id !== card.customer) throw S.err(409, 'no_card', 'The card on file belongs to another account. Use the secure payment page.');
-  const labels = []; const quoteLines = []; let total = 0; const kinds = new Set();
+  const labels = []; const quoteLines = []; let total = 0; const kinds = new Set(); const qbLines = [];
   for (const it of items) {
     const qty = Math.max(1, Math.min(20, parseInt(it.qty, 10) || 1));
     const { line, price } = await S.oneTimeLine(stripe, S.clean(it.lookup, 80));
     if (line.kind === 'trial' || line.kind === 'semester') throw S.err(400, 'items', 'This one is paid on the secure payment page.');
     const l = line.label + (qty > 1 ? ' × ' + qty : '');
-    labels.push(l); quoteLines.push({ label: l, cents: price.unit_amount * qty }); total += price.unit_amount * qty; kinds.add(line.kind);
+    labels.push(l); quoteLines.push({ label: l, cents: price.unit_amount * qty }); total += price.unit_amount * qty; kinds.add(line.kind); qbLines.push(line);
   }
   if (!(total > 0)) throw S.err(400, 'items', 'Nothing to pay.');
   const note = S.clean(body.note, 200);
   const description = labels.join(' + ') + ' · ' + playerName + (note ? ' · ' + note : '');
   const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by, paid_with: 'card-on-file' };
+  Object.assign(meta, QB.forLines(qbLines, { when: CAL.todayET(), child: playerName }));
   const promo = await promoFor(body, opts, total);
   if (promo) { meta.promo = promo.code; meta.promo_off = String(promo.offCents); quoteLines.push({ label: `Promo code ${promo.code} (${promo.words})`, cents: -promo.offCents }); total = promo.payCents; }
   const idem = body.idempotency ? S.clean(body.idempotency, 60) : '';
