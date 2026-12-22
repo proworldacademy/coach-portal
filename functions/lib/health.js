@@ -57,6 +57,13 @@ async function check(db, opts) {
     const differ = [phones.size > 1 ? 'phone' : '', mails.size > 1 ? 'e-mail' : '', gs.size > 1 ? 'parent name' : ''].filter(Boolean);
     if (linked && differ.length) siblings.push({ names: list.map((p) => p.name), differ, records: list.map(row) }); });
 
+  /* a person on the team who is also in the player list (F-137: a coach showed on a court as a player) */
+  let team = []; try { team = (await db.collection('staff').get()).docs.map((d) => d.data() || {}).filter((r) => r.active === true && r.name).map((r) => String(r.name)); } catch (e) { team = []; }
+  const staffAsPlayers = live.filter((p) => team.some((n) => sameChild(n, p.name))).map((p) => Object.assign(row(p), { why: ['the same name as ' + team.find((n) => sameChild(n, p.name)) + ' on the team'] }));
+  /* one coach written several ways on the players' records (F-138: "Kamryn Taub" and "Kam Taub", "Tonio" and "Toño") */
+  const spell = new Map(); live.forEach((p) => [p.coach, p.coach2, p.coach3].forEach((c) => { const n = String(c || '').trim(); if (!n) return; const k = fold(n).split(' ')[0]; if (!spell.has(k)) spell.set(k, new Map()); const forms = spell.get(k); forms.set(n, (forms.get(n) || 0) + 1); }));
+  const keys = Array.from(spell.keys()); const coachNames = []; const done = new Set();
+  keys.forEach((k) => { if (done.has(k)) return; const same = keys.filter((o) => o === k || near(o, k)); same.forEach((o) => done.add(o)); const forms = []; same.forEach((o) => spell.get(o).forEach((n, name) => forms.push({ name, players: n }))); if (forms.length > 1) coachNames.push({ forms: forms.sort((a, b) => b.players - a.players) }); });
   /* 3. program and days */
   const programs = [];
   for (const p of real.filter((x) => (x.status || 'active') === 'active')) { const en = p.enroll || {}; const eg = groupOfProgram(en.programName || en.programShort || en.planLabel || ''); const why = [];
@@ -71,8 +78,8 @@ async function check(db, opts) {
     (await db.collection('familyPrivates').get()).docs.forEach((d) => { const x = d.data() || {}; const p = liveIds.get(x.player); if (!p || testy(p) || x.status === 'canceled') return; const cents = Number((x.bill && x.bill.cents) || x.cents || 0); const state = (x.bill && x.bill.state) || '';
       if (cents > 0 && cents <= 500 && state !== 'paid') charges.push({ id: p.id, name: p.name, what: `Private with ${x.coachName || x.key || 'a coach'} · ${x.date || ''}`, usd: cents / 100, state: state || x.status || 'booked', ref: d.id }); }); } catch (e) { /* the list of privates could not be read */ }
 
-  const counts = { records: all.length, live: live.length, active: live.filter((p) => (p.status || 'active') === 'active').length, duplicates: dup.length, contacts: contacts.length, siblings: siblings.length, programs: programs.length, tests: tests.length, charges: charges.length };
-  return { at: now, counts, duplicates: dup, contacts, siblings, programs, tests, charges };
+  const counts = { records: all.length, live: live.length, active: live.filter((p) => (p.status || 'active') === 'active').length, duplicates: dup.length, contacts: contacts.length, siblings: siblings.length, programs: programs.length, tests: tests.length, charges: charges.length, staffAsPlayers: staffAsPlayers.length, coachNames: coachNames.length };
+  return { at: now, counts, duplicates: dup, contacts, siblings, programs, tests, charges, staffAsPlayers, coachNames };
 }
 
 /* the same findings as one sheet (a .csv a person can open and tick off) */
@@ -81,7 +88,8 @@ function csv(r) {
   const line = (kind, x, why) => out.push([kind, x.name, x.id, x.status || '', x.group || '', x.program || '', x.days || '', x.coach || '', x.guardian || '', x.phone ? 'yes' : 'no', x.email ? 'yes' : 'no', why]);
   r.duplicates.forEach((d) => d.records.forEach((x) => line('Same child twice', x, 'Same child as: ' + d.names.filter((n) => n !== x.name).join(', ') + (d.differ.length ? ' · they differ in ' + d.differ.join(', ') : ''))));
   r.contacts.forEach((x) => line('Contact', x, x.why.join(' · '))); r.siblings.forEach((s) => s.records.forEach((x) => line('Brothers and sisters', x, 'Cards differ in ' + s.differ.join(', ') + ' (' + s.names.join(', ') + ')')));
-  r.programs.forEach((x) => line('Program and days', x, x.why.join(' · '))); r.tests.forEach((x) => line('Test record in the live list', x, 'Looks like a test record'));
+  r.programs.forEach((x) => line('Program and days', x, x.why.join(' · '))); (r.staffAsPlayers || []).forEach((x) => line('Team member in the player list', x, x.why.join(' · '))); r.tests.forEach((x) => line('Test record in the live list', x, 'Looks like a test record'));
+  (r.coachNames || []).forEach((c) => out.push(['One coach written several ways', '', '', '', '', '', '', c.forms.map((f) => f.name + ' (' + f.players + ')').join(' / '), '', '', '', 'Pick one spelling']));
   r.charges.forEach((c) => out.push(['Small charge on a real child', c.name, c.id, '', '', '', '', '', '', '', '', `${c.what} · $${c.usd} · ${c.state}`]));
   return out.map((l) => l.map(q).join(',')).join('\r\n');
 }
