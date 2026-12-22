@@ -4567,9 +4567,12 @@ const PW_CONFIG = {
     if (act === 'toggle-add') { S.ui.adding = !S.ui.adding; render(); const i = $('#ap_name'); if (i) i.focus(); }
     else if (act === 'toggle-addtry') { S.ui.addingTry = !S.ui.addingTry; S.route.add = false; render(); const i = $('#ty_name'); if (i) i.focus(); }
     else if (act === 'try-edit') { S.ui.editingTry = S.ui.editingTry === S.route.id ? null : S.route.id; render(); const i = $('#ty_name'); if (i) i.focus(); }
-    else if (act === 'try-check' && S.route.id) { b.disabled = true; await tryPatch(S.route.id, { checks: { [b.getAttribute('data-c')]: { done: true, by: String(tryName()).slice(0, 80), at: Date.now() } } }); }
-    else if (act === 'try-uncheck' && S.route.id) { b.disabled = true; await tryPatch(S.route.id, { checks: { [b.getAttribute('data-c')]: { done: false, by: '', at: null } } }); }
-    else if (act === 'try-status' && S.route.id) { const v = b.getAttribute('data-v'); b.disabled = true; await tryPatch(S.route.id, { status: v, statusBy: String(tryName()).slice(0, 80), statusAt: Date.now() }); toast(v === 'came' ? 'Recorded. Next: feedback to the family, then the decision.' : v === 'planned' ? 'Back to planned.' : `Recorded as ${TRY_STATUS[v].toLowerCase()}.`); }
+    else if (act === 'try-check' && S.route.id) { b.disabled = true; await tryDo({ do: 'tick', step: b.getAttribute('data-c') }, b.getAttribute('data-c') === 'coach' ? 'Done. The coach is told in the app.' : ''); }
+    else if (act === 'try-uncheck' && S.route.id) { b.disabled = true; await tryDo({ do: 'untick', step: b.getAttribute('data-c') }); }
+    else if (act === 'try-status' && S.route.id) { const v = b.getAttribute('data-v'); b.disabled = true; await tryDo({ do: 'status', status: v }, (o) => (v === 'came' ? 'Recorded. Next: the coach\u2019s three lines, then the feedback.' : v === 'planned' ? 'Back to planned.' : v === 'cancelled' ? 'Recorded as cancelled.' : o.gonzalo ? 'Recorded. Gonzalo has the task to set a new day.' : 'Recorded. Gonzalo could not be told yet, it is tried again by itself.')); }
+    else if (act === 'try-copy') { const ta = document.getElementById(b.getAttribute('data-t')); try { await navigator.clipboard.writeText(ta ? ta.value || ta.textContent : ''); toast('Copied. Send it from your own number.'); } catch (e) { if (ta && ta.select) ta.select(); toast('Select the text and copy it.'); } }
+    else if (act === 'try-waiver-open' && S.route.id) { const win = window.open('', '_blank'); const o = await tryDo({ do: 'waiver-open' }); if (o && o.data) { const bin = atob(o.data); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); const u = URL.createObjectURL(new Blob([u8], { type: o.type })); if (win) win.location = u; else location.href = u; } else if (win) win.close(); }
+    else if (act === 'try-info') { S.ui.tryInfo = !S.ui.tryInfo; render(); }
     else if (act === 'del-assess') twoStep(b, 'da' + b.getAttribute('data-id'), async () => { const id = b.getAttribute('data-id'); if (!WEB.isOwner) return; b.disabled = true;
       try { try { await S.db.doc(`assessments/${id}/body/values`).delete(); } catch (e) { /* no body yet */ } await S.db.doc(`assessments/${id}`).delete(); toast('Report deleted. The player starts that one from zero.'); render(); }
       catch (e) { b.disabled = false; toast('Could not delete: ' + (e.message || e)); } });
@@ -4803,10 +4806,16 @@ const PW_CONFIG = {
         f.reset(); toast('Entry saved.');
       } else if (kind === 'add-tryout' || kind === 'edit-tryout') {
         const name = val('name'); if (!name) return;
-        const fields = { name, born: val('born'), group: val('group'), coach: val('coach'), date: val('date'), time: val('time'), parent: val('parent'), phone: val('phone'), email: val('email'), level: val('level'), source: val('source'), notes: val('notes'), updatedAt: t };
-        if (kind === 'add-tryout') { await S.db.collection('tryouts').add(Object.assign(fields, { status: 'planned', outcome: '', checks: {}, createdAt: t, by: String(tryName()).slice(0, 80) })); S.ui.addingTry = false; S.route.add = false; toast(`${name} added. The coaches will see it on the home screen.`); }
+        const fields = { name, born: val('born'), program: val('program'), group: val('group') || (TRY_PROGRAMS[val('program')] || ['', ''])[1], coach: val('coach'), date: val('date'), time: val('time'), parent: val('parent'), phone: val('phone'), email: val('email'), level: val('level'), source: val('source'), notes: val('notes'), updatedAt: t };
+        if (kind === 'add-tryout') { await S.db.collection('tryouts').add(Object.assign(fields, { status: 'planned', outcome: '', checks: {}, createdAt: t, bookedAt: t, by: String(tryName()).slice(0, 80) })); S.ui.addingTry = false; S.route.add = false; toast(`${name} added. The coaches will see it on the home screen.`); }
         else { await S.db.doc('tryouts/' + f.getAttribute('data-id')).update(fields); S.ui.editingTry = null; toast('Try-out updated.'); }
         render();
+      } else if (kind === 'try-call') {
+        await tryDo({ do: 'call', date: val('date'), time: val('time') }, 'Call scheduled.');
+      } else if (kind === 'try-coachform') {
+        await tryDo({ do: 'coachform', saw: val('saw'), program: val('program'), flag: val('flag') }, 'Saved. Gonzalo and the director have it.');
+      } else if (kind === 'try-info') {
+        try { TRYX.info = await tryApi({ do: 'info-save', program: f.getAttribute('data-k'), text: val('text'), bring: val('bring'), pdf: val('pdf') }); toast('Saved.'); } catch (e) { toast(e.message || 'That was not saved.'); } render();
       } else if (kind === 'tryout-result') {
         const id = f.getAttribute('data-id'); await S.db.doc('tryouts/' + id).update({ outcome: val('outcome'), joinGroup: val('joinGroup'), seen: val('seen'), updatedAt: t }); toast('Result saved.');
       } else if (kind === 'comment') {
@@ -4858,26 +4867,50 @@ const PW_CONFIG = {
      there to greet the family; afterwards the coach tells the director how it went and the director goes back to the family.
      The ids are the old ones where a step only changed its words, so what was ticked stays ticked. */
   const TRY_CHECKS = [
-    { id: 'confirmed', label: 'Welcome e-mail and text sent', hint: 'The admin team: we look forward to seeing you, the day, the time, where to park, what to bring.' },
-    { id: 'contacted', label: 'The director called the family', hint: 'The director of the program makes the first call: who they are, what they are looking for, the level. Say which coach the player will be with.' },
-    { id: 'forms', label: 'Registration form and waiver received', hint: 'Signed waiver, medical notes, emergency contact.' },
-    { id: 'coach', label: 'Coach assigned and briefed', hint: 'Who is on court with the player, what we know about the family, what to look at.' },
-    { id: 'director', label: 'The director is free to greet the family', hint: 'Five to ten minutes with the parents on site. Another coach sets the courts that day.' },
+    { id: 'confirmed', label: 'Practical information sent', who: 'Olivia or the director', hint: 'Day, time, where to park and meet, what to bring. Ticks by itself when Olivia sends it.' },
+    { id: 'intro', label: 'Intro sent by the director', who: 'Director', hint: 'Add one personal line and send it from your own number.' },
+    { id: 'callset', label: 'Call scheduled', who: 'Director', hint: 'Set the day and the time of the call with the family.' },
+    { id: 'contacted', label: 'Call made', who: 'Director', hint: 'Who they are, what they are looking for, the level. Say which coach the player will be with.' },
+    { id: 'forms', label: 'Waiver signed', who: 'Director', hint: 'Add a photo or a PDF of the signed waiver. That ticks this step.' },
+    { id: 'coach', label: 'Coach assigned and briefed', who: 'Director', hint: 'Pick the coach under Edit details, then press Done: the coach is told in the app.' },
+    { id: 'dayconfirm', label: 'Confirmed with the family, the day before', who: 'Director', hint: 'They answered that they are coming.' },
+    { id: 'director', label: 'The director greets the family', who: 'Director', hint: 'Five to ten minutes with the parents. Then 20 minutes one on one with the coach, before the group.' },
   ];
   const TRY_AFTER = [
-    { id: 'report', label: 'The coach told the director how it went', hint: 'The same day, in a few lines: level, attitude, where the player fits.' },
-    { id: 'feedback', label: 'The director followed up with the family', hint: 'Same day if possible: what we saw, what we recommend. The family knows the director is the person to write to.' },
-    { id: 'decision', label: 'Decision communicated', hint: 'A place offered, waitlist, or not the right fit — and the next step.' },
+    { id: 'report', label: 'Coach\u2019s three lines', who: 'Coach', hint: 'Right after the session, in the box below.' },
+    { id: 'feedback', label: 'Written feedback sent to the family', who: 'Director', hint: 'The same day, by 8:00 PM at the latest.' },
+    { id: 'decision', label: 'The family has an answer', who: 'Gonzalo', hint: 'By the next morning, before noon: a place, the waitlist, or not the right fit.' },
   ];
+  /* The programs as the website names them, and the group a child of that program starts in (the same table as functions/lib/tryouts.js) */
+  const TRY_PROGRAMS = { u4: ['U4', 'u10'], u8: ['U8', 'u10'], u10: ['U10', 'u10'], afterschool: ['Afterschool', 'as'], u14: ['U14 Performance', 'ft'], itf: ['ITF & Pro Team', 'ft'] };
+  const tryProg = (k) => (TRY_PROGRAMS[k] ? TRY_PROGRAMS[k][0] : '');
+  const tryProgOpts = (v) => '<option value="">\u2014</option>' + Object.keys(TRY_PROGRAMS).map((k) => `<option value="${k}" ${v === k ? 'selected' : ''}>${esc(TRY_PROGRAMS[k][0])}</option>`).join('');
+  /* Booked for the same day: three steps must be ticked or it does not run (owners, Dec 21, 2026). The engine holds the same rule. */
+  const TRY_GATE = { confirmed: 'practical information sent', forms: 'waiver signed', coach: 'coach assigned' };
+  const etDayOf = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+  const tryGate = (t) => (t.date && t.bookedAt && etDayOf(t.bookedAt) === t.date && tryStatus(t) === 'planned' ? Object.keys(TRY_GATE).filter((k) => !tryCheck(t, k)).map((k) => TRY_GATE[k]) : []);
+  const TRYX = { info: null, busy: false, err: '' };
+  const tryApi = (body) => api('../team/tryout', body);
+  async function tryDo(body, said) { if (TRYX.busy) return null; TRYX.busy = true; try { const o = await tryApi(Object.assign({ id: S.route.id }, body)); if (said) toast(typeof said === 'function' ? said(o) : said); return o; } catch (e) { toast(e.message || 'That was not saved.'); return null; } finally { TRYX.busy = false; render(); } }
+  async function tryInfo() { if (TRYX.info || TRYX.loading || EDITION !== 'web') return; TRYX.loading = true; try { TRYX.info = await tryApi({ do: 'info' }); render(); } catch (e) { TRYX.err = e.message; } }
+  /* a phone photo of a waiver is made smaller before it is sent */
+  async function tryWaiver(file) {
+    if (!file) return; let type = file.type || ''; let blob = file;
+    if (/^image\//.test(type)) { try { const im = await createImageBitmap(file); const k = Math.min(1, 2000 / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)) || file; type = blob.type || type; } catch (e) { /* sent as it is */ } }
+    if (blob.size > 7 * 1048576) { toast('That file is too big. 7 MB at most.'); return; }
+    const data = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = bad; r.readAsDataURL(blob); }); toast('Saving the waiver\u2026');
+    await tryDo({ do: 'waiver', type, data }, 'Waiver on file.');
+  }
+  document.addEventListener('change', (ev) => { const t = ev.target; if (t && t.id === 'ty_waiver') { const f = t.files && t.files[0]; t.value = ''; tryWaiver(f); } if (t && t.id === 'ty_program') { const g = document.getElementById('ty_group'); if (g && !g.value && TRY_PROGRAMS[t.value]) g.value = TRY_PROGRAMS[t.value][1]; } });
   const TRY_INFO = [['name', 'player name'], ['born', 'birth year'], ['group', 'group'], ['date', 'date'], ['time', 'time'], ['parent', 'parent name'], ['phone', 'phone']];
   const TRY_SOURCES = ['Referral', 'Website', 'Instagram', 'Tournament', 'Walk-in', 'School', 'Other'];
   const TRY_OUTCOMES = [['', '—'], ['offered', 'Place offered'], ['joined', 'Joined'], ['waitlist', 'Waitlist'], ['not-fit', 'Not the right fit'], ['declined', 'Family declined']];
-  const TRY_STATUS = { planned: 'Planned', came: 'Came', 'no-show': 'No-show', cancelled: 'Cancelled' };
-  const tryMissing = (t) => TRY_INFO.filter(([k]) => !has(t[k])).map(([, l]) => l);
+  const TRY_STATUS = { planned: 'Planned', came: 'Came', 'no-show': 'No-show', rain: 'Rained out', cancelled: 'Cancelled' };
+  const tryMissing = (t) => TRY_INFO.filter(([k]) => !has(t[k]) && !(k === 'born' && t.age) && !(k === 'phone' && t.pd && t.pd.url)).map(([, l]) => l);
   const tryCheck = (t, id) => !!(t && t.checks && t.checks[id] && t.checks[id].done);
   const tryOpen = (t) => TRY_CHECKS.filter((c) => !tryCheck(t, c.id));
   const tryStatus = (t) => (t && TRY_STATUS[t.status] ? t.status : 'planned');
-  const tryDone = (t) => tryStatus(t) === 'no-show' || tryStatus(t) === 'cancelled' || (tryStatus(t) === 'came' && tryCheck(t, 'decision'));
+  const tryDone = (t) => tryStatus(t) === 'no-show' || tryStatus(t) === 'rain' || tryStatus(t) === 'cancelled' || (tryStatus(t) === 'came' && tryCheck(t, 'decision'));
   const timeLabel = (hhmm) => { const p = String(hhmm || '').split(':'); const h = +p[0], m = +p[1]; if (isNaN(h)) return String(hhmm || ''); return `${((h + 11) % 12) + 1}:${String(isNaN(m) ? 0 : m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`; };
   const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const tryWhen = (t) => (t.date ? `${t.date === todayISO() ? 'Today' : dayLabel(t.date)}${t.time ? ' · ' + timeLabel(t.time) : ''}` : 'No date yet');
@@ -4900,18 +4933,19 @@ const PW_CONFIG = {
     const out = []; const st = tryStatus(t);
     if (st === 'planned' && t.date && t.date < todayISO()) out.push('<span class="chip warn">How did it go?</span>');
     if (st === 'came' && !tryCheck(t, 'decision')) out.push(`<span class="chip warn">${tryCheck(t, 'feedback') ? 'Decision pending' : 'Feedback pending'}</span>`);
-    if (st === 'no-show' || st === 'cancelled') out.push(`<span class="chip">${TRY_STATUS[st]}</span>`);
+    if (st === 'no-show' || st === 'cancelled' || st === 'rain') out.push(`<span class="chip">${TRY_STATUS[st]}</span>`);
     if (st === 'came' && tryCheck(t, 'decision')) out.push(`<span class="chip sent">${(TRY_OUTCOMES.find((o) => o[0] === t.outcome) || ['', 'Done'])[1]}</span>`);
     if (st === 'planned') {
+      const gate = tryGate(t); if (gate.length) out.push('<span class="chip warn">Does not run yet</span>');
       const miss = tryMissing(t); if (miss.length) out.push(`<span class="chip warn">Missing: ${esc(miss.slice(0, 2).join(', '))}${miss.length > 2 ? ` +${miss.length - 2}` : ''}</span>`);
-      const open = tryOpen(t); const short = { contacted: 'Director to call', confirmed: 'Welcome not sent', director: 'Director to greet', forms: 'Forms missing', coach: 'No coach' };
+      const open = tryOpen(t); const short = { confirmed: 'Information not sent', intro: 'Intro not sent', callset: 'Call not set', contacted: 'Director to call', forms: 'No waiver', coach: 'No coach', dayconfirm: 'Not confirmed', director: 'Director to greet' };
       open.forEach((c) => out.push(`<span class="chip warn">${short[c.id]}</span>`));
       if (!miss.length && !open.length) out.push('<span class="chip sent">Ready</span>');
     }
     const lim = max || 3; return out.length > lim ? out.slice(0, lim).join('') + `<span class="chip">+${out.length - lim}</span>` : out.join('');
   }
   function rowTry(t) {
-    const who = `<div class="who"><span class="ava when">${esc(t.date ? (t.date === todayISO() ? 'Today' : dayLabel(t.date)) : 'No date')}${t.time ? `<small>${esc(timeLabel(t.time))}</small>` : ''}</span><div style="min-width:0"><div class="nm">${esc(t.name || 'Unnamed')}</div><small>${esc([t.born ? 'Born ' + t.born : '', tryGroupLabel(t), t.coach ? 'Coach ' + t.coach : ''].filter(Boolean).join(' · ') || 'Details to add')}</small></div></div>`;
+    const who = `<div class="who"><span class="ava when">${esc(t.date ? (t.date === todayISO() ? 'Today' : dayLabel(t.date)) : 'No date')}${t.time ? `<small>${esc(timeLabel(t.time))}</small>` : ''}</span><div style="min-width:0"><div class="nm">${esc(t.name || 'Unnamed')}</div><small>${esc([t.born ? 'Born ' + t.born : t.age ? 'Age ' + t.age : '', tryProg(t.program) || tryGroupLabel(t), t.coach ? 'Coach ' + t.coach : ''].filter(Boolean).join(' · ') || 'Details to add')}</small></div></div>`;
     return `<button class="rowb" ${goAttr({ view: 'tryout', id: t.id })}>${who}<div class="mid muted" style="font-size:12px">${esc(t.parent ? t.parent + (t.phone ? ' · ' + t.phone : '') : '')}</div><div class="chips">${tryChips(t)}</div></button>`;
   }
   // the block on the home screen: today, the next seven days, and anything waiting for a result
@@ -4931,6 +4965,7 @@ const PW_CONFIG = {
       <div class="grid2">
         <div class="field"><label for="ty_name">Player name</label><input id="ty_name" name="name" type="text" required autocomplete="off" value="${v('name')}" placeholder="First name + last name"></div>
         <div class="field"><label for="ty_born">Birth year</label><input id="ty_born" name="born" type="number" inputmode="numeric" min="2000" max="2025" value="${v('born')}" placeholder="2014"></div>
+        <div class="field"><label for="ty_program">Program</label><select id="ty_program" name="program">${tryProgOpts(t && t.program)}</select></div>
         <div class="field"><label for="ty_group">Group to try</label><select id="ty_group" name="group"><option value="">—</option>${groups().map((g) => `<option value="${esc(g.id)}" ${t && t.group === g.id ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}</select></div>
         <div class="field"><label for="ty_coach">Coach running it</label><input id="ty_coach" name="coach" type="text" list="coachlist" autocomplete="off" value="${v('coach')}"></div>
         <div class="field"><label for="ty_date">Date</label><input id="ty_date" name="date" type="date" value="${v('date')}"></div>
@@ -4945,14 +4980,27 @@ const PW_CONFIG = {
       <div class="field"><label for="ty_notes">Notes for the coaches</label><textarea id="ty_notes" name="notes" rows="3" placeholder="What the family said, what to look at, anything to know.">${v('notes')}</textarea></div>
       <div class="rowx"><button class="btn pri" type="submit">${isEdit ? 'Save changes' : 'Save try-out'}</button><button class="btn ghost" type="button" data-act="${isEdit ? 'try-edit' : 'toggle-addtry'}">Cancel</button></div></form>`;
   };
+  /* What a family needs to know before the day, written once per program; every try-out of that program reads it here. */
+  function tryInfoPanel() {
+    const I = TRYX.info; if (!I) return `<div class="empty">${esc(TRYX.err || 'Loading…')}</div>`; const can = I.can && writable();
+    return `<div class="sect"><h2>Practical information</h2></div><p class="hint" style="margin:-6px 0 10px">Written once per program. Every try-out of that program shows it, ready to send.</p>
+      <form class="panel stack" data-form="try-info" data-k="arrival" style="margin-bottom:12px"><div class="field"><label for="pi_arr">Parking and meeting point, every program</label><textarea id="pi_arr" name="text" rows="2" maxlength="400" ${can ? '' : 'readonly'}>${esc(I.arrival)}</textarea></div>${can ? '<div class="rowx"><button class="btn" type="submit">Save</button></div>' : ''}</form>
+      ${Object.keys(I.programs).map((k) => { const x = I.programs[k]; return `<details class="panel" style="margin-bottom:10px"><summary><b>${esc(x.label)}</b> ${x.ready ? '<span class="chip sent">Ready</span>' : `<span class="chip warn">Missing${x.text ? ': what to bring' : ''}</span>`}</summary><form class="stack" data-form="try-info" data-k="${k}" style="margin-top:12px">
+        <div class="field"><label for="pi_t_${k}">The program, days and times</label><textarea id="pi_t_${k}" name="text" rows="4" maxlength="1500" ${can ? '' : 'readonly'}>${esc(x.text)}</textarea></div>
+        <div class="field"><label for="pi_b_${k}">What to bring</label><input id="pi_b_${k}" name="bring" type="text" maxlength="400" autocomplete="off" value="${esc(x.bring)}" ${can ? '' : 'readonly'}></div>
+        <div class="field"><label for="pi_p_${k}">Link to the PDF</label><input id="pi_p_${k}" name="pdf" type="url" autocomplete="off" value="${esc(x.pdf)}" placeholder="https://" ${can ? '' : 'readonly'}></div>
+        ${can ? '<div class="rowx"><button class="btn" type="submit">Save</button></div>' : ''}</form></details>`; }).join('')}<div style="height:18px"></div>`;
+  }
   function viewTryouts() {
+    tryInfo();
     if (S.route.add && writable()) { S.ui.addingTry = true; S.route.add = false; }
     const ty = tryouts(); const block = (title, hint, list) => (list.length ? `<div class="sect"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${list.length}</span></div>${hint ? `<p class="hint" style="margin:-6px 0 10px">${esc(hint)}</p>` : ''}<div class="list" style="margin-bottom:26px">${list.map(rowTry).join('')}</div>` : '');
     const any = S.tryouts.length;
     return `${crumbs([{ t: 'Reminders', r: { view: 'home' } }, { t: 'Try-outs' }])}
       <div class="head"><div><div class="lbl">Prospective players</div><h1 class="title">Try-<em>outs.</em></h1>
       <div class="sub">Every family that books a session, from the first call to the decision. Open one to tick off the steps; the home screen shows what is coming up and what is still missing.</div></div>
-        <div class="rowx">${writable() ? '<button class="btn pri" data-act="toggle-addtry">Add a try-out</button>' : ''}</div></div>
+        <div class="rowx">${EDITION === 'web' ? `<button class="btn" data-act="try-info" aria-expanded="${!!S.ui.tryInfo}">Practical information${TRYX.info ? ` · ${Object.values(TRYX.info.programs).filter((x) => !x.ready).length} missing` : ''}</button>` : ''}${writable() ? '<button class="btn pri" data-act="toggle-addtry">Add a try-out</button>' : ''}</div></div>
+      ${S.ui.tryInfo ? tryInfoPanel() : ''}
       <div id="addtry" ${S.ui.addingTry ? '' : 'hidden'}>${S.ui.addingTry ? tryForm(null) : ''}</div>
       ${block('Today', '', ty.today)}
       ${block('This week', '', ty.week)}
@@ -4969,27 +5017,44 @@ const PW_CONFIG = {
     // required details say "missing" in the warning colour; optional ones just show a dash
     const kv = (label, val, opts) => { const o = opts || {}; return `<div><span class="lbl">${esc(label)}</span><b${has(val) ? '' : o.opt ? ' class="muted"' : ' class="miss"'}>${has(val) ? (o.href ? `<a href="${esc(o.href)}">${esc(val)}</a>` : esc(val)) : o.opt ? '—' : 'missing'}</b></div>`; };
     const details = S.ui.editingTry === id ? tryForm(t) : `<div class="kv">
-        ${kv('When', t.date ? tryWhen(t) : '')}${kv('Group', tryGroupLabel(t))}${kv('Coach', t.coach, { opt: true })}${kv('Born', t.born)}${kv('Level', t.level, { opt: true })}${kv('Parent', t.parent)}${kv('Phone', t.phone, { href: 'tel:' + String(t.phone || '').replace(/[^+\d]/g, '') })}${kv('Email', t.email, { href: 'mailto:' + (t.email || ''), opt: true })}${kv('How they found us', t.source, { opt: true })}
+        ${kv('When', t.date ? tryWhen(t) : '')}${kv('Program', tryProg(t.program))}${kv('Group', tryGroupLabel(t))}${kv('Coach', t.coach, { opt: true })}${t.born || !t.age ? kv('Born', t.born) : kv('Age', t.age)}${kv('Level', t.level, { opt: true })}${kv('Parent', t.parent)}${!t.phone && t.pd && t.pd.url ? `<div><span class="lbl">Phone</span><b><a href="${esc(t.pd.url)}" target="_blank" rel="noopener">In Pipedrive</a></b></div>` : kv('Phone', t.phone, { href: 'tel:' + String(t.phone || '').replace(/[^+\d]/g, '') })}${kv('Email', t.email, { href: 'mailto:' + (t.email || ''), opt: true })}${kv('How they found us', t.source, { opt: true })}
       </div>${has(t.notes) ? `<div class="rtext" style="border:0;padding-top:12px"><div class="lbl">Notes for the coaches</div><p>${esc(t.notes)}</p></div>` : ''}`;
+    if (t.program) tryInfo();
+    const pi = TRYX.info && TRYX.info.programs && TRYX.info.programs[t.program]; const calm = 'style="flex:1 1 100%;margin-top:8px"';
+    const needs = {
+      confirmed: () => `<div ${calm}>${t.pd && t.pd.practicalMessage ? `<div class="hint" style="white-space:pre-wrap">${esc(t.pd.practicalMessage)}</div>` : ''}${!t.program ? '<span class="chip warn">Pick the program first</span>' : pi && !pi.ready ? `<span class="chip warn">Information for ${esc(tryProg(t.program))} is missing${pi.text ? ': what to bring' : ''}</span>` : ''}${pi && (pi.text || pi.bring) ? `<div class="hint" id="ty_pract" style="white-space:pre-wrap;margin-top:6px">${esc([pi.text, TRYX.info.arrival, pi.bring ? 'Bring: ' + pi.bring : '', pi.pdf].filter(Boolean).join('\n'))}</div><button type="button" class="btn sm" data-act="try-copy" data-t="ty_pract">Copy the information</button>` : ''}</div>`,
+      intro: () => (t.pd && t.pd.introDraft ? `<div ${calm}><textarea id="ty_intro" rows="5" style="width:100%" aria-label="Your intro">${esc(t.pd.introDraft)}</textarea><button type="button" class="btn sm" data-act="try-copy" data-t="ty_intro">Copy</button></div>` : ''),
+      callset: () => `<form data-form="try-call" class="rowx" ${calm}><input name="date" type="date" required aria-label="Day of the call" value="${esc((t.callAt || {}).date || '')}"><input name="time" type="time" required aria-label="Time of the call" value="${esc((t.callAt || {}).time || '')}"><button class="btn" type="submit">Save</button></form>`,
+      forms: () => `<div ${calm}><label class="btn" for="ty_waiver" style="display:inline-flex;align-items:center;cursor:pointer">Add the signed waiver</label><input id="ty_waiver" type="file" accept="image/*,application/pdf" style="position:absolute;opacity:0;width:1px;height:1px"></div>`,
+    };
+    const NOBTN = ['callset', 'forms', 'report'];
     const tick = (c, done) => (done
-      ? `<div class="furow ok"><div><b>${esc(c.label)}</b><div class="hint">Done${done.by ? ' by ' + esc(done.by) : ''}${done.at ? ' · ' + esc(fmtDate(done.at)) : ''}</div></div>${w ? `<button class="btn sm ghost" data-act="try-uncheck" data-c="${c.id}">Undo</button>` : ''}</div>`
-      : `<div class="furow"><div><b>${esc(c.label)}</b><div class="hint">${esc(c.hint)}</div></div>${w ? `<button class="btn" data-act="try-check" data-c="${c.id}">Done</button>` : ''}</div>`);
+      ? `<div class="furow ok"><div><b>${esc(c.label)}</b><div class="hint">Done${done.by ? ' by ' + esc(done.by) : ''}${done.at ? ' · ' + esc(fmtDate(done.at)) + ', ' + esc(new Date(done.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) : ''}${c.id === 'callset' && t.callAt ? ' · call on ' + esc(dayLabel(t.callAt.date)) + ' at ' + esc(timeLabel(t.callAt.time)) : ''}</div></div><div class="rowx">${c.id === 'forms' && t.waiver ? '<button class="btn sm" data-act="try-waiver-open">Open</button>' : ''}${w ? `<button class="btn sm ghost" data-act="try-uncheck" data-c="${c.id}">Undo</button>` : ''}</div></div>`
+      : `<div class="furow"><div><b>${esc(c.label)}</b> <span class="muted" style="font-size:12px">${esc(c.who || '')}</span><div class="hint">${esc(c.hint)}</div></div>${w && !NOBTN.includes(c.id) ? `<button class="btn" data-act="try-check" data-c="${c.id}">Done</button>` : ''}${w && needs[c.id] ? needs[c.id]() : ''}</div>`);
     const before = TRY_CHECKS.map((c) => tick(c, tryCheck(t, c.id) ? t.checks[c.id] : null)).join('');
     const after = TRY_AFTER.map((c) => tick(c, tryCheck(t, c.id) ? t.checks[c.id] : null)).join('');
-    const statusBtns = w ? `<div class="rowx">${st === 'planned' ? `<button class="btn pri" data-act="try-status" data-v="came">Came</button><button class="btn" data-act="try-status" data-v="no-show">No-show</button><button class="btn ghost" data-act="try-status" data-v="cancelled">Cancelled</button>` : `<button class="btn ghost" data-act="try-status" data-v="planned">Back to planned</button>`}</div>` : '';
-    const session = `<div class="furow${late ? '' : ' calm'}"><div><b>${st === 'planned' ? (late ? 'Did the player come?' : 'The session') : TRY_STATUS[st]}</b><div class="hint">${st === 'planned' ? (late ? 'The date has passed. Record what happened so the family gets an answer.' : 'After the session, record whether the player came.') : st === 'came' ? 'Now give the family feedback and communicate the decision below.' : 'Nothing more to do here unless it gets rebooked.'}</div></div>${statusBtns}</div>`;
+    const statusBtns = w ? `<div class="rowx">${st === 'planned' ? `<button class="btn pri" data-act="try-status" data-v="came">Came</button><button class="btn" data-act="try-status" data-v="no-show">No-show</button><button class="btn" data-act="try-status" data-v="rain">Rained out</button><button class="btn ghost" data-act="try-status" data-v="cancelled">Cancelled</button>` : `<button class="btn ghost" data-act="try-status" data-v="planned">Back to planned</button>`}</div>` : '';
+    const session = `<div class="furow${late ? '' : ' calm'}"><div><b>${st === 'planned' ? (late ? 'Did the player come?' : 'The session') : TRY_STATUS[st]}</b><div class="hint">${st === 'planned' ? (late ? 'The date has passed. Record what happened so the family gets an answer.' : 'After the session, record whether the player came.') : st === 'came' ? 'Now give the family feedback and communicate the decision below.' : st === 'cancelled' ? 'Nothing more to do here unless it gets rebooked.' : t.reschedule && t.reschedule.ok ? 'Gonzalo has the task to set a new day.' : t.reschedule ? 'Gonzalo could not be told yet. It is tried again by itself for a day.' : ''}</div></div>${statusBtns}</div>`;
     const result = st === 'came' ? `<form class="panel stack" data-form="tryout-result" data-id="${esc(t.id)}"><div class="grid2">
         <div class="field"><label for="tr_outcome">Decision</label><select id="tr_outcome" name="outcome">${TRY_OUTCOMES.map((o) => `<option value="${o[0]}" ${(t.outcome || '') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>
         <div class="field"><label for="tr_grp">Group offered</label><select id="tr_grp" name="joinGroup"><option value="">—</option>${groups().map((g) => `<option value="${esc(g.id)}" ${t.joinGroup === g.id ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}</select></div></div>
         <div class="field"><label for="tr_seen">What we saw</label><textarea id="tr_seen" name="seen" rows="3" placeholder="Level, attitude, what stood out, what we recommend.">${esc(t.seen || '')}</textarea></div>
         <div class="rowx"><button class="btn pri" type="submit">Save result</button></div></form>` : '';
+    const cf = t.coachForm || {}; const due = !!t.date && t.date <= todayISO() && (st === 'planned' || st === 'came'); const gate = tryGate(t);
+    const three = due && w && !gate.length ? `<div class="sect" style="margin-top:26px"><h2>Coach’s three lines</h2></div><form class="panel stack" data-form="try-coachform">
+        <div class="field"><label for="cf_saw">What you saw</label><textarea id="cf_saw" name="saw" rows="3" required maxlength="600" placeholder="Level, attitude, what stood out.">${esc(cf.saw || '')}</textarea></div>
+        <div class="field"><label for="cf_prog">Group you recommend</label><select id="cf_prog" name="program" required>${tryProgOpts(cf.program || '')}</select></div>
+        <div class="field"><label for="cf_flag">Any flag</label><input id="cf_flag" name="flag" type="text" maxlength="300" autocomplete="off" value="${esc(cf.flag || '')}" placeholder="Nothing, or what we should know"></div>
+        <div class="rowx"><button class="btn pri" type="submit">${cf.at ? 'Save again' : 'Send to the director and Gonzalo'}</button>${cf.at ? `<span class="hint">Sent by ${esc(cf.by || '')} · ${esc(fmtDate(cf.at))}</span>` : ''}</div></form>` : cf.saw ? `<div class="sect" style="margin-top:26px"><h2>Coach’s three lines</h2></div><div class="panel"><p>${esc(cf.saw)}</p><p class="hint">Recommended: ${esc(tryProg(cf.program))}${cf.flag ? ' · Flag: ' + esc(cf.flag) : ''} · ${esc(cf.by || '')}</p></div>` : '';
+    const stop = gate.length ? `<div class="notice" role="status" style="margin:14px 0"><b>${t.date === todayISO() ? 'This try-out does not run yet.' : 'Booked for the same day.'}</b> It was booked for the same day, so it only runs with everything ready. Missing: ${esc(gate.join(', '))}.</div>` : '';
     return `${crumbs([{ t: 'Reminders', r: { view: 'home' } }, { t: 'Try-outs', r: { view: 'home' } }, { t: t.name || 'Try-out' }])}
       <div class="head"><div><div class="lbl">Try-out · ${esc(tryGroupLabel(t) || 'group to decide')} · ${esc(tryWhen(t))}</div><h1 class="title">${emT(t.name || 'Unnamed')}</h1>
         <div class="sub">${miss.length ? `<span class="chip warn">Missing: ${esc(miss.join(', '))}</span>` : tryOpen(t).length && st === 'planned' ? `${tryOpen(t).length} step${tryOpen(t).length === 1 ? '' : 's'} still to do before the session.` : st === 'planned' ? 'Everything is ready for the session.' : ''}</div></div>
         <div class="rowx">${w ? `<button class="btn" data-act="try-edit">${S.ui.editingTry === id ? 'Close' : 'Edit details'}</button>` : ''}${w && canDelete() ? '<button class="btn ghost danger" data-act="del-try">Delete</button>' : ''}</div></div>
-      <div class="sect"><h2>Details</h2></div>${details}
+      ${stop}<div class="sect"><h2>Details</h2></div>${details}
       <div class="sect" style="margin-top:26px"><h2>Before the session</h2><span class="muted" style="font-size:12px">${TRY_CHECKS.length - tryOpen(t).length} of ${TRY_CHECKS.length}</span></div><div class="follow" role="group" aria-label="Before the session">${before}</div>
       <div class="sect" style="margin-top:26px"><h2>The session</h2></div><div class="follow" role="group" aria-label="The session">${session}</div>
+      ${three}
       ${st === 'came' ? `<div class="sect" style="margin-top:26px"><h2>After the session</h2></div><div class="follow" role="group" aria-label="After the session" style="margin-bottom:14px">${after}</div>${result}` : ''}`;
   }
   const tryPatch = async (id, patch) => { try { await S.db.doc('tryouts/' + id).update(Object.assign({ updatedAt: Date.now() }, patch)); } catch (e) { dbFail(e); } };
