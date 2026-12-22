@@ -32,6 +32,8 @@ async function resolvePrices(stripe, lookups) {
   for (const k of need) { if (!cache.byLookup[k]) throw err(409, 'price_missing', `No active Stripe price with lookup key ${k}.`); out[k] = cache.byLookup[k]; }
   return out;
 }
+/* after a price change: this engine instance reads the prices again on the next sale */
+function forget(stripe) { if (caches.has(stripe)) caches.set(stripe, { at: 0, byLookup: {} }); }
 /* A one-time line from the catalog, with its live Stripe price, refused if the amounts disagree. */
 async function oneTimeLine(stripe, lookup) {
   const lines = CAT.oneTimeLines();
@@ -40,6 +42,8 @@ async function oneTimeLine(stripe, lookup) {
   let price;
   if (line.byProduct) { const prod = await stripe.products.retrieve(line.product, { expand: ['default_price'] }); price = prod.default_price; }
   else price = (await resolvePrices(stripe, [lookup]))[lookup];
+  /* an owner changed this price a moment ago and this instance still holds the old Stripe price: read it again once before refusing */
+  if (!line.byProduct && price && price.unit_amount !== Math.round(line.price * 100)) { forget(stripe); price = (await resolvePrices(stripe, [lookup]))[lookup]; }
   if (!price || price.type !== 'one_time') throw err(409, 'price_type', `${lookup} is not a one-time price in Stripe.`);
   if (price.unit_amount !== Math.round(line.price * 100)) throw err(409, 'price_mismatch', `${lookup}: catalog says $${line.price}, Stripe says $${price.unit_amount / 100}. Not sold until they agree.`);
   return { line, price };
@@ -114,4 +118,4 @@ async function cardOnFile(stripe, email) {
   const pm = live.find((m) => m.id === def) || live[0]; if (!pm) return null; const br = String(pm.card.brand || 'card');
   return { customer: c.id, pm: pm.id, brand: br === 'amex' ? 'Amex' : br.charAt(0).toUpperCase() + br.slice(1), last4: pm.card.last4 };
 }
-module.exports = { cardOnFile, stripeFor, resolvePrices, oneTimeLine, monthlyPlanPrice, findOrCreateCustomer, portalUrl, portalConfiguration, clean, err, periodEnd, invoiceSubscription, customerId, API_VERSION };
+module.exports = { forget, cardOnFile, stripeFor, resolvePrices, oneTimeLine, monthlyPlanPrice, findOrCreateCustomer, portalUrl, portalConfiguration, clean, err, periodEnd, invoiceSubscription, customerId, API_VERSION };

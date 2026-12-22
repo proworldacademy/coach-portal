@@ -401,7 +401,10 @@ async function createOneTimeSession(stripe, body, opts) {
     const { line, price } = await S.oneTimeLine(stripe, S.clean(it.lookup, 80));
     if (line.kind === 'trial') continue;                                        // free: nothing to charge (registered below)
     if (line.kind === 'semester') { if (items.length > 1) throw S.err(400, 'items', 'A semester is paid on its own.'); sem = { line, price }; }
-    line_items.push({ price: price.id, quantity: qty }); labels.push(line.label + (qty > 1 ? ' × ' + qty : '')); quoteLines.push({ label: line.label + (qty > 1 ? ' × ' + qty : ''), cents: price.unit_amount * qty }); total += price.unit_amount * qty; kinds.add(line.kind);
+    /* F-155: a pack is shown on Stripe's page under its own product ('… 10 FLEX Sessions'), at the catalog's price. Until the sync has
+       made that product, the program's own price line is used, as before. */
+    let own = null; if (line.kind === 'pack' && line.sessions > 1) { try { const pr = await stripe.products.retrieve(require('./catalog-sync').packProduct(line.lookup)); if (pr && pr.active !== false && !pr.deleted) own = pr.id; } catch (e) { own = null; } }
+    line_items.push(own ? { price_data: { currency: 'usd', product: own, unit_amount: price.unit_amount }, quantity: qty } : { price: price.id, quantity: qty }); labels.push(line.label + (qty > 1 ? ' × ' + qty : '')); quoteLines.push({ label: line.label + (qty > 1 ? ' × ' + qty : ''), cents: price.unit_amount * qty }); total += price.unit_amount * qty; kinds.add(line.kind);
   }
   const note = S.clean(body.note, 200);
   if (!line_items.length) {                                                       // free trial only: register the family, no payment
