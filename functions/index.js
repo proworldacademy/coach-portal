@@ -826,9 +826,9 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'GET /admin/rentals/top') { if (!(who.owner || who.admin)) throw S.err(403, 'admin', 'Owners and admins only.'); return send(res, 200, await require('./lib/rentbook').top(ctx.db)); }   // Books: the rentals booked in the app
       /* Data health check (F-123 to F-129, Dec 21, 2026): one read-only pass over the roster for a person to fix. Owners, Admin and the front desk. */
       if (route === 'GET /admin/health') { if (!seesBilling) throw S.err(403, 'desk', 'That list is for the front desk and the owners.'); const H = require('./lib/health'); const r = await H.check(ctx.db); logger.info('data health check', Object.assign({ by: who.email }, r.counts)); return send(res, 200, Object.assign(r, { csv: H.csv(r) })); }
-      /* Clients waiting (owners' call, Dec 21, 2026): Olivia's list of families who have not heard from a person, and the owners' two alert numbers. Owners only. */
+      /* Clients waiting (owners' call, Dec 21, 2026): Olivia's list of families who have not heard from a person, and the owners' two switches. Owners only. */
       if (route === 'GET /admin/waiting') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await require('./lib/waiting').view(ctx.db, { fresh: req.query && req.query.fresh === '1' })); }
-      if (route === 'POST /admin/waiting/alert') { const out = await require('./lib/waiting').save(ctx.db, who, b); logger.info('waiting alert numbers', { by: who.email, newLead: out.newLeadMinutes, client: out.currentClientMinutes }); return send(res, 200, out); }
+      if (route === 'POST /admin/waiting/alert') { const out = await require('./lib/waiting').save(ctx.db, who, b); logger.info('waiting alert', { by: who.email, list: out.list, perFamily: out.perFamily }); return send(res, 200, out); }
       if (route === 'GET /admin/backup/state') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.state(ctx.db)); }       // one line per part, for the Dashboard
       if (route === 'POST /admin/backup/drive') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await DRIVECOPY.connect(ctx.db, who, b)); }   // an owner gives the Drive folder
       if (route === 'POST /admin/backup/stripe/run') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); const X = require('./lib/stripeexport'); return send(res, 200, await X.run(stripe, {})); }   // the Stripe copy, now (read only at Stripe)
@@ -1301,11 +1301,12 @@ exports.contactSync = onSchedule({ schedule: '17 7-21/2 * * *', timeZone: CAL.TZ
   try { const out = await CONTACTS.sync(DB.get(), { log: (l) => logger.info(l) }); logger.info('contactSync', out); }
   catch (e) { logger.error('contactSync failed', { message: e.message }); }
 });
-// every 15 minutes: a family who has waited past the owners' line (off until an owner sets the two numbers on the Dashboard card). In the app only: never a text or an e-mail.
-exports.waitingAlert = onSchedule({ schedule: '*/15 * * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 120, memory: '256MiB' }, async () => {
-  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
-  try { const db = DB.get(); const out = await require('./lib/waiting').alert(db, { tell: async (text, title) => { const emails = await ownerEmails(db); for (const e of emails) { try { await TEAM.direct(db, e, text); } catch (err) { /* next */ } } try { if (emails.length) await PUSH.send(db, emails, { title, body: String(text).slice(0, 180), url: '/#waiting', tag: 'waiting' }); } catch (err) { /* no phone on */ } } }); if (out.on) logger.info('waitingAlert', out); }
-  catch (e) { logger.error('waitingAlert failed', { message: e.message }); }
+// the owners' "Clients waiting": at 5:00 PM the one list of the day; every 15 minutes the alert per family, only while an owner has it on. One line in the
+// app per owner (TEAM.direct carries the phone's push with it): never a text or an e-mail.
+exports.waitingAlert = onSchedule({ schedule: '*/15 7-19 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  const W = require('./lib/waiting'); const db = DB.get(); const tell = async (text) => { for (const e of await ownerEmails(db)) { try { await TEAM.direct(db, e, text); } catch (err) { /* next */ } } };
+  try { const out = await W.alert(db, { tell }); if (out.on) logger.info('waitingAlert', out); } catch (e) { logger.error('waitingAlert failed', { message: e.message }); }
+  try { if (Math.floor(require('./lib/coachcal').nowET().h) !== 17) return; const out = await W.daily(db, { tell }); logger.info('waiting 5 PM list', out); } catch (e) { logger.error('waiting 5 PM list failed', { message: e.message }); }
 });
 // 8:40 every evening: the AI reads the day's chats between parents and coaches and tells the director about an unhappy and a very happy family (owner, Dec 20, 2026)
 exports.chatMood = onSchedule({ schedule: '40 20 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 300, memory: '512MiB' }, async () => {
