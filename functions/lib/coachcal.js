@@ -176,7 +176,7 @@ async function nextOpen(db, key, date, durMin) {
 function refOf(id, pre) { const A = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; let h = 2166136261; for (const ch of String(id || '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } let out = ''; for (let i = 0; i < 6; i++) { out += A[h % A.length]; h = Math.floor(h / A.length) + (i === 2 ? 7919 * (String(id || '').length + 1) : 0); } return (pre || 'PV') + '-' + out; }
 const BILLED = 'Billed by the academy to the card on file after the lesson.';
 /* the price a parent is shown for a private (owner, Dec 16, 2026: $150 an hour); one number in billing-rules.json under "privates" */
-const HOUR_USD = Number(((CAL.RULES || {}).privates || {}).hour_usd) || 0;
+let HOUR_USD = Number(((CAL.RULES || {}).privates || {}).hour_usd) || 0;
 /* by coach (owner, Dec 16, 2026: "get all the prices for each coach individually from Play by Point"); a coach not on the list shows the default */
 /* The app shows a coach the short way ("Mauri P.", "ET D.", "Eric"), Play by Point the long way ("Mauricio Paiva"). A coach matches
    on the first name, and on the last name or its initial when the app gives one (Dec 16, 2026: the first version matched full names only and every coach showed the default). */
@@ -186,6 +186,13 @@ function hourOf(coach) { const c = nameParts(coach); if (!c.first) return HOUR_U
   /* a test entry (the App Testing coach, Dec 18, 2026) matches on the full name only, so it can never give its price to a real coach */
   const hit = BY_COACH.find((x) => x.names.some((n) => x.test ? (n.first === c.first && n.last === c.last) : (n.first === c.first && (!c.last || !n.last || (c.last.length === 1 ? n.last[0] === c.last : n.last === c.last)))));   // an entry with a first name only ("Ginella") matches that first name whatever last name the app shows
   return hit && hit.usd ? hit.usd : HOUR_USD; }
+/* Programs & prices (owner, Dec 22, 2026): an owner changes a coach's hourly rate, or the default one. A private is charged by amount
+   (this rate times the length), not by a Stripe price, so the rate here is all there is to change. rateList(): one line per coach
+   entry of the rules file plus the default; setRates({ key: usd }) lays the owners' changes over the rules file (missing = the file's own). */
+const BASE_HOUR = HOUR_USD; BY_COACH.forEach((x) => { x.base = x.usd; x.key = (x.names[0] ? x.names[0].first + (x.names[0].last ? '-' + x.names[0].last : '') : ''); });
+const RATE_NAMES = (((CAL.RULES || {}).privates || {}).by_coach || []).map((x) => String((x.names || [])[0] || ''));
+function rateList() { return [{ key: 'default', name: 'Any coach not listed', usd: HOUR_USD, base: BASE_HOUR }].concat(BY_COACH.map((x, i) => ({ key: x.key, name: RATE_NAMES[i], usd: x.usd, base: x.base, test: x.test }))); }
+function setRates(map) { const m = map || {}; HOUR_USD = Number(m.default) > 0 ? Number(m.default) : BASE_HOUR; BY_COACH.forEach((x) => { x.usd = Number(m[x.key]) > 0 ? Number(m[x.key]) : x.base; }); }
 function centsOf(dur, coach) { const H = hourOf(coach); return H ? Math.round(H * 100 * (Number(dur) || 60) / 60) : 0; }
 function priceOf(dur, coach) { const H = hourOf(coach); if (!H) return ''; const v = H * (Number(dur) || 60) / 60; return '$' + (Number.isInteger(v) ? v : v.toFixed(2)); }
 
@@ -396,5 +403,5 @@ async function deskList(db) {
 }
 async function deskMark(db, who, body) { const id = S.clean(body.id, 80); const ref = db.doc('familyPrivates/' + id); const s = await ref.get(); if (!s.exists) throw S.err(404, 'private', 'Not found.'); const st = body.status === 'canceled' ? 'canceled' : 'confirmed'; if (st === 'canceled') { try { await COURTS.release(db, id); } catch (e) { /* next time */ } } await ref.set({ status: st, markedBy: who.email, markedAt: CLOCK() }, { merge: true }); return { ok: true, status: st }; }
 
-module.exports = { dayKind, settle, done, centsOf, roster, calDoc, privatesOf, nowET, config, whenText, first, fold, isDate, DOW3, KINDS, ranges, rangesOn, timesByDay, nextOpen, FAMILY_NOTICE, merge, academyHours, dayOf, sameCoach, fmtT, coaches, slotsFor, familySlots, familyCourts, familyBook, familyCancel, familyList, refOf, priceOf, week, setOff, deskList, deskMark, ack, chase, chaseStep, directorsOf,
+module.exports = { rateList, setRates, dayKind, settle, done, centsOf, roster, calDoc, privatesOf, nowET, config, whenText, first, fold, isDate, DOW3, KINDS, ranges, rangesOn, timesByDay, nextOpen, FAMILY_NOTICE, merge, academyHours, dayOf, sameCoach, fmtT, coaches, slotsFor, familySlots, familyCourts, familyBook, familyCancel, familyList, refOf, priceOf, week, setOff, deskList, deskMark, ack, chase, chaseStep, directorsOf,
   _clock: (f) => { CLOCK = f || (() => Date.now()); ROSTER = null; LABELS = null; }, _reset: () => { ROSTER = null; LABELS = null; } };

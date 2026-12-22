@@ -181,7 +181,7 @@ const RENT = { aheadDays: 3, maxMin: 120, perDay: 1, hourCents: 2000, holdMin: 3
    too. The three are fixed here; what settings/rental says for them is not read any more. (One client an owner marked 'free courts' by name stays free.) */
 /* Owners, Dec 20, 2026 (8:23 PM): nobody is free. A 'free courts' mark on a client's profile no longer does anything. */
 async function rentFree(db, enrolled, client) { return false; }
-async function rentRules(db) { const fixed = { aheadDays: RENT.aheadDays, perDay: RENT.perDay, enrolledFree: false }; try { const s = await db.doc('settings/rental').get(); return Object.assign({}, RENT, s.exists ? (s.data() || {}) : {}, fixed); } catch (e) { return RENT; } }
+async function rentRules(db) { const fixed = { aheadDays: RENT.aheadDays, perDay: RENT.perDay, enrolledFree: false }; try { const s = await db.doc('settings/rental').get(); return Object.assign({}, RENT, s.exists ? (s.data() || {}) : {}, fixed, RENT.owner ? { hourCents: RENT.hourCents } : {}); } catch (e) { return RENT; } }   // an owner's price from Programs & prices wins over settings/rental
 const rentDur = (v, r) => { const n = Number(v); return [30, 60, 90, 120].includes(n) && n <= r.maxMin ? n : 60; };
 /* The times with at least one court free. A court can be taken up to the minute it starts. */
 /* A court that waited for a card and never got one goes back on the schedule. */
@@ -481,5 +481,5 @@ async function nightly(db, log) {
 async function planAuto(db, who, body) { if (!who.owner) throw S.err(403, 'owner', 'Only an owner switches the nightly plan.'); await db.doc('settings/courtPlan').set({ auto: body.on === true, by: who.email, at: CLOCK() }, { merge: true }); return { ok: true, auto: body.on === true }; }
 async function planState(db) { try { const s = await db.doc('settings/courtPlan').get(); return { auto: !!(s.exists && (s.data() || {}).auto === true) }; } catch (e) { return { auto: false }; } }
 
-module.exports = { sessionsOn, dayOff, perCourtRules, calLink, rainSessions, rainCall, RAIN_OUT, scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentKey, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
+module.exports = { RENT, sessionsOn, dayOff, perCourtRules, calLink, rainSessions, rainCall, RAIN_OUT, scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentKey, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
   _clock: (f) => { CLOCK = f || (() => Date.now()); } };
