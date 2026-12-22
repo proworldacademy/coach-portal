@@ -3039,6 +3039,7 @@ const PW_CONFIG = {
   const A2T = { state: null, at: 0, busy: false };
   function a2loadToday() {
     if (EDITION !== 'web' || !WEB.fs || A2T.busy || Date.now() - A2T.at < 120000) return; A2T.busy = true;
+    try { if (!ROS.data && !ROS.busy && !ROS.err) rosLoad(); } catch (e) { /* the roster is not ready yet: the next look asks again */ }
     WEB.fs.doc('backend/state').get().then((d) => { A2T.state = d.exists ? d.data() : null; A2T.at = Date.now(); A2T.busy = false; if (S.route.view === 'home') softRender(); }, () => { A2T.state = null; A2T.at = Date.now(); A2T.busy = false; });
   }
   const a2hour = (h) => { const hh = Math.floor(h), mm = Math.round((h - hh) * 60); const ap = hh >= 12 ? 'PM' : 'AM'; return [`${hh % 12 || 12}:${String(mm).padStart(2, '0')}`, ap]; };
@@ -3046,11 +3047,14 @@ const PW_CONFIG = {
     const st = A2T.state; if (!st) return '';
     const now = new Date(), dow = now.getDay(), iso = todayISO(); const nowH = now.getHours() + now.getMinutes() / 60;
     const myGroups = new Set(myPlayers().map((p) => group(p.group).label.replace(/\s*4PM$/i, '').toLowerCase()));
-    const blocks = (st.blocks || []).filter((b) => !b.event && (b.dows || []).includes(dow) && myGroups.has(String(b.label || '').toLowerCase()));
+    /* F-165 (Dec 22, 2026): inside a break or on a closed day the weekly program hours do not run. The engine says so with the roster
+       (the same answer as Today's roster on the Calendar); a block whose name says camp stays, and so do the privates. */
+    let off = ''; try { off = ROS.data && ROS.data.date === iso && ROS.data.off ? String(ROS.data.off) : ''; } catch (e) { off = ''; }
+    const blocks = (st.blocks || []).filter((b) => !b.event && (b.dows || []).includes(dow) && myGroups.has(String(b.label || '').toLowerCase()) && (!off || /camp/i.test(String(b.label || ''))));
     const me = fold(signedName()).split(' ')[0];
     const privs = (st.privates || []).filter((x) => x.date === iso && (WEB.isDirector ? true : fold(x.coach || '').split(' ')[0] === me));
     const items = blocks.map((b) => ({ at: b.start, kind: 'block', b })).concat(privs.map((x) => ({ at: Number(x.start) / 100 + (Number(x.start) % 100) / 60 - Math.floor(Number(x.start) % 100) / 100, kind: 'priv', x }))).sort((a, b) => a.at - b.at);
-    if (!items.length) return '';
+    if (!items.length) return off ? a2sec('Today') + `<div class="a2card"><p class="hint" style="margin:0;padding:14px 16px">${esc(off)}</p></div>` : '';
     const tile = (h, on) => { const [t, ap] = a2hour(h); return `<span class="a2day${on ? ' on' : ''}"><b>${t}</b><span>${ap}</span></span>`; };
     const rows = items.slice(0, 5).map((it) => {
       if (it.kind === 'block') { const b = it.b; const on = nowH >= b.start && nowH < b.end; return a2row(tile(b.start, on), esc(b.label), `Courts ${esc((b.courts || []).join(', '))}${on ? ' · tap to mark who came' : ''}`, on ? '<span class="a2chip cyan">Now</span>' : a2chev(), `data-href="/backend#attendance"`); }
@@ -5215,7 +5219,7 @@ const PW_CONFIG = {
   /* Today's roster (Plan R-014; owners, Dec 17, 2026): the coach marks attendance on the phone. One list per session of the day,
      one tap Present / Late / Absent; "Not coming" from the family stays on the list, greyed. */
   const ROS = { data: null, busy: false, err: '', open: '', walk: null };   // walk: the walk-in form of one session { key, q, list, pick, name, billing, busy, err }
-  function rosLoad() { if (ROS.busy) return; ROS.busy = true; ROS.err = ''; api('roster', {}).then((o) => { ROS.data = o; ROS.busy = false; if (S.route.view === 'calendar') render(); }, (e) => { ROS.err = (e && e.message) || 'The roster did not load.'; ROS.busy = false; if (S.route.view === 'calendar') render(); }); }
+  function rosLoad() { if (ROS.busy) return; ROS.busy = true; ROS.err = ''; api('roster', {}).then((o) => { ROS.data = o; ROS.busy = false; if (S.route.view === 'calendar') render(); else if (S.route.view === 'home' && o && o.off) softRender(); }, (e) => { ROS.err = (e && e.message) || 'The roster did not load.'; ROS.busy = false; if (S.route.view === 'calendar') render(); }); }
   /* Walk-in (R-015; the three choices: owners, Dec 20, 2026): somebody on court who is not on the list. Find them (or type the name of
      somebody new) and pick one of three: Guest (free, nothing happens), Try-out (free today, Admin is told) or Client (the app works
      out the rest: a package session, a day swap, or the drop-in). The coach never chooses how it is paid. */

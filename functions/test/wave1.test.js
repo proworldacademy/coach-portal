@@ -1094,3 +1094,9 @@ test('F-164 (Dec 22, 2026): payroll shows the same full name as Pay profiles, an
   assert.ok(row); assert.equal(row.name, 'Etienne Example'); assert.equal(row.hours, Math.round(row.lines.reduce((n, l) => n + l.hours, 0) * 100) / 100);
   P2._today();
 });
+
+test('F-165, Home (Dec 22, 2026): the coach Home Today block follows the same break answer as the roster', async () => {
+  const pt = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  for (const s of ["off = ROS.data && ROS.data.date === iso && ROS.data.off ? String(ROS.data.off) : ''", "(!off || /camp/i.test(String(b.label || '')))", "if (!ROS.data && !ROS.busy && !ROS.err) rosLoad();", "else if (S.route.view === 'home' && o && o.off) softRender();"]) assert.ok(pt.includes(s), s);
+  const ATT = require('../lib/attend'); const SCH = require('../lib/schedule'); assert.ok(SCH.dayOff('2026-12-22') && /no program sessions/.test(SCH.dayOff('2026-12-22').note)); assert.equal(typeof ATT, 'object');
+});
