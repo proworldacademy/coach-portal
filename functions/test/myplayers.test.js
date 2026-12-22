@@ -26,7 +26,7 @@ test('a coach gets their own players only (first or second coach), not finished 
 
 test('plan, days, sessions left and the parent to call', async () => {
   const [a, b] = (await MP.list(db, kim, opts)).players;
-  assert.equal(a.program, 'After School'); assert.equal(a.plan, '3 days a week'); assert.deepEqual(a.days, ['Mon', 'Wed', 'Fri']);
+  assert.equal(a.program, 'Afterschool'); assert.equal(a.plan, '3 days a week'); assert.deepEqual(a.days, ['Mon', 'Wed', 'Fri']);
   assert.equal(typeof a.left, 'number');
   assert.equal(a.parent, 'Pat A'); assert.equal(a.phone, '+15615550101'); assert.deepEqual(a.more, [{ name: 'Gran', phone: '5615550102' }]);
   assert.equal(b.pack.of, 8); assert.equal(b.pack.left, 8); assert.equal(b.phone, '');
@@ -35,7 +35,7 @@ test('plan, days, sessions left and the parent to call', async () => {
 test('nothing about money, and no e-mail: the unpaid flag is for Admin, not for coaches', async () => {
   const out = await MP.list(db, kim, opts); const txt = JSON.stringify(out);
   for (const k of ['unpaid', 'balance', 'price', 'monthly', 'amount', 'due', 'paid', 'charge', 'invoice', 'email', 'x.test']) assert.ok(!txt.toLowerCase().includes(k), k);
-  assert.deepEqual(Object.keys(out.players[0]).sort(), ['coach', 'coach2', 'days', 'id', 'left', 'more', 'name', 'pack', 'parent', 'phone', 'plan', 'program', 'time']);
+  assert.deepEqual(Object.keys(out.players[0]).sort(), ['bySession', 'coach', 'coach2', 'days', 'id', 'left', 'more', 'name', 'pack', 'parent', 'phone', 'plan', 'program', 'time']);
 });
 
 test('another coach does not get the families of Kim; somebody with no players gets an empty list', async () => {

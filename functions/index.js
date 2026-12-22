@@ -698,6 +698,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'GET /admin/weeknotes') { if (!(who.owner || who.admin || who.director || who.role === 'desk')) throw S.err(403, 'admin', 'Admin only.'); return send(res, 200, await require('./lib/weeknote').overview(ctx.db, CAL.todayET(), S.clean(req.query.week, 12))); }
       if (route === 'GET /admin/exceptions') return send(res, 200, await require('./lib/exceptions').day(ctx.db, S.clean(req.query.date, 12)));
       /* R-012 free / guest / tryout: asked by the desk, approved by an owner, never billed for attendance */
+      if (route === 'POST /admin/player/days') { const out = await require('./lib/program').setDays(ctx.db, who, b); try { FEED.forget(); FAMILY.forgetParents(); } catch (e) { /* read again soon */ } return send(res, 200, out); }   // F-124: the days go on the enrollment, so every screen reads them
       if (route === 'POST /admin/comp/set') return send(res, 200, await require('./lib/comp').set(ctx.db, who, b));
       if (route === 'POST /admin/comp/decide') return send(res, 200, await require('./lib/comp').decide(ctx.db, who, b));
       if (route === 'POST /admin/comp/clear') return send(res, 200, await require('./lib/comp').clear(ctx.db, who, b));

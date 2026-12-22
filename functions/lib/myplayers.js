@@ -9,7 +9,8 @@ const CC = require('./coachcal');
 const SCHED = require('./schedule');
 const LEDGER = require('./ledger');
 
-const DAY = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+const PG = require('./program');
+const GROUP = require('./roster').GROUP_LABEL;
 const digits = (v) => String(v || '').replace(/[^\d+]/g, '');
 
 async function list(db, who, opts) {
@@ -29,8 +30,8 @@ async function list(db, who, opts) {
       more = (Array.isArray(d.extra) ? d.extra : []).map((e) => ({ name: String((e && e.name) || '').slice(0, 60), phone: digits(e && e.phone).slice(0, 20) })).filter((e) => e.phone).slice(0, 4); } catch (e) { /* no card */ }
     let left = null, pack = null;
     try { const l = await LEDGER.forPlayer(db, p.id, month, today); left = l && l.totals ? l.totals.left : null; pack = l && l.pack ? { left: l.pack.left, of: l.pack.of, expires: l.pack.expires || '' } : null; } catch (e) { /* no ledger for this player */ }
-    return { id: p.id, name: p.name || '', program: en.programName || en.programShort || en.program || p.group || '', plan: en.planLabel || (en.kind === 'pack' ? 'Package' : ''),
-      days: (Array.isArray(en.days) ? en.days : []).map((x) => DAY[String(x).toLowerCase().slice(0, 3)] || '').filter(Boolean), time: en.time || '',
+    return { id: p.id, name: p.name || '', program: PG.of(p).label || (GROUP[p.group] ? GROUP[p.group] + ' group, no enrollment on file' : 'No enrollment on file'), bySession: PG.bySession(p), plan: en.planLabel || (en.kind === 'pack' ? 'Package' : ''),
+      days: PG.daysOf(p), time: en.time || (en.pbp && en.pbp.time) || '',
       coach: p.coach || '', coach2: p.coach2 || '', left, pack, parent, phone, more };
   }));
   return { today, month, players };

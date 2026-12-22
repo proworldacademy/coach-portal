@@ -33,7 +33,7 @@ async function check(db, opts) {
   const live = all.filter((p) => !p.status || p.status === 'active' || p.status === 'away');
   const cards = new Map(); for (let i = 0; i < live.length; i += 50) { const slice = live.slice(i, i + 50); const snaps = await Promise.all(slice.map((p) => db.doc(`players/${p.id}/private/contact`).get())); slice.forEach((p, k) => cards.set(p.id, snaps[k].exists ? (snaps[k].data() || {}) : null)); }
   const row = (p) => { const c = cards.get(p.id) || {}; const en = p.enroll || {};
-    return { id: p.id, name: p.name || p.id, status: p.status || 'active', group: GROUPS[p.group] || p.group || '', program: en.programShort || en.programName || en.planLabel || '', days: Array.isArray(en.days) ? en.days.join(' ') : '', coach: p.coach || '', guardian: c.guardian || '', phone: !!digits(c.phone), email: !!String(c.email || '').trim(), source: p.source || '' }; };
+    return { id: p.id, name: p.name || p.id, status: p.status || 'active', group: GROUPS[p.group] || p.group || '', program: require('./program').labelOf(p) || en.planLabel || '', days: Array.isArray(en.days) ? en.days.join(' ') : '', coach: p.coach || '', guardian: c.guardian || '', phone: !!digits(c.phone), email: !!String(c.email || '').trim(), source: p.source || '' }; };
   const testy = (p) => TESTY.test(p.name || '') || (p.enroll || {}).program === 'tester' || STAFF_MAIL.test(String((cards.get(p.id) || {}).email || '')) && TESTY.test(String((cards.get(p.id) || {}).email || ''));
 
   /* 1. the same child twice */
@@ -67,8 +67,9 @@ async function check(db, opts) {
   /* 3. program and days */
   const programs = [];
   for (const p of real.filter((x) => (x.status || 'active') === 'active')) { const en = p.enroll || {}; const eg = groupOfProgram(en.programName || en.programShort || en.planLabel || ''); const why = [];
-    if (p.group && eg && p.group !== eg) why.push(`coaches see ${GROUPS[p.group] || p.group}, the family is in ${en.programShort || en.programName}`);
-    if (!p.group && !eg) why.push('no group and no program');
+    if (p.group && eg && p.group !== eg) why.push(`coaches see ${GROUPS[p.group] || p.group}, the family is in ${require('./program').labelOf(p)}`);
+    const none = !en.programName && !en.programShort && !en.program && !en.planLabel;
+    if (!p.group && !eg && none) why.push('no group and no program'); else if (p.group && none) why.push(`in the ${GROUPS[p.group] || p.group} group, no enrollment on file`);
     if ((en.programName || en.programShort) && !(Array.isArray(en.days) && en.days.length) && !(en.pbp && en.pbp.bySession)) why.push('enrolled, no training days on file');
     if (why.length) programs.push(Object.assign(row(p), { why })); }
 
