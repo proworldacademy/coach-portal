@@ -7,10 +7,14 @@
    private lesson. Neither is a Stripe price: a court and a private are charged by amount, so the change is the app's own number
    and nothing is written to Stripe. A private already booked keeps the price it was booked at.
 
-   WHAT CANNOT, ON PURPOSE: a monthly plan, a court membership. A monthly plan is read by its
-   Stripe lookup key in the renewal list, the break credit and the start-month proration; moving that key to a new price would take
-   the families already on the plan out of those jobs. That needs its own step (and an owner's rule on what happens to the families
-   already enrolled), not a text box.
+   A MONTHLY PLAN (Antonio, Dec 22, 2026: "whoever is already signed up gets grandfathered in, and only new clients get the new
+   price"). The new Stripe price takes the plan's lookup key, so every sign-up from then on pays it. The families already on the
+   plan stay on the old Stripe price and keep paying it: nothing is changed on their subscriptions. So that the renewal list, the
+   break credit and the start-month proration still know which plan the old price is, the plan's key is written on the old price
+   (metadata pw_plan) BEFORE the key moves; the engine reads either (stripe.js planKey). A family already enrolled moves to the new
+   price only if an owner moves that family by hand.
+
+   WHAT CANNOT: a court membership.
 
    HOW: the catalog in code stays the base. A change is (1) a new Stripe price of the new amount that takes over the lookup key (the
    old price stays in Stripe for the receipts already written), then (2) a line in settings/prices, which every engine instance lays
@@ -45,6 +49,19 @@ const ITEMS = build();
 const BASE = Object.fromEntries(Object.values(ITEMS).map((x) => [x.lookup, x.refs[0].price]));   // the catalog's own prices, read once, before any change is laid over them
 let SAVED = {};
 
+/* the monthly plans: lookup → { lookup, group, label, per, plans: [the catalog's plan objects that share the key] } */
+function buildMonthly() {
+  const out = {};
+  for (const p of CAT.PROGRAMS) for (const pl of p.plans || []) {
+    if (!pl.lookup || pl.legacy || !(Number(pl.monthly) > 0)) continue;
+    const c = CAT.cycleOf(pl);
+    (out[pl.lookup] = out[pl.lookup] || { lookup: pl.lookup, group: CAT.display(p.short || p.name), label: pl.label, per: c.monthly ? 'a month · new sign-ups only' : 'every ' + c.count + ' ' + c.interval + 's · new sign-ups only', monthly: true, plans: [] }).plans.push(pl);
+  }
+  return out;
+}
+const MONTHLY = buildMonthly();
+const BASE_M = Object.fromEntries(Object.values(MONTHLY).map((x) => [x.lookup, x.plans[0].monthly]));
+
 const COURT = 'court:hour'; const COACH = 'coach:';
 const COURT_BASE = (() => { const c = Object.values(CAT.COURTS || {})[0]; return c ? c.price : 20; })();
 function applyLocal() {
@@ -60,6 +77,10 @@ function apply(map) {
   for (const it of Object.values(ITEMS)) {
     const o = SAVED[it.lookup]; const v = o && Number(o.price) > 0 ? Number(o.price) : BASE[it.lookup];
     for (const ref of it.refs) ref.price = v;
+  }
+  for (const it of Object.values(MONTHLY)) {
+    const o = SAVED[it.lookup]; const v = o && Number(o.price) > 0 ? Number(o.price) : BASE_M[it.lookup];
+    for (const pl of it.plans) pl.monthly = v;
   }
 }
 /* lay the saved changes over the catalog; called at the start of every request and every scheduled job */
@@ -96,7 +117,7 @@ function list(today) {
   return Object.values(ITEMS).filter((it) => !campLookups.has(it.lookup) || coming.has(it.lookup)).map((it) => {
     const o = SAVED[it.lookup];
     return { lookup: it.lookup, group: it.group, label: it.label, per: it.per, price: it.refs[0].price, base: BASE[it.lookup], changed: o && Number(o.price) > 0 ? { by: o.by || '', at: o.at || 0, was: o.was == null ? null : o.was } : null };
-  }).concat(localItems());
+  }).concat(Object.values(MONTHLY).map((it) => { const o = SAVED[it.lookup]; return { lookup: it.lookup, group: it.group, label: it.label, per: it.per, monthly: true, price: it.plans[0].monthly, base: BASE_M[it.lookup], changed: o && Number(o.price) > 0 ? { by: o.by || '', at: o.at || 0, was: o.was == null ? null : o.was } : null }; })).concat(localItems());
 }
 
 const prodId = (p) => typeof p === 'string' ? p : p && p.id;
@@ -106,6 +127,7 @@ async function change(stripe, db, who, body) {
   if (!(price >= 1) || price > 50000) throw S.err(400, 'price', 'Type the new price in dollars, from 1 to 50,000.');
   await load(db, true);
   if (lookup === COURT || lookup.startsWith(COACH)) return changeLocal(db, who, lookup, price);
+  if (MONTHLY[lookup]) return changeMonthly(stripe, db, who, MONTHLY[lookup], price);
   if (!it) throw S.err(400, 'price', 'This price cannot be changed from here.');
   const was = it.refs[0].price;
   if (price === was) return { ok: true, same: true, lookup, price, was };
@@ -123,4 +145,28 @@ async function change(stripe, db, who, body) {
   return { ok: true, lookup, label: it.group + ' · ' + it.label, price, was };
 }
 
-module.exports = { load, list, change, reset, ITEMS };
+/* a monthly plan: new sign-ups pay the new price, the families already on the plan keep theirs (see the top of this file) */
+async function changeMonthly(stripe, db, who, it, price) {
+  const lookup = it.lookup; const cents = Math.round(price * 100);
+  if (cents % 100) throw S.err(400, 'price', 'A monthly plan is a whole number of dollars.');
+  const was = it.plans[0].monthly;
+  if (price === was) return { ok: true, same: true, lookup, price, was };
+  const old = (await S.resolvePrices(stripe, [lookup]))[lookup];
+  if (!old || old.type !== 'recurring' || !old.recurring) throw S.err(409, 'price', 'In Stripe this is not a monthly price. Nothing was changed.');
+  let made = old;
+  if (old.unit_amount !== cents) {                    // (not a second Save after the app could not store the first)
+    await stripe.prices.update(old.id, { metadata: { pw_plan: lookup } });   // FIRST: the families on the old price stay known to the engine
+    const meta = Object.assign({}, old.metadata || {}); delete meta.pw_plan;
+    made = await stripe.prices.create({ currency: 'usd', unit_amount: cents, product: prodId(old.product), recurring: { interval: old.recurring.interval, interval_count: old.recurring.interval_count || 1 }, lookup_key: lookup, transfer_lookup_key: true,
+      ...(old.nickname ? { nickname: old.nickname } : {}), metadata: Object.assign(meta, { source: 'proworld-backend', replaces: old.id, changed_by: (who && who.email) || '' }) });
+  }
+  S.forget(stripe);
+  const at = Date.now(); const by = (who && who.email) || ''; const label = it.group + ' · ' + it.label;
+  try { await db.doc('settings/prices').set({ [lookup]: { price, was, by, at, stripe: made.id } }, { merge: true }); }
+  catch (e) { throw S.err(500, 'price', `Stripe now has the new price for ${it.label}, but the app could not save it, so this plan is not sold until it is saved. Press Save again.`); }
+  try { await db.collection('priceChanges').add({ lookup, label, was, price, by, at, stripe: made.id, replaced: made.id === old.id ? '' : old.id, monthly: true, kept: 'families already on the plan keep ' + was }); } catch (e) { /* the log is not the change */ }
+  await load(db, true);
+  return { ok: true, lookup, label, price, was, monthly: true };
+}
+
+module.exports = { load, list, change, reset, ITEMS, MONTHLY };

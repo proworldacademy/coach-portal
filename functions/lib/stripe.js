@@ -33,6 +33,9 @@ async function resolvePrices(stripe, lookups) {
   return out;
 }
 /* after a price change: this engine instance reads the prices again on the next sale */
+/* which plan a subscription's price is: its lookup key, or, for a price an owner has since replaced (the families already on it keep
+   it: "whoever is already signed up gets grandfathered in", Antonio, Dec 22, 2026), the plan key written on it when it was replaced */
+function planKey(price) { return (price && (price.lookup_key || (price.metadata && price.metadata.pw_plan))) || ''; }
 function forget(stripe) { if (caches.has(stripe)) caches.set(stripe, { at: 0, byLookup: {} }); }
 /* A one-time line from the catalog, with its live Stripe price, refused if the amounts disagree. */
 async function oneTimeLine(stripe, lookup) {
@@ -51,7 +54,9 @@ async function oneTimeLine(stripe, lookup) {
 async function monthlyPlanPrice(stripe, programId, planId) {
   const prog = CAT.program(programId); const plan = CAT.plan(programId, planId);
   if (!prog || !plan) throw err(400, 'unknown_plan', 'Unknown program or plan.');
-  const price = (await resolvePrices(stripe, [plan.lookup]))[plan.lookup];
+  let price = (await resolvePrices(stripe, [plan.lookup]))[plan.lookup];
+  /* an owner changed this plan's price a moment ago and this instance still holds the old Stripe price: read it again once before refusing */
+  if (price && price.unit_amount !== plan.monthly * 100) { forget(stripe); price = (await resolvePrices(stripe, [plan.lookup]))[plan.lookup]; }
   const cycle = CAT.cycleOf(plan);                   // monthly, or the plan's own cycle (the staff test renews every 3 days)
   if (price.type !== 'recurring' || !price.recurring || price.recurring.interval !== cycle.interval || (price.recurring.interval_count || 1) !== cycle.count) throw err(409, 'price_type', `${plan.lookup} is not ${cycle.monthly ? 'a monthly' : 'an every-' + cycle.count + '-' + cycle.interval} price in Stripe.`);
   if (price.unit_amount !== plan.monthly * 100) throw err(409, 'price_mismatch', `${plan.lookup}: catalog says $${plan.monthly}, Stripe says $${price.unit_amount / 100}. Not sold until they agree.`);
@@ -118,4 +123,4 @@ async function cardOnFile(stripe, email) {
   const pm = live.find((m) => m.id === def) || live[0]; if (!pm) return null; const br = String(pm.card.brand || 'card');
   return { customer: c.id, pm: pm.id, brand: br === 'amex' ? 'Amex' : br.charAt(0).toUpperCase() + br.slice(1), last4: pm.card.last4 };
 }
-module.exports = { forget, cardOnFile, stripeFor, resolvePrices, oneTimeLine, monthlyPlanPrice, findOrCreateCustomer, portalUrl, portalConfiguration, clean, err, periodEnd, invoiceSubscription, customerId, API_VERSION };
+module.exports = { forget, planKey, cardOnFile, stripeFor, resolvePrices, oneTimeLine, monthlyPlanPrice, findOrCreateCustomer, portalUrl, portalConfiguration, clean, err, periodEnd, invoiceSubscription, customerId, API_VERSION };

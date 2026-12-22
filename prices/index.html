@@ -61,7 +61,7 @@
     </div>
   </section>
   <section class="sec">
-    <p class="pp-note"><b>The app is the source.</b> What is on this page is what a family is charged. Stripe follows it (Admin → Players &amp; billing → Sync catalog) and the website has to match it. Owners can change, right below, the prices paid once (a week, a pack, a single session, the semester, a camp, a lesson package), the court rental price and each coach's hourly rate for a private. Monthly plans are not changed from here yet.</p>
+    <p class="pp-note"><b>The app is the source.</b> What is on this page is what a family is charged. Stripe follows it (Admin → Players &amp; billing → Sync catalog) and the website has to match it. Owners can change, right below, the prices paid once (a week, a pack, a single session, the semester, a camp, a lesson package), the court rental price, each coach's hourly rate for a private, and the monthly plans. <b>A monthly plan:</b> the new price is for new sign-ups only. A family already on the plan keeps the price it has.</p>
     <div class="pp-jump" id="jump"></div>
   </section>
   <section class="sec" id="edit" hidden>
@@ -148,9 +148,9 @@
       const lookup = sv.getAttribute("data-ed-save"); const it = ED.items.find((y) => y.lookup === lookup); const v = Number(String($("ed-v").value).replace(/[$,\s]/g, ""));
       if (!(v >= 1) || v > 50000) { $("ed-msg").textContent = "Type the new price in dollars, like 1150."; return; }
       if (v === it.price) { $("ed-msg").textContent = "That is the price already."; return; }
-      if (ED.armed !== lookup) { ED.armed = lookup; const keep = $("ed-v").value; edPaint(); $("ed-v").value = keep; $("ed-msg").textContent = it.group + " · " + it.label + ": " + usd(it.price) + " becomes " + usd(v) + " for the next family. Tap again to save."; return; }
+      if (ED.armed !== lookup) { ED.armed = lookup; const keep = $("ed-v").value; edPaint(); $("ed-v").value = keep; $("ed-msg").textContent = it.group + " · " + it.label + ": " + usd(it.price) + " becomes " + usd(v) + (it.monthly ? " for new sign-ups. Families already on the plan keep " + usd(it.price) + ". Tap again to save." : " for the next family. Tap again to save."); return; }
       ED.busy = true; const keep = $("ed-v").value; edPaint(); $("ed-v").value = keep;
-      try { const o = await api("/api/admin/prices/change", { lookup, price: v }); const d2 = await api("/api/admin/prices"); ED.items = d2.items || []; ED.open = ""; ED.armed = ""; ED.busy = false; edPaint(); $("ed-msg").textContent = "Saved: " + (o.label || it.label) + " is now " + usd(o.price) + " (was " + usd(o.was) + ")."; loadCat(); }
+      try { const o = await api("/api/admin/prices/change", { lookup, price: v }); const d2 = await api("/api/admin/prices"); ED.items = d2.items || []; ED.open = ""; ED.armed = ""; ED.busy = false; edPaint(); $("ed-msg").textContent = "Saved: " + (o.label || it.label) + " is now " + usd(o.price) + " (was " + usd(o.was) + ")." + (o.monthly ? " New sign-ups pay it. Families already on the plan keep " + usd(o.was) + "." : ""); loadCat(); }
       catch (err) { ED.busy = false; ED.armed = ""; edPaint(); $("ed-msg").textContent = "Not saved: " + err.message; }
     });
   }
