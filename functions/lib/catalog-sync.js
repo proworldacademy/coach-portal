@@ -10,7 +10,7 @@ const S = require('./stripe');
 
 /* What families read under each product name (Checkout, invoices, receipts) — no internal notes. */
 const DESCRIPTIONS = {
-  prod_VSwdkFe4BriwDa: 'Full day program · tennis, fitness and mental training.',
+  prod_VSwdkFe4BriwDa: 'Full Time program · tennis, fitness and mental training.',
   prod_VSweKxrlHVGGqf: 'Afterschool program · tennis and fitness.',
   prod_VSwfSjJ9qNDzc9: '10 & under · tennis.',
   prod_VSwfrBU79qetLs: '10 & under · tennis.',
