@@ -255,7 +255,9 @@ async function settle(db, id, why, deps) {
   const label = `${KINDS[x.kind] || 'Private'} · ${x.playerName} with ${x.coach} · ${when}${why === 'done' ? '' : ' · ' + word}`;
   let bill = { state: 'owed', cents, why, at: CLOCK() };
   if (cents > 0 && deps && deps.charge && x.email) {
-    let r = null; try { r = await deps.charge(x.email, cents, label, id); } catch (e) { r = { ok: false }; }
+    /* F-162: the QuickBooks fields of a private; coach_id is the coach's key in the app */
+    const qb = require('./qb').forLesson({ cls: x.kind === 'fitness' ? 'Fitness' : x.kind === 'soccer' ? 'Soccer' : 'Private lessons', item: `${KINDS[x.kind] || 'Private'} · ${Number(x.dur) || 60} min`, when: x.date, child: x.playerName, coach: x.key || fold(x.coach) });
+    let r = null; try { r = await deps.charge(x.email, cents, label, id, qb); } catch (e) { r = { ok: false }; }
     if (r && r.ok) bill = { state: 'paid', cents, why, at: CLOCK(), intent: r.intent || '', card: r.card || '' };
     else if (r && r.skip) bill.note = 'not billed in the app';
     else bill.note = 'card not charged';

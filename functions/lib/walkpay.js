@@ -99,7 +99,7 @@ async function open(db, wid, token, deps) {
   const email = okMail(c.email) ? String(c.email).trim().toLowerCase() : (okMail(w.email) ? String(w.email).trim().toLowerCase() : '');
   const ses = await deps.makeSession({ email, parent: c.name || '', phone: c.phone || '', lookup: pay.lookup, wid,
     description: `${pay.label} · ${pay.programName || ''} · ${w.name || ''} · walk-in ${w.date || ''}`,
-    meta: { kind: 'dropin', walkin: wid, player: w.name || '', items: pay.lookup, note: 'Walk-in ' + (w.date || ''), source: 'proworld-backend', by: 'walkin-link' } });
+    meta: Object.assign({ kind: 'dropin', walkin: wid, player: w.name || '', items: pay.lookup, note: 'Walk-in ' + (w.date || ''), source: 'proworld-backend', by: 'walkin-link' }, require('./qb').forLines([CAT.oneTimeLines()[pay.lookup]], { when: w.date, child: w.name })) });
   await ref.set({ pay: Object.assign({}, pay, { session: ses.id, openedAt: Date.now() }) }, { merge: true });
   return { url: ses.url };
 }
@@ -149,7 +149,7 @@ async function chargeDue(db, deps, today, opts) {
       const kid = first(w.name); const test = isTest(email); const ref = db.doc('coachWalkins/' + wid);
       try {
         const pi = await deps.charge({ customer: card.customer, pm: card.pm, lookup: d.lookup, test, testCents: Math.round((AUTO.test_charge_usd || 1) * 100), email, key: 'walkin_' + wid,
-          description: `${d.label} · ${d.programName} · ${w.name || ''} · walk-in ${w.date || ''}`, meta: { kind: 'dropin', walkin: wid, player: w.name || '', items: d.lookup, note: 'Walk-in ' + (w.date || ''), source: 'proworld-backend', by: 'walkin-auto', paid_with: 'card-on-file' } });
+          description: `${d.label} · ${d.programName} · ${w.name || ''} · walk-in ${w.date || ''}`, meta: { ...require('./qb').forLines([CAT.oneTimeLines()[d.lookup]], { when: w.date, child: w.name }), kind: 'dropin', walkin: wid, player: w.name || '', items: d.lookup, note: 'Walk-in ' + (w.date || ''), source: 'proworld-backend', by: 'walkin-auto', paid_with: 'card-on-file' } });
         if (!pi || pi.status !== 'succeeded') throw new Error('The bank wants to confirm the card.');
         await ref.set({ status: 'billed', billedBy: 'auto charge', billedAt: Date.now(), card: 'on_file', pay: Object.assign({}, pay, { state: 'paid', intent: pi.id, paidCents: pi.amount, paidAt: Date.now(), amount: d.price, label: d.label, lookup: d.lookup, program: d.program, programName: d.programName }) }, { merge: true });
         out.charged++; out.cents += pi.amount || 0; out.lines.push(`${kid}: ${money((pi.amount || 0) / 100)} charged`);
