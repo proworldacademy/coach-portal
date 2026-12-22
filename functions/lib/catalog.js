@@ -129,20 +129,20 @@ const CAMPS = [
       { id: 'full', label: 'FULL DAY – DROP IN', price: 175, lookup: 'tg26_u10_full_dropin' }, { id: 'full3', label: '3 FULL DAYS', price: 450, lookup: 'tg26_u10_full3' }, { id: 'full4', label: '4 FULL DAYS', price: 575, lookup: 'tg26_u10_full4' },
       { id: 'sat', label: 'SATURDAY DROP IN', price: 60, lookup: 'tg26_u10_saturday_dropin' }] },
   /* Winter 2026 — Dec 21–31, Mon–Thu; closed Fri Dec 25 and Fri Jan 1; Thu Dec 24 and Thu Dec 31 are half days only. WEEKLY = one Mon–Thu week. */
-  { id: 'wi13', from: '2026-12-21', to: '2026-12-31', name: '13+ | Winter Camp 2026', product: 'prod_VUkyUXYiRwnVcY', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25 · Dec 24 and Dec 31 are half days only', ages: 'Ages 13–25', blurb: 'Half day: morning tennis + fitness. Full day adds 2–4 PM tennis (Mon–Wed). Dec 24 and 31 half days only.',
+  { id: 'wi13', from: '2026-12-21', to: '2026-12-31', weekdays: [1, 2, 3, 4], closed: ['2026-12-25'], halfOnly: ['2026-12-24', '2026-12-31'], name: '13+ | Winter Camp 2026', product: 'prod_VUkyUXYiRwnVcY', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25 · Dec 24 and Dec 31 are half days only', ages: 'Ages 13–25', blurb: 'Half day: morning tennis + fitness. Full day adds 2–4 PM tennis (Mon–Wed). Dec 24 and 31 half days only.',
     options: [
       { id: 'half', label: 'HALF DAY – DROP IN', price: 175, lookup: 'wi26_13plus_half_dropin' }, { id: 'full', label: 'FULL DAY', price: 275, lookup: 'wi26_13plus_full_dropin' },
-      { id: 'half3', label: '3 HALF DAYS', price: 450, lookup: 'wi26_13plus_half3' }, { id: 'half4', label: '4 HALF DAYS', price: 550, lookup: 'wi26_13plus_half4' },
-      { id: 'full3', label: '3 FULL DAYS', price: 715, lookup: 'wi26_13plus_full3' }, { id: 'week', label: 'WEEKLY (Mon–Thu)', price: 795, lookup: 'wi26_13plus_week' }] },
-  { id: 'wiu13', from: '2026-12-21', to: '2026-12-31', name: 'U-13 | Winter Camp 2026', product: 'prod_VUkyFDuTo7pXai', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25 · Dec 24 and Dec 31 are half days only', ages: 'Ages 10–12', blurb: 'Half day 9–12, full day 9–3 (Mon–Wed): athletic development, tennis, mental and match analysis. Dec 24 and 31 half days only.',
+      { id: 'half3', label: '3 HALF DAYS', price: 450, lookup: 'wi26_13plus_half3', pick: 3 }, { id: 'half4', label: '4 HALF DAYS', price: 550, lookup: 'wi26_13plus_half4', pick: 4 },
+      { id: 'full3', label: '3 FULL DAYS', price: 715, lookup: 'wi26_13plus_full3', pick: 3, full: true }, { id: 'week', label: 'WEEKLY (Mon–Thu)', price: 795, lookup: 'wi26_13plus_week' }] },
+  { id: 'wiu13', from: '2026-12-21', to: '2026-12-31', weekdays: [1, 2, 3, 4], closed: ['2026-12-25'], halfOnly: ['2026-12-24', '2026-12-31'], name: 'U-13 | Winter Camp 2026', product: 'prod_VUkyFDuTo7pXai', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25 · Dec 24 and Dec 31 are half days only', ages: 'Ages 10–12', blurb: 'Half day 9–12, full day 9–3 (Mon–Wed): athletic development, tennis, mental and match analysis. Dec 24 and 31 half days only.',
     options: [
       { id: 'half', label: 'HALF DAY – DROP IN', price: 150, lookup: 'wi26_u13_half_dropin' }, { id: 'full', label: 'FULL DAY', price: 250, lookup: 'wi26_u13_full_dropin' },
-      { id: 'half3', label: '3 HALF DAYS', price: 350, lookup: 'wi26_u13_half3' }, { id: 'half4', label: '4 HALF DAYS', price: 400, lookup: 'wi26_u13_half4' },
-      { id: 'full3', label: '3 FULL DAYS', price: 650, lookup: 'wi26_u13_full3' }, { id: 'week', label: 'WEEKLY (Mon–Thu)', price: 720, lookup: 'wi26_u13_week' }] },
-  { id: 'wiu10', from: '2026-12-21', to: '2026-12-31', name: 'U-10 | Winter Camp 2026', product: 'prod_VUkzheU15PadgU', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25 · Dec 24 and Dec 31 are half days only', ages: '10 & under', blurb: 'Half day 9–12, full day 9–3 (Mon–Wed): athletic development, tennis, afternoon adventures. Dec 24 and 31 half days only.',
+      { id: 'half3', label: '3 HALF DAYS', price: 350, lookup: 'wi26_u13_half3', pick: 3 }, { id: 'half4', label: '4 HALF DAYS', price: 400, lookup: 'wi26_u13_half4', pick: 4 },
+      { id: 'full3', label: '3 FULL DAYS', price: 650, lookup: 'wi26_u13_full3', pick: 3, full: true }, { id: 'week', label: 'WEEKLY (Mon–Thu)', price: 720, lookup: 'wi26_u13_week' }] },
+  { id: 'wiu10', from: '2026-12-21', to: '2026-12-31', weekdays: [1, 2, 3, 4], closed: ['2026-12-25'], halfOnly: ['2026-12-24', '2026-12-31'], name: 'U-10 | Winter Camp 2026', product: 'prod_VUkzheU15PadgU', dates: 'Dec 21–31 · Mon–Thu · closed Dec 25 · Dec 24 and Dec 31 are half days only', ages: '10 & under', blurb: 'Half day 9–12, full day 9–3 (Mon–Wed): athletic development, tennis, afternoon adventures. Dec 24 and 31 half days only.',
     options: [
-      { id: 'half', label: 'HALF DAY – DROP IN', price: 125, lookup: 'wi26_u10_half_dropin' }, { id: 'half3', label: '3 HALF DAYS', price: 255, lookup: 'wi26_u10_half3' }, { id: 'half4', label: '4 HALF DAYS', price: 340, lookup: 'wi26_u10_half4' },
-      { id: 'full', label: 'FULL DAY – DROP IN', price: 175, lookup: 'wi26_u10_full_dropin' }, { id: 'full3', label: '3 FULL DAYS', price: 450, lookup: 'wi26_u10_full3' }, { id: 'week', label: 'WEEKLY (Mon–Thu)', price: 515, lookup: 'wi26_u10_week' }] }
+      { id: 'half', label: 'HALF DAY – DROP IN', price: 125, lookup: 'wi26_u10_half_dropin' }, { id: 'half3', label: '3 HALF DAYS', price: 255, lookup: 'wi26_u10_half3', pick: 3 }, { id: 'half4', label: '4 HALF DAYS', price: 340, lookup: 'wi26_u10_half4', pick: 4 },
+      { id: 'full', label: 'FULL DAY – DROP IN', price: 175, lookup: 'wi26_u10_full_dropin' }, { id: 'full3', label: '3 FULL DAYS', price: 450, lookup: 'wi26_u10_full3', pick: 3, full: true }, { id: 'week', label: 'WEEKLY (Mon–Thu)', price: 515, lookup: 'wi26_u10_week' }] }
 ];
 
 /* Pre-paid lesson packages (hours = lessons on the pack) */
@@ -203,7 +203,7 @@ function oneTimeLines() {
     if (p.trial) add(p.trial.lookup, p.trial.price, p.short + ' · ' + p.trial.label, 'trial', { program: p.id, product: p.product, qbo: p.qbo });
   }
   add = put;
-  for (const c of CAMPS) for (const o of c.options) add(o.lookup, o.price, c.name + ' · ' + o.label, 'camp', { camp: c.id, product: c.product, qbo: 'Camps' });
+  for (const c of CAMPS) for (const o of c.options) add(o.lookup, o.price, c.name + ' · ' + o.label, 'camp', Object.assign({ camp: c.id, product: c.product, qbo: 'Camps' }, o.pick ? { pick: o.pick, option: o.id } : {}));
   for (const l of LESSON_PACKAGES) add(l.lookup, l.price, 'Lesson package · ' + l.label, 'lesson_package', { hours: l.hours, product: 'prod_VSwr73HB9EzSHx', qbo: l.id.startsWith('soc') ? 'Soccer' : l.id.endsWith('_fi') ? 'Fitness' : 'Private lessons' });
   for (const [tier, t] of Object.entries(LESSON_TIERS)) for (const n of [1, 2, 3, 4]) for (const [min, price] of Object.entries(t[n] || {})) {
     if (tier === 'Sparring') add('sparring_1p_60m', 50, 'Sparring · 1 hour', 'lesson', { tier, players: 1, minutes: 60, product: t.product, qbo: 'Private lessons', byProduct: true });
@@ -235,10 +235,41 @@ function publicCatalog(today) {
     plans: p.plans.filter((x) => !x.legacy).map(({ id, label, sub, days, monthly, every }) => Object.assign({ id, label, sub, days, monthly }, every ? { every } : {})), weekly: (p.weekly || []).filter((w) => !w.legacy).map(({ id, label, price, lookup }) => ({ id, label, price, lookup })),
     packs: (p.packs || []).filter((k) => !k.legacy).map(({ id, sessions, label, price, lookup }) => ({ id, sessions, label, price, lookup })), semester: (p.semester || []).map(({ id, days, price, label, lookup }) => ({ id, days, price, label, lookup })), dropin: p.dropin ? { label: p.dropin.label, price: p.dropin.price, lookup: p.dropin.lookup } : null, trial: p.trial ? { label: p.trial.label, price: p.trial.price, lookup: p.trial.lookup } : null })),
     term: SEMESTER,
-    camps: CAMPS.filter((c) => !today || !c.to || c.to >= today).map((c) => ({ id: c.id, name: c.name, dates: c.dates, ages: c.ages, blurb: c.blurb, options: c.options.map(({ id, label, price, lookup }) => ({ id, label, price, lookup })) })),
+    camps: CAMPS.filter((c) => !today || !c.to || c.to >= today).map((c) => ({ id: c.id, name: c.name, dates: c.dates, ages: c.ages, blurb: c.blurb, options: c.options.map(({ id, label, price, lookup, pick }) => { const d = pick ? campDays(c.id, id, today) : null; return Object.assign({ id, label, price, lookup }, d ? { pick: d.need, days: d.days } : {}); }) })),
     lessonPackages: LESSON_PACKAGES.map(({ id, label, hours, price }) => ({ id, label, hours, price })), pros: PROS, courts: Object.values(COURTS).map(({ label, price }) => ({ label, price })), memberships: MEMBERSHIP.map(({ id, label, price }) => ({ id, label, price })),   /* the Programs & prices page (Dec 22, 2026) */ tiers: Object.fromEntries(Object.entries(LESSON_TIERS).map(([k, v]) => [k, { 1: v[1], 2: v[2], 3: v[3], 4: v[4] }])) };
 }
 
+/* F-154 (Dec 22, 2026): a camp option sold as a number of days ('3 HALF DAYS', '4 HALF DAYS', '3 FULL DAYS') is bought with its days
+   named, like the days of a 2 or 3 day plan. A camp that carries `weekdays` (0 Sun … 6 Sat) and an option that carries `pick` get a
+   day list: every camp day from today on, without the closed days, and without the half-days-only dates for a full-day option.
+   `need` is the number to pick: the option's number, or the days still to come when fewer are left. No list: nothing to pick. */
+const DOW3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function campDayLabel(date) { const [y, m, d] = String(date).split('-').map(Number); return DOW3[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] + ' ' + MON3[m - 1] + ' ' + d; }
+function campDays(campId, optionId, today) {
+  const c = CAMPS.find((x) => x.id === campId); const o = c && c.options.find((x) => x.id === optionId);
+  if (!c || !o || !o.pick || !Array.isArray(c.weekdays) || !c.from || !c.to) return null;
+  const days = []; const [y, m, d] = c.from.split('-').map(Number);
+  for (let t = Date.UTC(y, m - 1, d), i = 0; i < 120; i++, t += 864e5) {
+    const date = new Date(t).toISOString().slice(0, 10); if (date > c.to) break;
+    if (today && date < today) continue;
+    if (!c.weekdays.includes(new Date(t).getUTCDay())) continue;
+    if ((c.closed || []).includes(date)) continue;
+    if (o.full && (c.halfOnly || []).includes(date)) continue;
+    days.push({ date, label: campDayLabel(date) });
+  }
+  return { need: Math.min(o.pick, days.length), days };
+}
+/* The days a family named for one camp line, checked: only days of that list, each once, exactly the number to pick. Returns the
+   dates in order, or throws a plain sentence. A line with nothing to pick returns null. */
+function campDaysPicked(line, picked, today) {
+  if (!line || line.kind !== 'camp' || !line.pick) return null;
+  const d = campDays(line.camp, line.option, today); if (!d || !d.need) return null;
+  const ok = new Set(d.days.map((x) => x.date));
+  const got = [...new Set((Array.isArray(picked) ? picked : []).map(String).filter((x) => ok.has(x)))].sort();
+  if (got.length !== d.need) { const e = new Error(`Pick ${d.need} camp day${d.need > 1 ? 's' : ''}. Nothing was charged.`); e.status = 400; e.code = 'days'; throw e; }
+  return got;
+}
 /* The camps still to come, one line per camp (the three age groups of one camp are one announcement), the nearest first. */
 /* Which camp of a coming camp group fits one player (F-72: the Home banner opened the 13+ camp for every child): the 10 & under
    group goes to the U-10 camp; otherwise the age decides when it is known (under 10, 10 to 12, 13 and over). Unknown: '' and the
@@ -254,4 +285,4 @@ function campsComing(today) {
   for (const c of CAMPS) { if (!c.to || c.to < today) continue; const title = String(c.name).split('|').pop().trim(); const g = by.get(title) || { title, from: c.from, to: c.to, dates: String(c.dates || '').split('·')[0].trim(), ids: [] }; g.ids.push(c.id); if (c.from < g.from) g.from = c.from; by.set(title, g); }
   return Array.from(by.values()).sort((a, b) => (a.from < b.from ? -1 : 1));
 }
-module.exports = { SEMESTER, campFor, campsComing, PROGRAMS, CAMPS, LESSON_PACKAGES, LESSON_TIERS, PROS, COURTS, MEMBERSHIP, oneTimeLines, program, plan, publicCatalog, display, cycleOf, cycleWord };
+module.exports = { SEMESTER, campDays, campDaysPicked, campDayLabel, campFor, campsComing, PROGRAMS, CAMPS, LESSON_PACKAGES, LESSON_TIERS, PROS, COURTS, MEMBERSHIP, oneTimeLines, program, plan, publicCatalog, display, cycleOf, cycleWord };
