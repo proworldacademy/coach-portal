@@ -64,7 +64,8 @@ async function addExtra(db, who, body, deps) {
   else { key = sc.own; if (!key) throw S.err(404, 'coach', 'No calendar is on your name yet.'); if (date > CAL.todayET()) throw S.err(400, 'date', 'Add it once it has happened.'); if (!hours) throw S.err(400, 'hours', 'How many hours?'); }
   if (!hours && !amount) throw S.err(400, 'hours', 'Add the hours or an amount.');
   const coach = (sc.all.find((c) => c.key === key) || {}).name || key; const ref = db.collection('payExtras').doc();
-  await ref.set({ key, coach, date, label, hours: r2(hours), amount: r2(amount), status, by: who.email, at: CLOCK() });
+  const cls = who.owner ? S.clean(body.cls, 40) : ''; const reason = who.owner ? S.clean(body.reason, 200) : '';   // Dec 21, 2026: an owner's adjustment says which QuickBooks class it belongs to, and why
+  await ref.set(Object.assign({ key, coach, date, label, hours: r2(hours), amount: r2(amount), status, by: who.email, at: CLOCK() }, cls ? { cls } : {}, reason ? { reason } : {}));
   if (status === 'pending') { try { if (deps && deps.tellOwners) await deps.tellOwners(`Extra hours to approve: ${coach}, ${date}, ${label}, ${r2(hours)} h. Open Payroll in Admin.`); } catch (e) { /* it shows on the Payroll page */ } }
   return { ok: true, id: ref.id, status };
 }

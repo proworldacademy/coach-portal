@@ -80,6 +80,7 @@ const CARE = require('./lib/care');
 const ATTEND = require('./lib/attend');
 const PAYROLL = require('./lib/payroll');
 const PAYPROFILE = require('./lib/payprofile');
+const PAYROLL2 = require('./lib/payroll2');
 const CLIENT = require('./lib/client');
 const ASSISTANT = require('./lib/assistant');
 const BRAIN = require('./lib/brain');
@@ -544,6 +545,12 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       // pay profiles (Dec 21, 2026): one per worker, owners only; step 1 of the payroll plan. Nothing is paid from here.
       if (route === 'POST /coach/payroll/profiles') return send(res, 200, await PAYPROFILE.list(ctx.db, who));
       if (route === 'POST /coach/payroll/profile') { const out = await PAYPROFILE.save(ctx.db, who, b); logger.info('pay profile saved', { by: who.email, key: out.profile.key }); return send(res, 200, out); }
+      // the payroll engine (Dec 21, 2026; step 2): the period from the pay profiles, mark it paid, the QuickBooks sheet; a coach marks a private taught or rained out
+      if (route === 'POST /coach/payroll/period') return send(res, 200, await PAYROLL2.period(ctx.db, who, b));
+      if (route === 'POST /coach/payroll/period/csv') { const d = await PAYROLL2.period(ctx.db, who, b); return send(res, 200, { csv: PAYROLL2.csv(d), name: `payroll-${d.from}-to-${d.to}.csv` }); }
+      if (route === 'POST /coach/payroll/lock') { const out = await PAYROLL2.lock(ctx.db, who, b); logger.info('pay period locked', { by: who.email, from: out.from, to: out.to, toPay: out.totals.toPay }); return send(res, 200, out); }
+      if (route === 'POST /coach/payroll/legacy') { const out = await PAYROLL2.legacy(ctx.db, who, b); logger.info('legacy rate mark', { by: who.email, player: S.clean(b.player, 80), on: out.on }); return send(res, 200, out); }
+      if (route === 'POST /coach/private/checkin') { const out = await PAYROLL2.checkin(ctx.db, who, b); logger.info('private check-in', { by: who.email, date: S.clean(b.date, 12), mark: out.mark }); return send(res, 200, out); }
       if (route === 'POST /coach/payroll/mine') return send(res, 200, await PAYROLL.myExtras(ctx.db, who));
       /* the rain call on one session (brief 2D): any staff member lists today's sessions; the call gives the credits and tells the families */
       /* the coach's roster on the phone (Plan R-014, Dec 17, 2026): the day's sessions, and one tap Present / Late / Absent */

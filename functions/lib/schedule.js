@@ -50,6 +50,7 @@ async function week(db, who, body) {
   const out = await CC.week(db, Object.assign({}, who, { director: true }), Object.assign({}, body, { coach: key }));
   out.coaches = sc.keys.length > 1 ? sc.all.filter((c) => sc.keys.includes(c.key)).map((c) => ({ key: c.key, name: c.name })) : [];
   out.canEdit = sc.keys.includes(out.coach); out.level = sc.level; out.kind = (sc.all.find((c) => c.key === out.coach) || {}).kind || 'tennis';
+  try { out.marks = await require('./payroll2').marksOf(db, out.coach, out.from, out.to); } catch (e) { out.marks = {}; }   // a private marked taught or rained out (payroll, step 2)
   const cal = await CC.calDoc(db, out.coach); const h = cal.hours || {};
   out.hours = { from: Number.isFinite(Number(h.from)) ? Number(h.from) : 7, to: Number.isFinite(Number(h.to)) ? Number(h.to) : 19, closed: Array.isArray(h.closed) ? h.closed : [] };
   // time off that is waiting for an owner, and (for an owner) every request that is waiting

@@ -85,9 +85,15 @@ const colorOf = (n) => !n ? '' : n <= 2 ? 'red' : n <= 5 ? 'yellow' : 'green';
 const keyOf = (q) => String(q || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 /* a test line, not a family (the bots test the channels with lines that say TEST) */
 const isTest = (q) => /\btest\b/i.test(String(q || ''));
+/* F-153 (Dec 21, 2026): what families asked arrives from the assistants as text. Some of it came HTML-escaped ("10 &amp; Under", "Samuel\\'s"), some carried
+   the assistant's own note to itself ("[Context for you, not from them: ...]"), and a team ticket ("APPROVE ... WORDING (S-51)?") sat in the list as if a
+   family had asked it. The text is cleaned when it is kept and when it is shown; a team ticket is not a family's question and is left out. */
+const tidyQ = (q) => String(q == null ? '' : q).replace(/&amp;/gi, '&').replace(/&(?:#0*39|#x0*27|apos|rsquo);/gi, "'").replace(/&quot;/gi, '"').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&nbsp;/gi, ' ').replace(/\\(['"])/g, '$1')
+  .replace(/\[\s*context for you[^\]]*\]/gi, ' ').replace(/\s+/g, ' ').trim();
+const isInternal = (q) => { const t = String(q || ''); return /\(S-\d+\)/.test(t) || /^\s*approve\b[^?]*\b(wording|handoff)\b/i.test(t) || !tidyQ(t); };
 /* a question an assistant could not answer: kept once, counted when it comes back */
 async function wonder(db, q, src, conf) {
-  q = clip(q, 240); if (q.length < 6) return { ok: false };
+  if (isInternal(q)) return { ok: false }; q = clip(tidyQ(q), 240); if (q.length < 6) return { ok: false };
   const b = await get(db, true); const key = q.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); const open = b.open.slice();
   const had = open.find((x) => String(x.q || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === key);
   const c = confOf(conf);
@@ -136,7 +142,7 @@ async function review(db, now) {
   const b = await get(db, true); const open = (b.open || []).filter((o) => Number(o.at) >= from);
   const sent = wk.filter((x) => x.action === 'request');
   /* asked for a person, most recent: no test lines, and the same message once */
-  const seen = new Set(); const sentEx = []; sent.slice().reverse().forEach((x) => { const k = keyOf(x.q); if (!x.q || isTest(x.q) || seen.has(k) || sentEx.length >= 5) return; seen.add(k); sentEx.push(x.q); });
+  const seen = new Set(); const sentEx = []; sent.slice().reverse().forEach((x) => { const k = keyOf(x.q); if (!x.q || isTest(x.q) || isInternal(x.q) || seen.has(k) || sentEx.length >= 5) return; seen.add(k); sentEx.push(tidyQ(x.q)); });
   /* how sure it was this week: the share of red, yellow and green among the answers that came with a score */
   const rated = wk.filter((x) => confOf(x.conf)); const cc = { red: 0, yellow: 0, green: 0 }; rated.forEach((x) => { cc[colorOf(confOf(x.conf))]++; });
   const conf = { rated: rated.length, red: cc.red, yellow: cc.yellow, green: cc.green, avg: rated.length ? Math.round(rated.reduce((n, x) => n + confOf(x.conf), 0) / rated.length * 10) / 10 : null };
@@ -149,7 +155,7 @@ function headline(r) { return `AI review, last 7 days: ${r.total} question${r.to
 async function view(db) { const b = await get(db, true);
   /* the score of an open question: its own, or the one the same question carried in the log of the last 30 days */
   const byQ = new Map(); if ((b.open || []).some((o) => !confOf(o.conf))) { try { (await db.collection('assistantLog').where('at', '>=', Date.now() - 30 * 864e5).get()).docs.forEach((d) => { const x = d.data() || {}; const c = confOf(x.conf); if (c) { const k = keyOf(x.q); const h = byQ.get(k); if (!h || x.at > h.at) byQ.set(k, { at: x.at, c }); } }); } catch (e) { /* no scores */ } }
-  const open = (b.open || []).map((o) => { const c = confOf(o.conf) || (byQ.get(keyOf(o.q)) || {}).c || 0; return Object.assign({}, o, c ? { conf: c, color: colorOf(c) } : {}); });
+  const open = (b.open || []).filter((o) => !isInternal(o.q)).map((o) => { const c = confOf(o.conf) || (byQ.get(keyOf(o.q)) || {}).c || 0; return Object.assign({}, o, { q: tidyQ(o.q) }, c ? { conf: c, color: colorOf(c) } : {}); });
   return { notes: b.notes, learned: b.learned, open, at: b.at, max: MAX_NOTES, maxAnswer: MAX_ANSWER }; }
 
-module.exports = { confOf, colorOf, isTest, get, text, catalog, wonder, admin, view, note, review, headline, topicOf, POLICIES, TAGLINE, MAX_ANSWER, _reset: () => { cache = { at: 0, data: null }; } };
+module.exports = { tidyQ, isInternal, confOf, colorOf, isTest, get, text, catalog, wonder, admin, view, note, review, headline, topicOf, POLICIES, TAGLINE, MAX_ANSWER, _reset: () => { cache = { at: 0, data: null }; } };
