@@ -2095,7 +2095,7 @@ const PW_CONFIG = {
     const rows = d.players.map((p) => { const left = p.pack ? `${p.pack.left} of ${p.pack.of} package sessions left` : (p.left === null || p.left === undefined ? '' : `${p.left} ${p.left === 1 ? 'session' : 'sessions'} left this month`);
       const calls = [p.phone ? { name: p.parent || 'Parent', phone: p.phone } : null].concat(p.more || []).filter(Boolean);
       return `<div class="mprow"><button type="button" class="mpname" ${goAttr({ view: 'player', pid: p.id })}><span class="ava">${esc(initials(p.name))}</span><span><b>${esc(p.name)}</b><small>${esc([p.program, p.plan].filter(Boolean).join(' · ') || 'No plan on file')}</small></span></button>
-        <div class="mpfacts"><span>${p.days && p.days.length ? esc(p.days.join(' · ')) + (p.time ? ' · ' + esc(p.time) : '') : 'No days on file'}</span>${left ? `<span>${esc(left)}</span>` : ''}</div>
+        <div class="mpfacts"><span>${p.days && p.days.length ? esc(p.days.join(' · ')) + (p.time ? ' · ' + esc(p.time) : '') : p.bySession ? 'Books by the session' : 'No days on file'}</span>${left ? `<span>${esc(left)}</span>` : ''}</div>
         <div class="mpcall">${calls.length ? calls.map((c) => `<a class="mptel" href="tel:${esc(c.phone)}"><small>${esc(c.name)}</small>${esc(mypTel(c.phone))}</a>`).join('') : '<span class="muted">No parent phone on file</span>'}</div>${wknRow(p)}${fupRow(p)}</div>`; }).join('');
     return `<div class="sect"><h2>My players</h2><span class="muted">${d.players.length} · plan, days, sessions left, parent to call${WKN.data && WKN.data.players.length ? ` · <b>weekly notes: ${WKN.data.done} of ${WKN.data.players.length} written</b>` : ''}</span></div><div class="mplist">${rows}</div>`;
   }
@@ -5016,10 +5016,14 @@ const PW_CONFIG = {
     return (add ? (add.state === 'queued' ? '<span class="chip warn">Goes to Monday tomorrow</span>' : '<span class="chip warn">Waiting for the front desk</span>') : '')
       + (st ? `<span class="chip">Monday gets “${esc(statusWord({ status: st.to }))}” tomorrow</span>` : '');
   }
+  /* F-124: the enrollment says the program and the days, in the words families read (the same rule as functions/lib/program.js) */
+  const progWord = (en) => String((en && (en.programName || en.programShort)) || '').replace(/\s*\|\s*(Fall|Spring|Summer|Winter)\s+20\d\d.*$/i, '').replace(/^(10\s*&\s*Under|10U|U10)\s+Advanced\b/i, 'U10').replace(/^(10\s*&\s*Under|10U|U10)\s+Pathway\b/i, 'U8').replace(/^4\s*&\s*Under\b/i, 'U4').replace(/^Tots\b/i, 'U4').replace(/\s+Program$/i, '').trim();
+  function progLine(p) { const en = p.enroll || null; const w = progWord(en); if (!w) return 'No enrollment on file'; const d = Array.isArray(en.days) ? en.days : []; return 'Program: ' + w + ' · ' + (d.length ? d.join(' ') : (en.pbp && en.pbp.bySession) || en.kind === 'pack' ? 'books by the session' : 'no training days on file'); }
   function mondayLine(p) {
     // Monday is retired (Oct 23): the old "On Monday · schedule · synced" line is gone; what is left is where the player came from and the billing
     const m = p.monday || null; const bits = [];
-    if (m && m.schedule) bits.push('Daily schedule ' + m.schedule);
+    bits.push(progLine(p));
+    if (m && m.schedule && !(p.enroll && p.enroll.programName)) bits.push('Daily schedule ' + m.schedule);
     if (p.source === 'coach') bits.push('Added in the portal' + (p.addedBy ? ' by ' + p.addedBy : ''));
     else if (p.source === 'backend') bits.push('Added at the front desk' + (p.addedBy ? ' by ' + p.addedBy : ''));
     else if (p.source === 'enroll') bits.push('Enrolled online');
@@ -5287,7 +5291,7 @@ const PW_CONFIG = {
         ${edit ? `<input class="csnote" type="text" maxlength="200" data-cs="note" data-key="${esc(x.key)}" data-n="${n}" value="${esc(c.note)}" placeholder="Note for court ${n}" aria-label="Note for court ${n}">` : (c.note ? `<p class="csnotep">Note: ${esc(c.note)}</p>` : '')}</div>`; };
     const shown = o.list.filter((n) => edit || sh.courts[n].players.length); const groups = ['green', 'orange', 'red', ''].map((b) => [b, shown.filter((n) => (sh.courts[n].ball || '') === b)]).filter((g) => g[1].length);
     const body = groups.map(([b, ns]) => { const cnt = ns.reduce((k, n) => k + sh.courts[n].players.length, 0); return `<div class="csgroup"><div class="csgh"><span class="csdot d-${b || 'none'}" aria-hidden="true"></span><b>${BALLW[b]}</b><small>${cnt} player${cnt === 1 ? '' : 's'} · ${ns.length} court${ns.length === 1 ? '' : 's'}</small></div>${ns.map(card).join('')}</div>`; }).join('');
-    const pk = pick ? by.get(pick) : null; const hereAll = x.players.filter((p) => p.mark === 'present' || p.mark === 'late').length; const notYet = x.players.filter((p) => !p.mark && !p.away).length;
+    const pk = pick ? by.get(pick) : null; const hereAll = x.players.filter((p) => p.mark === 'present' || p.mark === 'late').length; const notYet = x.players.filter((p) => !p.mark && !p.away && !p.bySession).length;
     const tools = `<div class="cstools"><button type="button" class="rosb${edit ? ' on' : ''}" data-ros="cedit" data-key="${esc(x.key)}" aria-pressed="${edit}">${edit ? 'Done moving' : 'Edit courts'}</button>${o.lastWeek ? `<button type="button" class="rosb" data-ros="ccopy" data-key="${esc(x.key)}"${st.saving ? ' disabled' : ''}>${ROS.sure === 'copy' + x.key ? 'Tap again: replace these courts' : 'Copy last week'}</button>` : ''}</div>`;
     const bar = pk ? `<div class="cspick"><b>${esc(pk.name)}</b><span>tap a court's “Put here”</span>${placed.has(pk.id) ? `<button type="button" class="lnk" data-ros="cput" data-key="${esc(x.key)}" data-n="">take off the court</button>` : ''}<label>UTR<input type="number" data-cs-utr min="1" max="16.5" step="0.01" inputmode="decimal" value="${pk.utr || ''}"></label><button type="button" class="rosb" data-ros="cutr" data-key="${esc(x.key)}" data-p="${esc(pk.id)}">Save UTR</button></div>` : (edit ? '<p class="hint">Tap a name, then “Put here” on its court. Pick each court’s coach and ball color.</p>' : '');
     const tray = un.length ? `<div class="csgroup"><div class="csgh"><span class="csdot d-none" aria-hidden="true"></span><b>Not on a court yet</b><small>${un.length}</small></div><div class="cspills tray">${un.map(pill).join('')}</div></div>` : '';

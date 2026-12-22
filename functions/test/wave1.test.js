@@ -1170,3 +1170,34 @@ test('Court sheet (F-167): place on a court = here during the class, copy last w
   void P2; void PP;
   const pt = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); for (const s of ['function rosCourts(x, d)', "api('sheet/copy'", "api('sheet/post'", 'data-ros="cput"', "{ '': 'present', present: 'late', late: 'absent', absent: '' }"]) assert.ok(pt.includes(s), s);
 });
+
+test('F-124: the enrollment decides program and days on every screen, and Admin writes days on the record', async () => {
+  const { fakeDb } = require('./fake-db'); const PG = require('../lib/program'); const CAT = require('../lib/catalog'); const CC = require('../lib/coachcal'); const ATT = require('../lib/attend');
+  const pbp = (name, time, ses) => ({ programName: name, programShort: '10 & Under', pbp: { plan: ses ? '1 Session' : '3 Days', time, bySession: !!ses } });
+  assert.deepEqual(PG.of({ group: 'ft', enroll: Object.assign(pbp('10 & Under Advanced | Fall 2026', ''), { days: ['mon', 'Wed'] }) }), { id: 'u10adv', label: 'U10', days: ['Mon', 'Wed'], bySession: false, hasPlan: true });
+  assert.equal(PG.labelOf({ enroll: pbp('10 & Under Pathway | Fall 2026') }), 'U8'); assert.equal(PG.labelOf({ enroll: pbp('4 & Under | Fall 2026') }), 'U4');
+  assert.equal(PG.of({ group: 'ft' }).hasPlan, false);
+  /* the Admin page and the engine name the same program for every name in the catalog; the portal says the same word */
+  const back = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8'); const port = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
+  const nameId = new Function(back.match(/const NAME_PROGRAM=.*\n/)[0] + back.match(/const programOfName=.*\n/)[0] + 'return programOfName')(); const word = new Function(port.match(/const progWord = .*\n/)[0] + 'return progWord')();
+  for (const p of CAT.PROGRAMS) for (const n of [p.name].concat(p.aka || [])) { assert.equal(nameId(n), p.id, n); assert.equal(PG.idOf({ enroll: { programName: n } }), p.id); if (['fulltime', 'afterschool', 'u10adv', 'u10path', 'tots', 'itf'].includes(p.id)) assert.equal(word({ programName: n }), PG.labelOf({ enroll: { programName: n } }), n); }
+  assert.ok(!/ov\(pid\)\.days=/.test(back)); assert.ok(!/state\.overrides\[id\]=\{program/.test(back));
+  /* the roster: a by-session child is listed last and not expected, unless the family booked the day */
+  const T = '04:00 PM-06:30 PM', AS = 'Afterschool | Fall 2026', day = '2027-01-12';
+  const db = fakeDb({ 'players/a': { name: 'Zed Days', status: 'active', group: 'as', coach: 'Eric', enroll: { programName: AS, days: ['Tue'], pbp: { time: T, plan: '2 Days per week' } } },
+    'players/b': { name: 'Ann Loose', status: 'active', group: 'as', coach: 'Eric', enroll: { programName: AS, pbp: { time: T, plan: 'Drop in', bySession: true } } },
+    'players/c': { name: 'Bob Booked', status: 'active', group: 'as', coach: 'Eric', enroll: { programName: AS, pbp: { time: T, plan: 'Drop in', bySession: true } } },
+    'familyDays/x': { player: 'c', date: day, kind: 'book', sessions: ['as'] } });
+  const own = { owner: true, email: 'o@x.com', name: 'O' }; CC._reset(); const s = (await ATT.roster(db, own, { date: day })).sessions[0];
+  assert.deepEqual(s.players.map((p) => p.id), ['c', 'a', 'b']); assert.equal(s.expected, 2); assert.deepEqual(s.players[2].flags, ['BY SESSION']); assert.ok(!s.players[0].bySession);
+  /* a monthly child from Play by Point has a plan: a walk-in is a day swap, not a drop-in charge; a by-session child still pays */
+  const get = async (id) => Object.assign({ id }, (await db.doc('players/' + id).get()).data());
+  assert.equal((await ATT.clientBilling(db, await get('a'), day)).billing, 'swap'); assert.equal((await ATT.clientBilling(db, await get('b'), day)).billing, 'dropin');
+  /* Admin changes the days: on the record, the rest of the enrollment untouched */
+  await assert.rejects(PG.setDays(db, { email: 'c@x.com', role: 'coach' }, { player: 'a', days: ['Mon'] }), /Admin only/);
+  await assert.rejects(PG.setDays(db, own, { player: 'a', days: [] }), /at least one/);
+  await PG.setDays(db, own, { player: 'a', days: ['Thu', 'Mon'] }); const a = await get('a'); assert.deepEqual(a.enroll.days, ['Mon', 'Thu']); assert.equal(a.enroll.programName, AS); assert.equal(a.enroll.pbp.time, T);
+  const plan = CAT.program('afterschool').plans.find((x) => /day/i.test(x.label) && !x.legacy); await db.doc('players/d').set({ name: 'D', enroll: { program: 'afterschool', plan: plan.id, kind: 'monthly', subscription: 'sub_1', days: ['Mon'] } });
+  await assert.rejects(PG.setDays(db, own, { player: 'd', days: ['Tue'] }), /charged in the app/);
+  CC._reset();
+});

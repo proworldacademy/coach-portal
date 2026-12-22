@@ -27,7 +27,7 @@ const SWAPS_A_MONTH = 2;
 async function clientBilling(db, p, today) {
   let pk = null; try { pk = await require('./family').packOf(db, p, today); } catch (e) { pk = null; }
   if (pk && pk.left > 0) return { billing: 'package', why: 'One session comes off the package.' };
-  const en = p.enroll || {}; const monthly = !!(en.program || en.plan || (en.pbp && en.pbp.program)) && en.kind !== 'package';
+  const en = p.enroll || {}; const pg = require('./program').of(p); const monthly = (pg.hasPlan || !!en.plan) && !pg.bySession && en.kind !== 'package';   // F-124: a plan brought over from Play by Point is a plan too
   if (!monthly) return { billing: 'dropin', why: 'No package and no monthly plan: the drop-in is charged.' };
   let n = 0; try { (await db.collection('coachWalkins').where('pid', '==', p.id).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.billing === 'swap' && String(x.date || '').slice(0, 7) === today.slice(0, 7)) n++; }); } catch (e) { n = 0; }
   if (n < SWAPS_A_MONTH) return { billing: 'swap', swapNo: n + 1, why: `Day swap ${n + 1} of ${SWAPS_A_MONTH} this month: no charge.` };
@@ -44,7 +44,7 @@ async function build(db, who, date) {
   let marks = []; try { marks = (await db.collection('coachMarks').where('date', '==', r.date).get()).docs.map((d) => d.data() || {}); } catch (e) { marks = []; }
   let walk = []; try { walk = (await db.collection('coachWalkins').where('date', '==', r.date).get()).docs.map((d) => Object.assign({ wid: d.id }, d.data() || {})); } catch (e) { walk = []; }
   const away = new Map(days.filter((d) => d.kind === 'away').map((d) => [d.player, d]));
-  const extra = days.filter((d) => d.kind === 'makeup');
+  const extra = days.filter((d) => d.kind === 'makeup'); const bookedToday = new Set(days.filter((d) => d.kind === 'book').map((d) => d.player)); const PG = require('./program');
   const all = sc.level !== 'coach';
   const sessions = r._full.map((s) => {
     const players = s.players.map((p) => ({ id: p.id, name: p.name || '' }));
@@ -53,11 +53,14 @@ async function build(db, who, date) {
     /* walk-ins a coach added to this session (R-015): on the list with their billing choice, marked Present when added */
     for (const w of walk) { if (w.key !== s.key || players.some((q) => q.id === w.pid)) continue; players.push({ id: w.pid, name: w.name || '', walkin: w.wid, flag: w.billing === 'tryout' ? 'TRY-OUT' : w.billing === 'guest' ? 'GUEST' : w.billing === 'dropin' ? 'DROP-IN' : w.billing === 'free' && w.status === 'approved' ? 'FREE' : '', extra: 'Walk-in · ' + (BILLING[w.billing] || w.billing) + (w.status === 'needs_approval' ? ' · waiting for approval' : w.status === 'declined' ? ' · not approved' : '') }); }
     /* App Testing, Dec 17 9:41 PM: a walk-in who had said "Not coming" for the day read "Not coming" on the roster. The walk-in is the later word: the player is here. */
+    /* F-124 (Dec 22, 2026): a child who books by the session has no fixed days. The name stays on the list, last, so a coach can mark it with
+       one tap, and it is counted as expected only on a day the family booked. Admin, Attendance already worked this way. */
+    const loose = (p) => !p.walkin && !p.extra && !bookedToday.has(p.id) && PG.bySession(byId.get(p.id));
     const rows = players.map((p) => { const a = p.walkin ? null : away.get(p.id); const m = marks.find((k) => k.key === s.key && k.player === p.id);
-      return Object.assign({ id: p.id, name: p.name, mine: mineIs(byId.get(p.id)), away: !!a, note: a ? 'Not coming (told the academy)' : p.extra || '', mark: m ? m.mark : '', by: m ? m.byName || '' : '' }, p.walkin ? { walkin: p.walkin } : {}, (() => { const f = [require('./comp').labelOf(byId.get(p.id)), p.flag || (p.extra === 'Make-up' ? 'MAKE-UP' : '')].filter((v, i, l) => v && l.indexOf(v) === i); return f.length ? { flags: f } : {}; })(), Number((byId.get(p.id) || {}).utr) > 0 ? { utr: Number(byId.get(p.id).utr) } : {}); })
-      .sort((x, y) => x.name.localeCompare(y.name));
+      return Object.assign({ id: p.id, name: p.name, mine: mineIs(byId.get(p.id)), away: !!a, ...(loose(p) ? { bySession: true } : {}), note: a ? 'Not coming (told the academy)' : p.extra || '', mark: m ? m.mark : '', by: m ? m.byName || '' : '' }, p.walkin ? { walkin: p.walkin } : {}, (() => { const f = [require('./comp').labelOf(byId.get(p.id)), p.flag || (p.extra === 'Make-up' ? 'MAKE-UP' : ''), loose(p) ? 'BY SESSION' : ''].filter((v, i, l) => v && l.indexOf(v) === i); return f.length ? { flags: f } : {}; })(), Number((byId.get(p.id) || {}).utr) > 0 ? { utr: Number(byId.get(p.id).utr) } : {}); })
+      .sort((x, y) => (x.bySession ? 1 : 0) - (y.bySession ? 1 : 0) || x.name.localeCompare(y.name));
     const rc = (r.sessions.find((k) => k.key === s.key) || {}).called || null;
-    return { key: s.key, label: s.label, from: s.from, to: s.to, start: s.start, hours: (r.sessions.find((k) => k.key === s.key) || {}).hours || 0, rain: rc, players: rows, marked: rows.filter((x) => x.mark).length, expected: rows.filter((x) => !x.away).length };
+    return { key: s.key, label: s.label, from: s.from, to: s.to, start: s.start, hours: (r.sessions.find((k) => k.key === s.key) || {}).hours || 0, rain: rc, players: rows, marked: rows.filter((x) => x.mark).length, expected: rows.filter((x) => !x.away && (!x.bySession || x.mark)).length };
   }).filter((s) => all || s.players.some((p) => p.mine)).sort((a, b) => a.start - b.start);
   const off = SCHED.dayOff(r.date);
   return Object.assign({ date: r.date, today: CAL.todayET(), level: sc.level, sessions, marks: MARKS, billing: BILLING, kinds: KINDS }, off ? { off: off.note } : {});
@@ -87,7 +90,7 @@ async function mark(db, who, body, opts) {
 async function search(db, who, body) {
   const q = S.clean(body && body.q, 40).toLowerCase(); if (q.length < 2) return { players: [] };
   const list = (await CC.roster(db)).filter((p) => String(p.name || '').toLowerCase().includes(q)).sort((a, b) => String(a.name).localeCompare(String(b.name))).slice(0, 8);
-  return { players: list.map((p) => ({ id: p.id, name: p.name || '', group: (p.enroll && p.enroll.program) || p.group || '', pack: (Array.isArray(p.purchases) ? p.purchases : []).some((x) => x && x.kind === 'pack') })) };
+  return { players: list.map((p) => ({ id: p.id, name: p.name || '', group: require('./program').labelOf(p) || require('./roster').GROUP_LABEL[p.group] || '', pack: (Array.isArray(p.purchases) ? p.purchases : []).some((x) => x && x.kind === 'pack') })) };
 }
 
 /* Walk-in, step 2: put the player on today's session with the billing choice. A player of the roster by id, or somebody new by

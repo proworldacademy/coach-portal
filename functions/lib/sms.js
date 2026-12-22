@@ -110,7 +110,8 @@ function requireTexting(who) { if (!who || !who.texting) throw S.err(403, 'texti
 /* ---- recipients: every player with the phone we would text and the consent on file ---- */
 function programOf(d) {
   const en = d.enroll || {};
-  if (en.program && CAT.program(en.program)) return { id: en.program, label: CAT.program(en.program).short };
+  const PG = require('./program'); const id = PG.idOf(d);   // F-124: one answer, also for a child whose enrollment came from Play by Point
+  if (id && CAT.program(id)) return { id, label: PG.labelOf(d) };
   if (d.sport === 'soccer') return { id: 'soccer', label: 'Soccer' };
   if (d.sport === 'fitness') return { id: 'fitness', label: 'Fitness' };
   return { id: '', label: GROUP_PROGRAM[d.group] || '' };

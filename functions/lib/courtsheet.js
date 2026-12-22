@@ -76,7 +76,7 @@ async function post(db, who, body) {
   const x = s.data() || {}; const placed = Object.values(x.courts || {}).reduce((n, c) => n + ((c.players || []).length), 0); if (!placed) throw S.err(400, 'empty', 'Put the players on their courts first.');
   if (!(x.coaches || []).length) throw S.err(400, 'coach', 'Pick the coach of each court first: the coaches on the sheet are the ones paid for the session.');
   const posted = { by: who.email || '', byName: who.name || who.email || '', at: CLOCK() }; await ref.set({ posted }, { merge: true });
-  const unmarked = ses.players.filter((p) => !p.mark && !p.away).length;
+  const unmarked = ses.players.filter((p) => !p.mark && !p.away && !p.bySession).length;
   return { ok: true, posted, coaches: x.coaches, placed, unmarked };
 }
 /* A player's UTR, typed on the sheet. */
