@@ -68,14 +68,14 @@ const PROGRAMS = [
       { id: '5', label: '5 Days per Week', days: 5, monthly: 1125, lookup: 'u10adv_fall26_5d_monthly' }],
     weekly: null, packs: null, dropin: { label: '1 Session', price: 85, lookup: 'u10_2027_dropin' },          // F-104 (owners, Dec 17, 2026): U10 single session $85
     oldDropins: [{ label: '1 Session (Fall 2026)', price: 75, lookup: 'u10adv_fall26_dropin' }] },
-  { id: 'u10path', name: '10 & Under Pathway | Fall 2026', short: '10U Pathway', product: 'prod_VSwfrBU79qetLs', firstMonth: 'pw_firstmonth_u10path', qbo: 'U10', sport: 'Tennis', ages: '10 & under', time: '4:30–6:00 PM',
+  { id: 'u10path', name: '10 & Under Pathway | Fall 2026', short: '10U Pathway', product: 'prod_VSwfrBU79qetLs', firstMonth: 'pw_firstmonth_u10path', qbo: 'U8', sport: 'Tennis', ages: '10 & under', time: '4:30–6:00 PM',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'Red, orange and green ball. The ProWorld way into the game.',
     plans: [
       { id: '2', label: '2 Days per Week', days: 2, monthly: 375, lookup: 'u10path_fall26_2d_monthly' },
       { id: '3', label: '3 Days per Week', days: 3, monthly: 510, lookup: 'u10path_fall26_3d_monthly' },
       { id: '5', label: '5 Days per Week', days: 5, monthly: 750, lookup: 'u10path_fall26_5d_monthly' }],
     weekly: null, packs: null, dropin: { label: '1 Session', price: 60, lookup: 'u10path_fall26_dropin' } },
-  { id: 'tots', name: 'U4 | Fall 2026', aka: ['4 & Under | Fall 2026'], short: 'U4', product: 'prod_VSwgYEOleDHEs3', firstMonth: 'pw_firstmonth_tots', qbo: 'U10', sport: 'Tennis', ages: 'Ages 2–4', time: '4:30–5:15 PM',
+  { id: 'tots', name: 'U4 | Fall 2026', aka: ['4 & Under | Fall 2026'], short: 'U4', product: 'prod_VSwgYEOleDHEs3', firstMonth: 'pw_firstmonth_tots', qbo: 'U4', sport: 'Tennis', ages: 'Ages 2–4', time: '4:30–5:15 PM',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], blurb: 'ProWorld U4: first racquet, first rallies.',
     plans: [
       { id: '2', label: '2 Days per Week', days: 2, monthly: 250, lookup: 'tots_fall26_2d_monthly' },
