@@ -18,6 +18,8 @@
   --warn:#FFC857;--warn-ink:#5a4300;--r:18px;--r2:12px}
 body{font-size:14px;font-variant-numeric:tabular-nums}
 main{position:relative;z-index:2;padding-block:10px 50px}
+/* F-139 (Dec 21, 2026): the page (z-index 2, later in the file) painted over the open 'Find a player' list, so from the fourth name down a click landed on the page behind. While the list is open its bar sits above the page. */
+.wrap.frame.finding{z-index:40}
 .wrap.frame{padding-bottom:0}
 body:has(#dock:not([hidden])) main{padding-bottom:150px}
 main>.wrap{padding-block:0}
@@ -4795,13 +4797,15 @@ const PW_CONFIG = {
   });
 
   /* search */
-  function closeResults() { const r = $('#results'); if (r) { r.hidden = true; r.innerHTML = ''; } }
+  function closeResults() { const r = $('#results'); if (r) { r.hidden = true; r.innerHTML = ''; const f = r.closest('.frame'); if (f) f.classList.remove('finding'); } }
   function runSearch(q) {
     const r = $('#results'); if (!r) return; const s = String(q || '').trim().toLowerCase(); if (!s) { closeResults(); return; }
     const hits = S.players.filter((p) => active(p) && p.name.toLowerCase().includes(s)).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8);
-    r.hidden = false; r.innerHTML = hits.length ? hits.map((p) => mine(p) ? `<button ${goAttr({ view: 'player', pid: p.id })}><span>${esc(p.name)}</span><small>${esc(group(p.group).label)}${p.coach ? ' · ' + esc(p.coach) : ''}</small></button>` : `<div class="locked" style="padding:10px 12px;opacity:.6"><span>${esc(p.name)}</span><small style="display:block">${esc(group(p.group).label)} · ${esc(p.coach ? 'with ' + p.coach : 'no coach')}</small></div>`).join('') : '<div class="muted" style="padding:10px;font-size:13px">No player by that name.</div>';
+    r.hidden = false; { const f = r.closest('.frame'); if (f) f.classList.add('finding'); } r.innerHTML = hits.length ? hits.map((p) => mine(p) ? `<button ${goAttr({ view: 'player', pid: p.id })}><span>${esc(p.name)}</span><small>${esc(group(p.group).label)}${p.coach ? ' · ' + esc(p.coach) : ''}</small></button>` : `<div class="locked" style="padding:10px 12px;opacity:.6"><span>${esc(p.name)}</span><small style="display:block">${esc(group(p.group).label)} · ${esc(p.coach ? 'with ' + p.coach : 'no coach')}</small></div>`).join('') : '<div class="muted" style="padding:10px;font-size:13px">No player by that name.</div>';
   }
   document.addEventListener('click', (ev) => { if (!ev.target.closest('.search')) closeResults(); });
+  /* F-139: Enter in 'Find a player' opens the first name on the list that this person may open (the same as a click on it). */
+  document.addEventListener('keydown', (ev) => { if (ev.key !== 'Enter' || !ev.target || ev.target.id !== 'q') return; const first = $('#results button[data-go]'); if (!first) return; ev.preventDefault(); ev.target.blur(); first.click(); });
   document.addEventListener('keydown', (ev) => { if (ev.key === '/' && !ev.metaKey && !ev.ctrlKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((ev.target && ev.target.tagName) || '') && !(ev.target && ev.target.isContentEditable)) { const q = $('#q'); if (q && q.offsetParent !== null) { ev.preventDefault(); q.focus(); } } });   // "/" jumps to Find a player (⌘K is the Dashboard's own jump box)
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeResults(); if (DICT) stopDictation(false);   /* Escape also ends the Mac's own dictation; the box stays ready until Done */ const q = $('#q'); if (q && document.activeElement === q) q.blur(); } });
   window.addEventListener('pagehide', () => { if (E) { stopDictation(true); flush(true); } });

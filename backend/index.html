@@ -1712,10 +1712,13 @@ let FAMPV=null,FAMPV_AT=0;let FAMBILL=[];let FAMUP=[];let FAMSURE='';   // FAMBI
 /* F-110 (Dec 20, 2026): "No privates booked yet." showed while a family's private was booked. The list was still on its way (or had
    failed, or an older copy was on screen while a newer one was being fetched for another tab, and nobody redrew). Now: FAMPV_ST says
    where the list is (loading, ok, failed), everyone who asked during a fetch is called when it lands, and the screen says so. */
-let FAMPV_ST='';let FAMPV_WAIT=[];
+/* F-135 (Dec 21, 2026): Upcoming could stay on "Loading…" for good. Two ways: the request never answered (no time limit), or another
+   part of Admin asked for the list while Privates was open, so the answer landed with nobody redrawing Privates. Now the request
+   gives up after 15 seconds ("did not load, Try again"), and Privates is redrawn every time an answer lands while it is on screen. */
+let FAMPV_ST='';let FAMPV_WAIT=[];let FAMPV_DRAW=null;const FAMPV_LIMIT=15000;
 function loadFamPv(then){if(FAMPV_ST==='loading'){if(then)FAMPV_WAIT.push(then);return}if(Date.now()-FAMPV_AT<20000&&FAMPV&&FAMPV_ST==='ok'){return}FAMPV_AT=Date.now();FAMPV_ST='loading';FAMPV_WAIT=then?[then]:[];
-  const tell=()=>{const w=FAMPV_WAIT;FAMPV_WAIT=[];w.forEach(f=>{try{f()}catch(e){}})};
-  liveApi('/api/admin/family-privates').then(o=>{FAMPV=(o.list||[]);FAMBILL=(o.bill||[]);FAMUP=(o.upcoming||[]);FAMPV_ST='ok';tell()}).catch(()=>{FAMPV=FAMPV||[];FAMPV_ST='failed';FAMPV_AT=0;tell()})}
+  const tell=()=>{const w=FAMPV_WAIT;FAMPV_WAIT=[];w.forEach(f=>{try{f()}catch(e){}});if(state.view==='privates'&&FAMPV_DRAW){try{FAMPV_DRAW()}catch(e){}}};
+  Promise.race([liveApi('/api/admin/family-privates'),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),FAMPV_LIMIT))]).then(o=>{FAMPV=(o.list||[]);FAMBILL=(o.bill||[]);FAMUP=(o.upcoming||[]);FAMPV_ST='ok';tell()}).catch(()=>{FAMPV=FAMPV||[];FAMPV_ST='failed';FAMPV_AT=0;tell()})}
 function renderPrivates(app){
   /* Privates, the "ticket" version (Antonio, Oct 23): pick the coach, the player, how many on court, the day, the start and the
      length as bubbles; a black ticket on the right builds itself as you pick (who · when · where · what it costs and how it is
@@ -1777,7 +1780,7 @@ function renderPrivates(app){
         <div class="pv-tline"><span class="pv-ava">${PV.coach?esc(ini(PV.coach)):'·'}</span><div><small>Coach</small><b>${PV.coach?esc(PV.coach):'—'}</b><span>${seeMoney&&PV.coach?esc(PROX(PV.coach).tier):'&nbsp;'}</span></div></div>
         <div class="pv-tline"><span class="pv-ava">${esc(ini(p?p.name:''))}</span><div><small>Player${pr.n>1?'s':''}</small><b>${p?esc(p.name):'—'}</b><span>${pr.n>1?pr.n+' on court':'1 on court'}</span></div></div>
         <div class="pv-tline"><span class="pv-ava">${PV.court?esc(courtById(PV.court).name.replace(/\D/g,'')||'C'):'·'}</span><div><small>Court</small><b>${PV.court?esc(courtById(PV.court).name):'First open court'}</b><span>${DUR[PV.dur]||PV.dur+' min'}</span></div></div>
-        ${seeMoney?`<div class="pv-pay ${pay2.k}"><b>${money(pr.total)}</b>${esc(pay2.t)}</div>`:''}
+        ${seeMoney?(PV.coach?`<div class="pv-pay ${pay2.k}"><b>${money(pr.total)}</b>${esc(pay2.t)}</div>`:`<div class="pv-pay"><b>—</b>Pick a coach to see the price</div>`):''}
         <button class="btn pv-book" id="pv-book" ${p&&PV.coach?'':'disabled'}>Book the private</button>
         <div class="pv-tfoot">Blocks the court · texts the family · lands on Books</div>
       </aside>
@@ -1785,7 +1788,7 @@ function renderPrivates(app){
     ${(()=>{const open=(FAMPV||[]).filter(x=>x.status==='booked'&&!state.privates.some(v=>v.date===x.date&&Number(v.start)===Number(x.start)&&v.pid===x.player));return open.length?`<section class="section"><h2>Booked by families · to put on a court</h2><ul class="todo">${open.map(x=>`<li><span class="k lime"></span><span><b>${esc(x.playerName)}</b> with ${esc(x.coach)} · ${esc(x.kindLabel)}<br><span class="muted">${esc(fmtDate(parse(x.date)))} · ${esc(x.time)} · ${x.dur} min · booked in the app</span></span><span class="acts"><button class="btn xs" data-fpv="${esc(x.id)}">Put on a court</button><button class="btn xs" data-fpv-done="${esc(x.id)}">Done</button></span></li>`).join('')}</ul></section>`:''})()}
     ${FAMBILL.length?`<section class="section"><h2>Family privates · given, not billed yet</h2><ul class="todo">${FAMBILL.map(x=>`<li><span class="k lime"></span><span><b>${esc(x.playerName)}</b> with ${esc(x.coach)} · ${esc(x.kindLabel)}${x.price?' · '+esc(x.price):''}<br><span class="muted">${esc(fmtDate(parse(x.date)))} · ${esc(x.time)} · ${x.dur} min · Ref ${esc(x.ref)}</span></span><span class="acts"><button class="btn xs" data-fpv-bill="${esc(x.id)}">${FAMSURE==='d:'+x.id?'Tap again: bill it':'Lesson done'}</button><button class="btn xs" data-fpv-noshow="${esc(x.id)}">${FAMSURE==='n:'+x.id?'Tap again: bill it':'No-show'}</button></span></li>`).join('')}</ul><p class="note">Lesson done or No-show bills the lesson once. The card on file is charged only for a family billed in the app; otherwise nothing is charged and it is billed by hand.</p></section>`:''}
     <section class="section"><h2>Upcoming</h2>${agenda}${famUpHtml()}${FAMPV_ST==='failed'?'<p class="muted" id="pv-upfail">The privates booked by families did not load. <button class="btn xs ghost" id="pv-upagain">Try again</button></p>':agenda||famUpHtml()?'':FAMPV_ST==='ok'?'<p class="muted">No privates booked yet.</p>':'<p class="muted">Loading the privates booked by families…</p>'}</section>`;
-    {const ua=$('#pv-upagain');if(ua)ua.onclick=()=>{loadFamPv(()=>{if(state.view==='privates')draw()});draw()}}
+    {const ua=$('#pv-upagain');if(ua)ua.onclick=()=>{loadFamPv();draw()}}
     app.querySelectorAll('[data-fpv]').forEach(b=>b.onclick=()=>{const x=(FAMPV||[]).find(v=>v.id===b.dataset.fpv);if(!x)return;const fk=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');const pro=PROS.find(c=>fk(c.name.split(' ')[0])===fk(x.coach.split(' ')[0]))||PROS.find(c=>fk(c.name).includes(fk(x.coach)));if(pro&&!coachLocked)PV.coach=pro.name;PV.pid=x.player;PV.date=x.date;PV.time=Number(x.start);PV.dur=x.dur||60;PV.court='';save();draw();window.scrollTo({top:0,behavior:'smooth'});toast('The ticket is filled in. Pick the court and book.')});
     app.querySelectorAll('[data-fpv-bill],[data-fpv-noshow]').forEach(b=>b.onclick=async()=>{const no=b.hasAttribute('data-fpv-noshow');const id=no?b.dataset.fpvNoshow:b.dataset.fpvBill;const key=(no?'n:':'d:')+id;if(FAMSURE!==key){FAMSURE=key;draw();return}FAMSURE='';b.disabled=true;
       try{const o=await liveApi('/api/admin/family-privates/done',{id,noShow:no});FAMBILL=FAMBILL.filter(v=>v.id!==id);draw();toast(o&&o.bill&&o.bill.state==='paid'?'Billed: the card on file was charged.':'Marked. Nothing was charged: bill it by hand.')}catch(e){toast(e.message||'Not saved.');draw()}});
@@ -1804,7 +1807,7 @@ function renderPrivates(app){
       liveApi('/api/admin/lesson/booked',{coach,player:p.name,date,start,dur,court}).catch(()=>{});   // the coach's text and the coaches' Slack line; reminders follow by themselves
       rebuildPlayers();save();renderPrivates(app);toast('Booked '+courtById(court).name+(seeMoney?' · '+(billed==='pack'?'pack hour used':billed==='card'?money(amount)+' charged':money(amount)+' to collect'):'')+'.')};
   };
-  draw();loadFamPv(()=>{if(state.view==='privates')draw()});
+  FAMPV_DRAW=draw;draw();loadFamPv();
 }
 
 /* ====================== MY ACCOUNT (parent) ====================== */
