@@ -18,6 +18,7 @@ const S = require('./stripe');
 const CAL = require('./calendar');
 const CC = require('./coachcal');
 const PP = require('./payprofile');
+const CH = require('./coachhours');
 const { fold, isDate, DOW3 } = CC;
 
 let CLOCK = () => Date.now();
@@ -56,11 +57,9 @@ const pub = (id, x) => ({ id, key: x.key, name: x.name, date: x.date, position: 
 /* The court sessions on a coach's calendar that are not on the timesheet yet, by position: ready to confirm. */
 async function suggest(db, key, from, to, have) {
   const t = TODAY(); const end = to < t ? to : t; if (end < from) return [];
-  const players = (await CC.roster(db)).filter((p) => [p.coach, p.coach2, p.coach3].some((c) => c && CC.sameCoach(key, c))); if (!players.length) return [];
-  const cal = await CC.calDoc(db, key); const out = []; const groups = [...new Set(players.map((p) => posOfGroup(p.group)))];
-  for (let d = from; d <= end; d = CAL.addDays(d, 1)) { const dk = CC.dayKind(d); if (!dk.sessions) continue; const off = ((cal && cal.off) || []).filter((o) => o && o.date === d);
-    groups.forEach((g) => { const rs = (CC.academyHours(players.filter((p) => posOfGroup(p.group) === g), key)[DOW3[CAL.dow(d)]] || []).map(([a, b]) => [a, dk.until != null ? Math.min(b, dk.until) : b]).filter((x) => x[1] > x[0]);
-      rs.forEach(([a, b]) => { if (off.some((o) => Number(o.start) < b && Number(o.end) > a)) return; if (have.some((s) => s.date === d && s.status !== 'rejected' && s.start < b && s.end > a)) return; out.push({ date: d, position: g, start: a, end: b, time: `${fmtH(a)} – ${fmtH(b)}`, hours: r2(b - a) }); }); }); }
+  const players = (await CC.roster(db)).filter((p) => [p.coach, p.coach2, p.coach3].some((c) => c && CC.sameCoach(key, c)));   // a coach with no players on their name can still be on a posted court sheet
+  const cal = await CC.calDoc(db, key); const out = []; const L = await CH.load(db, from, end);
+  for (let d = from; d <= end; d = CAL.addDays(d, 1)) CH.dayRanges(L, players, key, cal, d).forEach((x) => { if (have.some((s) => s.date === d && s.status !== 'rejected' && s.start < x.end && s.end > x.start)) return; out.push({ date: d, position: x.position, start: x.start, end: x.end, time: `${fmtH(x.start)} – ${fmtH(x.end)}`, hours: r2(x.end - x.start), from: x.from }); });
   return out;
 }
 
