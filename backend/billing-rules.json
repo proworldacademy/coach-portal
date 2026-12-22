@@ -91,7 +91,7 @@
     "dates": ["2026-12-25", "2027-01-01"]
   },
   "half_days": {
-    "$comment": "Half days: the morning only (F-122). Source: the Winter Camp 2026 facts, 'Dec 24 and Dec 31 are half days only'. 'until' is the hour private lessons stop (24h clock). 13 (1 PM) is NOT confirmed by an owner yet.",
+    "$comment": "Half days: the morning only (F-122). Source: the Winter Camp 2026 facts, 'Dec 24 and Dec 31 are half days only'. 'until' is the hour private lessons stop (24h clock). 13 (1 PM) confirmed by Antonio, Dec 21, 2026: half-day holidays close at 1 PM.",
     "days": [{"date": "2026-12-24", "until": 13}, {"date": "2026-12-31", "until": 13}]
   },
   "school_single_holidays_2026_27": {
