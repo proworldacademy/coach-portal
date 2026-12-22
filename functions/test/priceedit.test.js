@@ -62,3 +62,26 @@ test('Stripe took the new price but the app could not save it: the second Save m
   assert.equal(out.price, 1200); assert.equal(stripe._calls.filter((c) => c.name === 'prices.create').length, 0); assert.equal(pack().price, 1200);
   PE.reset();
 });
+
+test('court rental and a coach hour: the numbers are the app own, no Stripe price is made; a court then costs the new amount and a private the new rate', async () => {
+  PE.reset();
+  const CC = require('../lib/coachcal'); const SCHED = require('../lib/schedule');
+  const stripe = fakeStripe({ prices: [], products: {} }); const db = fakeDb({});
+  const items = PE.list('2026-12-22');
+  assert.equal(items.find((x) => x.lookup === 'court:hour').price, 20);
+  assert.equal(items.find((x) => x.lookup === 'coach:robby-talle').price, 100); assert.ok(!items.some((x) => /test/i.test(x.label) && x.lookup.startsWith('coach:')));
+  const c = await PE.change(stripe, db, { email: 'owner@proworldacademy.com' }, { lookup: 'court:hour', price: 25 });
+  assert.deepEqual([c.was, c.price], [20, 25]); assert.equal(SCHED.RENT.hourCents, 2500); assert.equal(CAT.COURTS.hard.price, 25); assert.equal(CAT.COURTS.clay.price, 25);
+  assert.equal(CC.centsOf(60, 'Robby Talle'), 10000);
+  const r = await PE.change(stripe, db, { email: 'owner@proworldacademy.com' }, { lookup: 'coach:robby-talle', price: 110 });
+  assert.deepEqual([r.was, r.price], [100, 110]); assert.equal(CC.centsOf(60, 'Robby Talle'), 11000); assert.equal(CC.centsOf(30, 'Robby T.'), 5500); assert.equal(CC.centsOf(60, 'Florian Riglet'), 15000);
+  const d = await PE.change(stripe, db, { email: 'owner@proworldacademy.com' }, { lookup: 'coach:default', price: 140 });
+  assert.equal(d.price, 140); assert.equal(CC.centsOf(60, 'Somebody New'), 14000);
+  assert.equal(stripe._calls.filter((x) => x.name === 'prices.create').length, 0);
+  assert.equal((await db.collection('priceChanges').get()).docs.length, 3);
+  await assert.rejects(PE.change(stripe, db, { email: 'o@x' }, { lookup: 'coach:nobody-here', price: 90 }), /cannot be changed from here/);
+  await assert.rejects(PE.change(stripe, db, { email: 'o@x' }, { lookup: 'court:hour', price: 5000 }), /at most/);
+  // another instance: the file's own numbers, then the saved ones
+  PE.reset(); assert.equal(SCHED.RENT.hourCents, 2000); assert.equal(CC.centsOf(60, 'Robby Talle'), 10000); await PE.load(db); assert.equal(SCHED.RENT.hourCents, 2500); assert.equal(CC.centsOf(60, 'Robby Talle'), 11000);
+  PE.reset();
+});
