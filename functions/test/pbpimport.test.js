@@ -59,3 +59,29 @@ test('switch day (owners, Dec 20, 2026): the import also brings the coach and th
   const again = await PBP.apply(db, rows, { email: 'owner@example.com' }); assert.equal(again.carried, 0);
   assert.equal((await db.doc('players/a4').get()).data().purchases.length, 1); assert.equal((await db.collection('familyCredits').get()).docs.filter((d) => d.data().player === 'a1').length, 2);
 });
+
+test('F-123: a name one letter away from a child already in the app is not added twice; it is listed as not sure and nothing is written for it', async () => {
+  const db = fakeDb({
+    'players/b1': { name: 'Rohan Shah', group: 'as', status: 'active' },
+    'players/b2': { name: 'Alexander Hale', group: 'ft', status: 'active' },
+    'players/b3': { name: 'Jaden Cole', group: 'u10', status: 'away' }
+  });
+  const rows = [
+    { child: 'Rohan Sha', parent: 'Sam Sha', email: 'sam@example.com', program: 'Afterschool | Fall 2026', days: ['Tue'], plan: 'Monthly' },
+    { child: 'Alex Hale', parent: 'Ann Hale', email: 'ann@example.com', program: 'Full Time Program | Fall 2026', days: ['Mon'], plan: 'Monthly' },
+    { child: 'jayden cole', parent: 'Cy Cole', email: 'cy@example.com', program: '10 & Under Pathway | Fall 2026', days: ['Sat'], plan: 'Monthly' },
+    { child: 'Nora New', parent: 'Nick New', email: 'nick@example.com', program: 'Afterschool | Fall 2026', days: ['Wed'], plan: 'Monthly' },
+    { child: 'Norah New', parent: 'Nick New', email: 'nick2@example.com', program: 'Afterschool | Fall 2026', days: ['Wed'], plan: 'Monthly' },
+    { child: 'ROHAN SHAH', parent: 'Sam Shah', email: 'sam2@example.com', program: 'Afterschool | Fall 2026', days: ['Thu'], plan: 'Monthly' }
+  ];
+  const pv = await PBP.preview(db, rows);
+  assert.deepEqual(pv.create.map((c) => c.child), ['Nora New']);
+  assert.deepEqual(pv.unsure.map((u) => u.child).sort(), ['Alex Hale', 'Norah New', 'Rohan Sha', 'jayden cole']);
+  assert.match(pv.unsure.find((u) => u.child === 'Rohan Sha').why, /looks like Rohan Shah, already in the app/);
+  assert.match(pv.unsure.find((u) => u.child === 'Norah New').why, /looks like Nora New, also in this list/);
+  assert.deepEqual(pv.update.map((u) => u.name), ['Rohan Shah']);   // capitals alone are the same name
+  const out = await PBP.apply(db, rows, { email: 'owner@example.com' });
+  assert.deepEqual([out.updated, out.created, out.unsure], [1, 1, 4]);
+  const all = (await db.collection('players').get()).docs.map((d) => d.data().name).sort();
+  assert.deepEqual(all, ['Alexander Hale', 'Jaden Cole', 'Nora New', 'Rohan Shah']);
+});
