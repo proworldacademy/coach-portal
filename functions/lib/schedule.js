@@ -194,10 +194,13 @@ async function rentSlots(db, who, body) {
   if (!isDate(date) || date < today || date > CAL.addDays(today, r.aheadDays)) throw S.err(400, 'date', `A court is reserved up to ${r.aheadDays} days ahead.`);
   const now = CC.nowET(); const start = Number(body.start);
   if (Number.isFinite(start) && body.start !== '' && body.start != null) return { date, dur, start, courts: await COURTS.free(db, date, start, dur, 'tennis') };
+  /* F-147 (Dec 21, 2026): a court is not rented on a day the academy is closed, and on a half day only until the hour the day ends
+     (both from the rules file, the same as private lessons). */
+  const dk = CC.dayKind(date); if (dk.closed) return { date, dur, slots: [], note: 'The academy is closed that day.', rules: { aheadDays: r.aheadDays, maxMin: r.maxMin } };
   const state = (await db.doc('backend/state').get()); const st = state.exists ? (state.data() || {}) : {}; const slots = [];
   if (Array.isArray(st.blocks)) { const held = new Set((await COURTS.holdsOn(db, date)).map((x) => x.court + '|' + x.h));
-    for (let h = COURTS.OPEN_H; h + dur / 60 <= COURTS.END_H + 1e-9; h += 0.5) { if (date === now.date && h < now.h - 1e-9) continue; const n = COURTS.freeCourts(st, held, date, h, dur / 60, 'tennis').length; if (n) slots.push({ start: h, label: fmtT(h), free: n }); } }
-  return { date, dur, slots, rules: { aheadDays: r.aheadDays, maxMin: r.maxMin } };
+    for (let h = COURTS.OPEN_H; h + dur / 60 <= COURTS.END_H + 1e-9; h += 0.5) { if (date === now.date && h < now.h - 1e-9) continue; if (dk.until != null && h + dur / 60 > dk.until + 1e-9) continue; const n = COURTS.freeCourts(st, held, date, h, dur / 60, 'tennis').length; if (n) slots.push({ start: h, label: fmtT(h), free: n }); } }
+  return Object.assign({ date, dur, slots, rules: { aheadDays: r.aheadDays, maxMin: r.maxMin } }, dk.until != null ? { note: 'Half day: courts until ' + fmtT(dk.until) + '.' } : {});
 }
 async function rentMine(db, email, today) {
   const out = []; try { const snap = await db.collection('rentals').where('email', '==', email).get();
@@ -236,6 +239,7 @@ async function rentBook(db, who, body, deps) {
   await rentSweep(db); const r = await rentRules(db); const today = CAL.todayET(); const now = CC.nowET(); const date = String(body.date || ''); const start = Number(body.start); const dur = rentDur(body.dur, r);
   if (!isDate(date) || date < today || date > CAL.addDays(today, r.aheadDays) || !Number.isFinite(start)) throw S.err(400, 'slot', 'Pick a day and a time.');
   if (date === now.date && start < now.h - 1e-9) throw S.err(400, 'past', 'That time has already started. Pick the next one.');
+  { const dk = CC.dayKind(date); if (dk.closed) throw S.err(400, 'closed', 'The academy is closed that day.'); if (dk.until != null && start + dur / 60 > dk.until + 1e-9) throw S.err(400, 'halfday', 'That is a half day: courts until ' + fmtT(dk.until) + '. Pick an earlier time.'); }
   const court = S.clean(body.court, 4); const c = COURTS.byId(court); if (!c || c.kind !== 'tennis') throw S.err(400, 'court', 'Pick a court.');
   const email = String(who.email || '').toLowerCase(); const mine = (await rentMine(db, email, today)).filter((x) => x.date === date);
   if (mine.length >= r.perDay) throw S.err(400, 'limit', r.perDay === 1 ? 'You already have a court that day. Cancel it first to pick another time.' : `That is the limit of ${r.perDay} courts in one day.`);
