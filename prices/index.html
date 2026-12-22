@@ -18,7 +18,7 @@
 <style>
 /* PROWORLD HQ — Programs & prices (owner, Dec 22, 2026: "everything that we are selling and giving for a price has to be in that list").
    Step 1: a list to read. It shows the app's catalog (the engine's /api/catalog), which is the source: Stripe follows it (Sync catalog,
-   in Admin) and the website has to match it. Nothing is written here. Comes with the Admin page (pages.js: with "backend"). */
+   in Admin) and the website has to match it. Nothing is written here. A page of its own (F-168): owners, and whoever an owner ticks it for. */
 .pp-note{font-size:13.5px;color:var(--ink-2);line-height:1.55;max-width:760px}
 .pp-jump{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
 .pp-jump a{font-family:var(--body);font-size:12.5px;font-weight:700;padding:7px 12px;border-radius:999px;background:#0A0A0A;color:#E2FE78;text-decoration:none}
@@ -70,7 +70,7 @@
     jump.push(["programs", "Programs"]);
     parts.push(sec("programs", "Programs", progs.length + " programs", '<div class="pp-grid">' + progs.map((p) => {
       let t = "";
-      if ((p.plans || []).length) { t += head("Plans"); p.plans.forEach((x) => { t += row(x.label, x.sub || (x.days ? x.days + " day" + (x.days > 1 ? "s" : "") + " a week" : ""), usd(x.monthly), x.every ? "every " + x.every + " days" : "a month"); }); }
+      if ((p.plans || []).length) { t += head("Plans"); p.plans.forEach((x) => { t += row(x.label, x.sub || (x.days ? x.days + " day" + (x.days > 1 ? "s" : "") + " a week" : ""), usd(x.monthly), x.every ? "every " + (x.every.count || "") + " " + (x.every.interval || "day") + ((x.every.count || 0) > 1 ? "s" : "") : "a month"); }); }
       if ((p.semester || []).length) { t += head("Spring semester, one payment" + (c.term && c.term.dates ? " · " + c.term.dates : "")); p.semester.forEach((x) => { t += row(x.label || (x.days + " days a week"), "", usd(x.price), "once"); }); }
       if ((p.weekly || []).length) { t += head("By the week"); p.weekly.forEach((x) => { t += row(x.label, "", usd(x.price), "a week"); }); }
       if ((p.packs || []).length) { t += head("Session packs · good for 90 days"); p.packs.forEach((x) => { t += row(x.label, x.sessions + " session" + (x.sessions > 1 ? "s" : ""), usd(x.price), x.sessions > 1 ? usd(Math.round(x.price / x.sessions * 100) / 100) + " a session" : "once"); }); }
