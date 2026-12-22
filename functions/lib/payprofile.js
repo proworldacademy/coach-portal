@@ -101,6 +101,9 @@ function missing(p) {
   return out;
 }
 
+/* F-164 (Dec 22, 2026): one name per person on both payroll lists. The calendar knows a coach by a short name ("ET", "Test"); the staff
+   list has the full one. Pay profiles showed the full name and "Payroll from the profiles" the short one, so two people looked missing. */
+async function staffNames(db, keys) { const out = new Map(); try { (await db.collection('staff').get()).docs.forEach((d) => { const x = d.data() || {}; if (x.active === false) return; const name = S.clean(x.name, 80) || ''; if (!name) return; const ck = (keys || []).find((k) => CC.sameCoach(k, name)); if (ck && name.length > String(out.get(ck) || '').length) out.set(ck, name); }); } catch (e) { /* the short names stay */ } return out; }
 /* Everybody who can have a profile: the coaches on the calendar, the people on the staff list, and anyone an owner added by name
    (a worker with no login). Owners only. */
 async function list(db, who) {
@@ -122,4 +125,4 @@ async function save(db, who, body) {
   await db.doc('payProfiles/' + p.key).set(rec); return { ok: true, profile: rec, missing: missing(rec) };
 }
 
-module.exports = { list, save, clean, lessonPay, missing, fromOld, positions, POSITIONS, PAY_TYPES, CADENCES, METHODS, ACCOUNTS, MODES, _clock: (f) => { CLOCK = f || (() => Date.now()); } };
+module.exports = { staffNames, list, save, clean, lessonPay, missing, fromOld, positions, POSITIONS, PAY_TYPES, CADENCES, METHODS, ACCOUNTS, MODES, _clock: (f) => { CLOCK = f || (() => Date.now()); } };

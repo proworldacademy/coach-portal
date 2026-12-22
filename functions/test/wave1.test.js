@@ -1058,3 +1058,39 @@ test('Timesheets (payroll step 3): log, confirm from the calendar, approve by th
   const ix = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); for (const r of ['/team/timesheet', '/team/timesheet/save', '/team/timesheet/queue', '/team/timesheet/decide', '/team/pay']) assert.ok(ix.includes(`route === 'POST ${r}'`), r);
   assert.ok(fs.readFileSync(path.join(__dirname, '..', '..', 'shared', 'design.js'), 'utf8').includes('href="/timesheet">Timesheet</a>'));
 });
+
+test('F-163 step 1 (Dec 22, 2026): Books lists the courts and privates paid in the app, and the list downloads as a sheet', async () => {
+  const R = require('../lib/rentbook');
+  const db = fakeDb({ 'rentals/a': { name: 'Ann Example', dur: 60, price: 2000, status: 'confirmed', date: '2026-12-18', courtName: 'Court 2', paidAt: Date.UTC(2026, 11, 17, 15), intent: 'pi_a' },
+    'rentals/b': { name: 'Bo Example', dur: 60, price: 0, status: 'confirmed', date: '2026-12-18' }, 'rentals/c': { name: 'Cy Example', dur: 60, price: 2000, status: 'canceled', date: '2026-12-18' },
+    'familyPrivates/p': { coach: 'Quinn', playerName: 'Leo Sample', date: '2026-12-19', dur: 60, status: 'done', bill: { state: 'paid', cents: 15000, at: Date.UTC(2026, 11, 19, 16), intent: 'pi_p' } },
+    'familyPrivates/o': { coach: 'Quinn', playerName: 'Mia Sample', date: '2026-12-19', dur: 60, status: 'done', bill: { state: 'owed', cents: 15000 } } });
+  const r = await R.top(db); assert.equal(r.count, 2); assert.equal(r.rows.length, 2);                       // a free court, a canceled one and an unpaid lesson are not payments
+  assert.deepEqual(r.rows.map((x) => [x.kind, x.date, x.cents, x.ref]), [['private', '2026-12-19', 15000, 'pi_p'], ['court', '2026-12-17', 2000, 'pi_a']]);
+  const csv = R.csv([{ date: '2026-12-17', customer: 'Ann "A" Example', item: 'Court reservation', cls: 'Court rentals', amount: 20, fee: 0.88, ref: 'pi_a', detail: '=SUM(A1)' }]);
+  const lines = csv.split('\r\n'); assert.equal(lines[0], 'Date,Customer,Item,QuickBooks class,Amount,Stripe fee (estimate),Net (estimate),Reference,Detail');
+  assert.equal(lines[1], '"2026-12-17","Ann ""A"" Example","Court reservation","Court rentals",20.00,0.88,19.12,"pi_a","\'=SUM(A1)"');   // a cell never starts a formula
+  const a = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8'); for (const s of ['function booksRows()', 'id="bk-csv"', 'Stripe fee (estimate)']) assert.ok(a.includes(s), s);
+});
+
+test('F-166 (Dec 22, 2026): a Slack answer is shown as the family question with the team answer offered; the Admin address follows the page', async () => {
+  const B = require('../lib/brain');
+  assert.deepEqual(B.teamSplit('Family asked: Is there camp on Jan 2? || Team answered in #olivia-help: Yes, 9 to 12.'), { q: 'Is there camp on Jan 2?', team: 'Yes, 9 to 12.' });
+  assert.equal(B.teamSplit('Do you have camps in January?'), null); assert.equal(B.shownQ('Family asked: Is 10 &amp; Under on? || Team answered in #olivia-help: Yes'), 'Is 10 & Under on?');
+  assert.equal(B.shownQ('Do you have camps in January?'), 'Do you have camps in January?');
+  B._reset(); const db = fakeDb({ 'settings/brain': { notes: '', learned: [], open: [{ id: 'o1', q: 'Family asked: Is there camp on Jan 2? || Team answered in #olivia-help: Yes, 9 to 12.', at: 1, n: 1, src: 'web' }, { id: 'o2', q: 'Plain question here?', at: 2, n: 1, src: 'app' }] } });
+  const v = await B.view(db); const o1 = v.open.find((o) => o.id === 'o1'); const o2 = v.open.find((o) => o.id === 'o2');
+  assert.ok(o1 && o2); assert.equal(o1.q, 'Is there camp on Jan 2?'); assert.equal(o1.team, 'Yes, 9 to 12.'); assert.equal(o2.team, undefined);
+  const a = fs.readFileSync(path.join(__dirname, '..', '..', 'backend', 'index.html'), 'utf8'); assert.ok(a.includes("history.replaceState(null,'','#'+v)"));
+  const ix = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8'); assert.ok(ix.includes('The team already answered this family.'));
+});
+
+test('F-164 (Dec 22, 2026): payroll shows the same full name as Pay profiles, and hours are rounded once per person', async () => {
+  const P2 = require('../lib/payroll2'); const PP = require('../lib/payprofile'); require('../lib/coachcal')._reset(); P2._today(() => '2026-11-20');
+  const db = fakeDb({ 'players/p1': { name: 'Ada One', status: 'active', group: 'ft', coach: 'ET', enroll: { programName: 'Full Time', time: '9:00 AM - 12:00 PM', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } },
+    'staff/et@x.test': { name: 'Etienne Example', active: true }, 'staff/old@x.test': { name: 'Etienne Longer Gone', active: false } });
+  const names = await PP.staffNames(db, ['et']); assert.equal(names.get('et'), 'Etienne Example');
+  const d = await P2.period(db, { owner: true, email: 'o@x.test' }, { from: '2026-11-01', to: '2026-11-15' }); const row = d.rows.find((r) => r.key === 'et');
+  assert.ok(row); assert.equal(row.name, 'Etienne Example'); assert.equal(row.hours, Math.round(row.lines.reduce((n, l) => n + l.hours, 0) * 100) / 100);
+  P2._today();
+});
