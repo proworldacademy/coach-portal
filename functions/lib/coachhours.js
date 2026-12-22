@@ -34,6 +34,8 @@ async function load(db, from, to) {
   const sheets = new Map(); const rain = new Map();
   try { const st = await db.doc('backend/state').get(); const att = (st.exists && (st.data() || {}).attendance) || {};
     Object.keys(att).forEach((k) => { const sh = att[k] || {}; const def = SHEET_SESS[sh.sid]; if (!def || !sh.posted || !isDate(sh.date) || sh.date < from || sh.date > to) return; if (!sheets.has(sh.date)) sheets.set(sh.date, []); sheets.get(sh.date).push({ sid: sh.sid, start: def.start, end: def.end, position: def.position, coaches: (Array.isArray(sh.coaches) ? sh.coaches : []).map(String) }); }); } catch (e) { /* the calendar is used */ }
+  /* a court sheet a coach posted from the Coach Portal counts the same way (lib/courtsheet.js) */
+  try { (await db.collection('courtSheets').where('date', '>=', from).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.date > to || !x.posted || !(Number(x.end) > Number(x.start)) || !(x.coaches || []).length) return; if (!sheets.has(x.date)) sheets.set(x.date, []); sheets.get(x.date).push({ sid: 'coach', start: Number(x.start), end: Number(x.end), position: x.position || 'fullday', coaches: x.coaches.map(String) }); }); } catch (e) { /* none */ }
   try { (await db.collection('rainCalls').where('date', '>=', from).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.date > to) return; const cut = rainCut(x); if (!cut) return; if (!rain.has(x.date)) rain.set(x.date, []); rain.get(x.date).push(cut); }); } catch (e) { /* no rain calls */ }
   return { sheets, rain };
 }

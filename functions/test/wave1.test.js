@@ -1134,3 +1134,39 @@ test('Payroll step 4 and R-020: coach hours come from the posted court sheet, el
   const pt = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); for (const s of ['data-ros="rain-mode"', 'Rainout · 0 h', "coach: { mode: R.mode, hours: Number(R.hours) || 0 }"]) assert.ok(pt.includes(s), s);
   void SCH; P2._today(); TS._today();
 });
+
+test('Court sheet (F-167): place on a court = here during the class, copy last week, post feeds coach hours, UTR', async (t) => {
+  const CS = require('../lib/courtsheet'); const ATT = require('../lib/attend'); const CAL = require('../lib/calendar'); const P2 = require('../lib/payroll2'); const PP = require('../lib/payprofile'); require('../lib/coachcal')._reset();
+  /* a class day: the next Tuesday that is not in a break, from today on, so "today" is real for the roster */
+  const realToday = CAL.todayET; const day = '2027-01-12'; CAL.todayET = () => day; const today = day; t.after(() => { CAL.todayET = realToday; });   // a Tuesday in term, so the roster has a class whatever day the tests run
+  const own = { owner: true, email: 'owner@x.com', name: 'Olive Owner', role: 'owner', keys: [] };
+  const kid = (n, c) => ({ name: n, status: 'active', group: 'as', coach: c, enroll: { programName: 'Afterschool', time: '4:00 PM - 7:00 PM', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } });
+  const seed = { 'players/a': kid('Ana R', 'Quinn'), 'players/b': kid('Ben S', 'Quinn'), 'players/c': kid('Cleo U', 'Nora'), 'players/d': kid('Dan V', 'Nora'), 'staff/quinn@x.com': { name: 'Quinn Vega', active: true, role: 'coach' }, 'staff/nora@x.com': { name: 'Nora Net', active: true, role: 'coach' } };
+  const db = fakeDb(seed);
+  if (day !== today) { /* inside a break today: the roster of today has no session, and the sheet says so */ await assert.rejects(() => CS.get(db, own, { date: today, key: 'nope' }), /not on your roster/); return; }
+  const view = await ATT.roster(db, own, { date: day }); const ses = view.sessions[0]; assert.ok(ses && ses.players.length === 4);
+  let g = await CS.get(db, own, { date: day, key: ses.key }); assert.deepEqual(g.list, [8, 9, 10, 11, 12, 13, 14, 15]); assert.equal(g.lastWeek, ''); assert.deepEqual(g.coaches.sort(), ['Nora', 'Quinn']);
+  /* planning before the class marks nobody; a name placed during the class is here */
+  CS._hour(() => 10); const courts = { 8: { coach: 'Quinn', ball: 'green', note: 'Serve + first ball', players: ['a', 'b', 'zzz', 'a'] }, 9: { coach: 'Somebody Else', ball: 'blue', players: ['c'] } };
+  let sv = await CS.save(db, own, { date: day, key: ses.key, courts }); assert.deepEqual(sv.marked, []); assert.deepEqual(sv.sheet.courts['8'].players, ['a', 'b'], 'an unknown id and a second copy are dropped');
+  assert.equal(sv.sheet.courts['9'].coach, '', 'a coach not on the team list is not kept'); assert.equal(sv.sheet.courts['9'].ball, '');
+  CS._hour(() => 16.2); courts[9] = { coach: 'Nora', ball: 'orange', players: ['c', 'd'] }; sv = await CS.save(db, own, { date: day, key: ses.key, courts }); assert.deepEqual(sv.marked, ['d'], 'only the name newly placed while the class is on');
+  const after = (await ATT.roster(db, own, { date: day })).sessions[0]; assert.equal(after.players.find((p) => p.id === 'd').mark, 'present'); assert.equal(after.players.find((p) => p.id === 'a').mark, '');
+  /* post: needs a coach on the courts; then the coaches on the sheet are the ones paid for the session */
+  await assert.rejects(() => CS.post(db, own, { date: day, key: 'nope' }), /not on your roster/);
+  const po = await CS.post(db, own, { date: day, key: ses.key }); assert.deepEqual(po.coaches.sort(), ['Nora', 'Quinn']); assert.equal(po.placed, 4); assert.equal(po.unmarked, 3);
+  const doc = (await db.doc(`courtSheets/${day}_${ses.key}`).get()).data(); assert.equal(doc.start, 16); assert.equal(doc.end, 19); assert.equal(doc.position, 'afterschool'); assert.ok(doc.posted.at);
+  const L = await require('../lib/coachhours').load(db, day, day); assert.equal(L.sheets.get(day).length, 1); assert.deepEqual(L.sheets.get(day)[0].coaches.sort(), ['Nora', 'Quinn']);
+  /* a change un-posts it */
+  await CS.save(db, own, { date: day, key: ses.key, courts }); assert.equal((await db.doc(`courtSheets/${day}_${ses.key}`).get()).data().posted, null);
+  /* copy last week: only the players on today's list come back, and nobody is marked */
+  const lastWeek = CAL.addDays(day, -7); await db.doc(`courtSheets/${lastWeek}_${ses.key}`).set({ date: lastWeek, key: ses.key, courts: { 10: { coach: 'Quinn', ball: 'red', note: 'old note', players: ['a', 'gone', 'c'] }, 11: { coach: 'Nora', ball: '', players: ['b'] } } });
+  g = await CS.get(db, own, { date: day, key: ses.key }); assert.equal(g.lastWeek, lastWeek);
+  const cp = await CS.copy(db, own, { date: day, key: ses.key }); assert.equal(cp.from, lastWeek); assert.equal(cp.kept, 3); assert.equal(cp.dropped, 1); assert.equal(cp.unplaced, 1); assert.deepEqual(cp.marked, []);
+  assert.deepEqual(cp.sheet.courts['10'].players, ['a', 'c']); assert.equal(cp.sheet.courts['10'].ball, 'red'); assert.equal(cp.sheet.courts['10'].note, '', 'last week\'s note is not carried'); assert.deepEqual(cp.sheet.courts['8'].players, []);
+  /* UTR on the name */
+  await assert.rejects(() => CS.utr(db, own, { date: day, key: ses.key, player: 'a', utr: 40 }), /1 to 16.5/); await CS.utr(db, own, { date: day, key: ses.key, player: 'a', utr: '5.12' });
+  assert.equal((await ATT.roster(db, own, { date: day })).sessions[0].players.find((p) => p.id === 'a').utr, 5.12);
+  void P2; void PP;
+  const pt = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); for (const s of ['function rosCourts(x, d)', "api('sheet/copy'", "api('sheet/post'", 'data-ros="cput"', "{ '': 'present', present: 'late', late: 'absent', absent: '' }"]) assert.ok(pt.includes(s), s);
+});
