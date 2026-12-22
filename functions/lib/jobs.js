@@ -91,7 +91,7 @@ async function applyBreakCredits(stripe, today, log, ctx) {
       try {
         const item = sub.items && sub.items.data && sub.items.data[0];
         const price = item && item.price;
-        if (!price || !plans.has(price.lookup_key)) { report.skipped++; continue; }
+        if (!price || !plans.has(S.planKey(price))) { report.skipped++; continue; }
         const end = S.periodEnd(sub);
         if (!end) { report.skipped++; continue; }
         const nextDate = CAL.dateOfUnixET(end);
@@ -104,7 +104,7 @@ async function applyBreakCredits(stripe, today, log, ctx) {
         const start = sub.metadata && /^\d{4}-\d{2}-\d{2}$/.test(sub.metadata.start || '') ? sub.metadata.start : null;   // a start inside this month: only the days from it
         const charge = CAL.firstChargeCents(price.unit_amount, nextDate, start);
         if (f.factor >= 1 && charge >= price.unit_amount) { report.skipped++; continue; }
-        const programShort = (() => { for (const p of CAT.PROGRAMS) if (p.plans.some((x) => x.lookup === price.lookup_key)) return p.short; return 'program'; })();
+        const programShort = (() => { for (const p of CAT.PROGRAMS) if (p.plans.some((x) => x.lookup === S.planKey(price))) return p.short; return 'program'; })();
         let notice = null;
         if (f.factor === 0) {
           // Pause through this one month only (resume an hour before the next 1st's invoices); the next month is judged on its own the following week.

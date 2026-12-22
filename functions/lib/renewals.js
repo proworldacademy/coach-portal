@@ -74,7 +74,7 @@ function lookupsOf() {
   return { real, test };
 }
 function covered(sub, cfg, sets) {
-  const it = sub.items && sub.items.data && sub.items.data[0]; const key = it && it.price && it.price.lookup_key; if (!key) return false;
+  const it = sub.items && sub.items.data && sub.items.data[0]; const key = it && S.planKey(it.price); if (!key) return false;
   return (cfg.on && sets.real.has(key)) || (cfg.tests && sets.test.has(key));
 }
 const waitOf = (sub) => { const w = sub.metadata && sub.metadata.renewal_wait; return isDay(w) ? w : ''; };

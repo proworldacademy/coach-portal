@@ -137,7 +137,7 @@ function requireBilling(who) { if (!who || !who.billing) throw S.err(403, 'billi
 
 function planOf(sub) {
   const item = sub.items && sub.items.data && sub.items.data[0]; const price = item && item.price;
-  const lookup = price && price.lookup_key;
+  const lookup = S.planKey(price);
   for (const p of CAT.PROGRAMS) for (const pl of p.plans) if (pl.lookup === lookup) return { program: p, plan: pl, price };
   for (const m of CAT.MEMBERSHIP) if (m.lookup === lookup) return { program: { id: 'membership', short: 'Court membership', name: m.label, qbo: 'Court rentals' }, plan: { id: m.id, label: m.label, monthly: m.price, days: 0 }, price };
   return { program: null, plan: null, price };
@@ -150,7 +150,7 @@ async function overview(stripe) {
     if (sub.status === 'canceled' && sub.canceled_at && Date.now() / 1000 - sub.canceled_at > 120 * 86400) continue;
     const { program, plan, price } = planOf(sub); const m = sub.metadata || {}; const c = typeof sub.customer === 'object' ? sub.customer : { id: sub.customer };
     const end = S.periodEnd(sub); const nextDate = end ? CAL.dateOfUnixET(end) : null;
-    let nextCents = null; if (plan && nextDate && sub.status !== 'canceled' && !sub.cancel_at_period_end) nextCents = plan.every ? plan.monthly * 100 : CAL.firstChargeCents(plan.monthly * 100, nextDate, m.start);
+    let nextCents = null; if (plan && nextDate && sub.status !== 'canceled' && !sub.cancel_at_period_end) { const own = (price && price.unit_amount) || plan.monthly * 100; nextCents = plan.every ? own : CAL.firstChargeCents(own, nextDate, m.start); }   // the family's own price: a family on a replaced price keeps it
     const li = sub.latest_invoice && typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null;
     subs.push({ id: sub.id, session: m.session || null, needsReview: m.needs_review || null, status: sub.status, hold: m.hold === 'true', holdSince: m.hold_since || null, holdBy: m.hold_by || null, holdInvoice: m.hold_invoice || null, cancelAtPeriodEnd: !!sub.cancel_at_period_end, paused: !!sub.pause_collection, renewalWait: m.renewal_wait || '', renewalApproved: m.renewal_approved || '',
       player: m.player || '', playerDob: m.player_dob || '', parent: m.parent || '', parentPhone: m.parent_phone || '', program: program ? program.short : (m.program || '—'), programId: program ? program.id : m.program || '', plan: plan ? plan.label : (m.plan_label || (price ? '$' + price.unit_amount / 100 : '—')), days: (m.days || '').split(',').filter(Boolean), monthly: plan ? plan.monthly : price ? price.unit_amount / 100 : null, cycle: plan ? CAT.cycleWord(plan) : 'a month', test: !!(program && program.hidden), qbo: program ? program.qbo : '',
