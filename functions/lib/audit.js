@@ -13,7 +13,7 @@ const WORDS = {
   'request/approve': 'Approved a family request', 'request/done': 'Marked a family request done', credit: 'Added a make-up credit',
   capacity: 'Changed a class capacity', sibling: 'Changed a sibling discount', refund: 'Refunded a charge', resume: 'Resumed a plan', hold: 'Put a plan on hold',
   cancel: 'Canceled a plan', plan: 'Changed a plan', record: 'Recorded a payment', charge: 'Charged a card', 'custom-plan': 'Set a custom plan',
-  'enroll-link': 'Made an enrollment link', 'roster/remove': 'Removed a player record', 'catalog/sync': 'Synced the price catalog',
+  'enroll-link': 'Made an enrollment link', 'roster/remove': 'Removed a player record', 'catalog/sync': 'Synced the price catalog', 'prices/change': 'Changed a price',
   notices: 'Sent a parent notification', 'notices/cancel': 'Canceled a parent notification', 'notices/settings': 'Changed the notification settings',
   news: 'Posted parent news', 'news/remove': 'Removed a parent news post', announce: 'Sent an announcement', text: 'Sent a text to a family',
   'sms/send': 'Sent texts to families', 'sms/retry': 'Retried texts', 'sms/continue': 'Continued a text batch', 'sms/settings': 'Changed the text settings',

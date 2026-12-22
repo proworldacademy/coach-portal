@@ -59,6 +59,7 @@ const ROSTER = require('./lib/roster');
 const NOTIFY = require('./lib/notify');
 const DB = require('./lib/db');
 const SYNC = require('./lib/catalog-sync');
+const PRICEEDIT = require('./lib/priceedit');
 const SWITCH = require('./lib/switch');
 const REMOVE = require('./lib/remove');
 const FEED = require('./lib/feed');
@@ -170,6 +171,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
   const ctx = { db: DB.get(), mode: mode(key) };
   const log = (l) => logger.info('engine: ' + l);
   try {
+    await PRICEEDIT.load(ctx.db);   // the owners' price changes, laid over the catalog (Dec 22, 2026)
     if (route === 'GET /health') return send(res, 200, { ok: true, mode: mode(key), today: CAL.todayET(), rules: CAL.RULES.version });
     if (route === 'GET /catalog') return send(res, 200, Object.assign({ mode: mode(key), rules: { version: CAL.RULES.version, bill_day: CAL.RULES.bill_day, late: CAL.RULES.late_policy, terms: CAL.RULES.terms, breaks: CAL.RULES.breaks } }, CAT.publicCatalog(CAL.todayET())));
     // A parent signs in with six digits sent to their e-mail (lib/signin.js) — the sign-in that works inside the App Store app.
@@ -823,6 +825,14 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /admin/backup/drive/run') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await DRIVECOPY.run(ctx.db, { maxMs: 40000 })); }   // copy now (a short pass)
       if (route === 'POST /admin/backup') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, await BACKUP.run(log)); }                  // one now
       if (route === 'GET /admin/catalog') return send(res, 200, Object.assign({ mode: mode(key) }, await SYNC.checkCatalog(stripe)));
+      /* Programs & prices, step 2 (owner, Dec 22, 2026): the one-time prices an owner may change, and the change itself. */
+      if (route === 'GET /admin/prices') { if (!(who.owner || who.admin)) throw S.err(403, 'owner', 'The price list is for the owners.'); return send(res, 200, { canEdit: !!who.owner, items: PRICEEDIT.list(CAL.todayET()) }); }
+      if (route === 'POST /admin/prices/change') {
+        if (!who.owner) throw S.err(403, 'owner', 'Only an owner changes a price.');
+        const out = await PRICEEDIT.change(stripe, ctx.db, who, b);
+        logger.info('price changed', { by: who.email, lookup: out.lookup, was: out.was, price: out.price, same: !!out.same });
+        return send(res, 200, out);
+      }
       if (route === 'POST /admin/catalog/sync') {
         // Makes the Stripe account behind the key carry the catalog: start-month products, family-facing descriptions, the portal. Never prices.
         if (!who.owner) throw S.err(403, 'owner', 'Only an owner can change the Stripe catalog.');
@@ -1185,6 +1195,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
 });
 
 exports.dailyBilling = onSchedule({ schedule: '5 5 * * *', timeZone: CAL.TZ, region: REGION, secrets: [STRIPE_SECRET_KEY], retryCount: 2, timeoutSeconds: 540, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   const key = STRIPE_SECRET_KEY.value();
   const stripe = S.stripeFor(key);
   const ctx = { db: DB.get(), mode: mode(key) };
@@ -1220,10 +1231,12 @@ exports.dailyBilling = onSchedule({ schedule: '5 5 * * *', timeZone: CAL.TZ, reg
 /* 8:00 PM: the drop-in walk-ins of the day are charged to the card on file (owner, Dec 19, 2026). No retry by the scheduler: a run that
    failed half way is picked up by the next evening's run, which also looks at yesterday. */
 exports.walkinCharges = onSchedule({ schedule: `0 ${WALKPAY.AUTO.charge_hour || 20} * * *`, timeZone: CAL.TZ, region: REGION, secrets: [STRIPE_SECRET_KEY], retryCount: 0, timeoutSeconds: 300, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const key = STRIPE_SECRET_KEY.value(); const db = DB.get(); const out = await WALKPAY.chargeDue(db, walkDeps(db, S.stripeFor(key)), CAL.todayET()); logger.info('walk-in charges', { looked: out.looked, charged: out.charged, failed: out.failed, skipped: out.skipped, cents: out.cents, off: !!out.off }); }
   catch (e) { logger.error('walkinCharges failed', { message: e.message }); }
 });
 exports.nightlyBackup = onSchedule({ schedule: '40 4 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 2, timeoutSeconds: 300, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const out = await BACKUP.run((l) => logger.info('backup: ' + l)); logger.info('nightlyBackup started', out); }
   catch (e) { logger.error('nightlyBackup failed', { message: e.message }); await backupAlarm('The nightly copy of the database did not start: ' + e.message); throw e; }
   try { const a = await BACKUP.accounts((l) => logger.info('backup: ' + l)); logger.info('nightlyBackup accounts', a); }
@@ -1239,12 +1252,14 @@ async function backupAlarm(text) {
 }
 /* 05:00 ET: the Stripe copy (lib/stripeexport.js). Read only at Stripe. */
 exports.backupStripe = onSchedule({ schedule: '0 5 * * *', timeZone: CAL.TZ, region: REGION, secrets: [STRIPE_SECRET_KEY], retryCount: 1, timeoutSeconds: 540, memory: '1GiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const X = require('./lib/stripeexport'); const out = await X.run(S.stripeFor(STRIPE_SECRET_KEY.value()), {}); const gone = await X.prune({}); logger.info('backupStripe', Object.assign({ pruned: gone }, out)); }
   catch (e) { logger.error('backupStripe failed', { message: e.message }); await backupAlarm('The nightly copy of Stripe (catalog, customers) failed: ' + e.message); }
 });
 /* 05:30 ET, after the export has finished: the copy into the owners' Google Drive folder (lib/drivecopy.js). Does nothing until an
    owner has connected the folder. It also checks that last night's database copy really finished. */
 exports.backupToDrive = onSchedule({ schedule: '30 5 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 540, memory: '1GiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   const db = DB.get();
   try { const st = await BACKUP.state(db); const dbPart = st.parts.find((p) => p.id === 'database'); if (dbPart && dbPart.late) await backupAlarm('Last night\'s copy of the database is missing or did not finish.'); } catch (e) { logger.error('backup state failed', { message: e.message }); }
   try { const out = await DRIVECOPY.run(db, { maxMs: 480000 }); logger.info('backupToDrive', out); }
@@ -1253,6 +1268,7 @@ exports.backupToDrive = onSchedule({ schedule: '30 5 * * *', timeZone: CAL.TZ, r
 
 /* Every ten minutes (Nov 22, 2026): the parent notifications that were given a time, the reminder the evening before an event, the camp reminders that go by themselves, and the texts still in the queue. */
 exports.parentNotices = onSchedule({ schedule: '*/10 * * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 180, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const out = await NOTICES.tick(DB.get()); if (out.sent || out.reminders || out.camps || out.texts || out.error) logger.info('parentNotices', out); }
   catch (e) { logger.error('parentNotices failed', { message: e.message }); }
   /* R-050: a report a coach sent to the parents since the last look (lib/reportnotice.js): the bell line and a push, once, under the
@@ -1271,30 +1287,36 @@ exports.parentNotices = onSchedule({ schedule: '*/10 * * * *', timeZone: CAL.TZ,
 /* Private-lesson reminders: the evening before and one hour before, to the family (opted in) and the coach (lib/lessons.js). */
 // the weekly contact tracker: JustCall's texts and calls become the week's ticks (every two hours, 7 AM to 9 PM Delray Beach time)
 exports.contactSync = onSchedule({ schedule: '17 7-21/2 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 300, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const out = await CONTACTS.sync(DB.get(), { log: (l) => logger.info(l) }); logger.info('contactSync', out); }
   catch (e) { logger.error('contactSync failed', { message: e.message }); }
 });
 // every 15 minutes: a family who has waited past the owners' line (off until an owner sets the two numbers on the Dashboard card). In the app only: never a text or an e-mail.
 exports.waitingAlert = onSchedule({ schedule: '*/15 * * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const db = DB.get(); const out = await require('./lib/waiting').alert(db, { tell: async (text, title) => { const emails = await ownerEmails(db); for (const e of emails) { try { await TEAM.direct(db, e, text); } catch (err) { /* next */ } } try { if (emails.length) await PUSH.send(db, emails, { title, body: String(text).slice(0, 180), url: '/#waiting', tag: 'waiting' }); } catch (err) { /* no phone on */ } } }); if (out.on) logger.info('waitingAlert', out); }
   catch (e) { logger.error('waitingAlert failed', { message: e.message }); }
 });
 // 8:40 every evening: the AI reads the day's chats between parents and coaches and tells the director about an unhappy and a very happy family (owner, Dec 20, 2026)
 exports.chatMood = onSchedule({ schedule: '40 20 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 300, memory: '512MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const db = DB.get(); const out = await require('./lib/chatmood').run(db, { tell: (email, text) => TEAM.direct(db, email, text), tellDesk: (text) => NOTIFY.slack(db, 'desk', '*Family mood* — from the chats', [text]) }); logger.info('chatMood', { read: out.read, unhappy: out.unhappy, veryHappy: out.veryHappy, told: out.told }); }
   catch (e) { logger.error('chatMood failed', { message: e.message }); }
 });
 // 7:05 every morning: a late make-up request no director answered overnight goes to Admin (owners, Dec 20, 2026)
 exports.makeupOvernight = onSchedule({ schedule: '5 7 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const out = await require('./lib/makeupreq').overnight(DB.get(), mkrDeps(DB.get())); logger.info('makeupOvernight', out); }
   catch (e) { logger.error('makeupOvernight failed', { message: e.message }); }
 });
 // Friday late morning: each coach hears on Slack which families still have not heard from them this week; the coaches' channel gets the roll-up
 exports.contactNudge = onSchedule({ schedule: '31 11 * * 5', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const out = await CONTACTS.nudge(DB.get()); logger.info('contactNudge', out); }
   catch (e) { logger.error('contactNudge failed', { message: e.message }); }
 });
 exports.lessonReminders = onSchedule({ schedule: '*/15 * * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const out = await LESSONS.remind(DB.get(), Date.now(), (l) => logger.info('reminder: ' + l)); if (out.sent || out.errors.length) logger.info('lessonReminders', out); }
   catch (e) { logger.error('lessonReminders failed', { message: e.message }); }
   // privates booked by a family and not yet marked Received by the coach (Nov 19, 2026): the coach again, then the coach's director
@@ -1307,6 +1329,7 @@ exports.lessonReminders = onSchedule({ schedule: '*/15 * * * *', timeZone: CAL.T
 /* Every 5 minutes in the training day (R-016, Dec 17, 2026): a roster not marked 20 minutes after the start. The coaches of the session
    are reminded once (Team message, Slack or text, the same way as a private) and their phone buzzes. Admin gets one summary at 8:00 PM. */
 exports.rosterAlerts = onSchedule({ schedule: '*/5 6-21 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const db = DB.get(); const out = await ATTEND.sweep(db, Date.now(), {
       tellCoach: async (name, text) => { const h = await LESSONS.tellCoach(db, name, text); try { const em = await ATTEND.staffEmailFor(db, name); if (em) await PUSH.send(db, [em], { title: 'Attendance not marked', body: text, url: '/portal#/calendar', tag: 'roster-alert' }); } catch (e) { /* no phone on */ } return h; },
       tellDesk: async () => {} });
@@ -1322,11 +1345,13 @@ exports.rosterAlerts = onSchedule({ schedule: '*/5 6-21 * * *', timeZone: CAL.TZ
 });
 /* Every night at 2:10 (Nov 20, 2026): the academy's courts for the next seven days, when an owner has switched the nightly plan on. */
 exports.courtPlanNightly = onSchedule({ schedule: '10 2 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 300, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const out = await SCHED.nightly(DB.get(), (l) => logger.info(l)); if (out.ran) logger.info('courtPlanNightly', out); }
   catch (e) { logger.error('courtPlanNightly failed', { message: e.message }); }
 });
 /* Monday 8:10 (Nov 22, 2026): one line to the owners about what families asked the assistants last week. The review itself is on the Dashboard. */
 exports.aiWeeklyReview = onSchedule({ schedule: '10 8 * * 1', timeZone: CAL.TZ, region: REGION, retryCount: 1, timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const db = DB.get(); const r = await BRAIN.review(db); if (!r.total && !r.unansweredAll) return; const text = BRAIN.headline(r); const emails = await ownerEmails(db);
     for (const e of emails) { try { await TEAM.direct(db, e, text); } catch (err) { /* next */ } }
     try { if (emails.length) await PUSH.send(db, emails, { title: 'AI weekly review', body: text.slice(0, 180), url: '/#ai-review', tag: 'ai-review' }); } catch (err) { /* no phone on */ }

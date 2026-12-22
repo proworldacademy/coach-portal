@@ -35,6 +35,19 @@
 @media(max-width:860px){.pp-grid{grid-template-columns:1fr}.pp-card h3{font-size:22px}}
 .pp-x{overflow-x:auto}
 .pp-x table{min-width:420px}
+.pp-ed{padding:16px 18px}
+.pp-ed input[type=search]{width:100%;max-width:420px;font:inherit;font-size:15px;padding:10px 12px;border:1.5px solid #0A0A0A;border-radius:12px;background:#fff;margin:6px 0 10px}
+.pp-el{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px 12px;align-items:center;padding:9px 2px;border-top:1px solid rgba(0,0,0,.08);font-size:14px}
+.pp-el small{display:block;color:var(--muted);font-size:12px}
+.pp-el b.p{white-space:nowrap}
+.pp-el .in{display:flex;gap:6px;align-items:center;grid-column:1/-1;flex-wrap:wrap}
+.pp-el .in input{width:120px;font:inherit;font-size:15px;padding:8px 10px;border:1.5px solid #0A0A0A;border-radius:10px}
+.pp-el .was{color:var(--muted);font-size:12px;white-space:nowrap}
+.pp-b{font:inherit;font-size:12.5px;font-weight:700;padding:7px 12px;border-radius:999px;border:1.5px solid #0A0A0A;background:#fff;color:#0A0A0A;cursor:pointer}
+.pp-b.go{background:linear-gradient(90deg,#F59AC9,#F6BE7C)}
+.pp-b[disabled]{opacity:.5;cursor:default}
+.pp-msg{font-size:13px;margin:8px 0 0;font-weight:700}
+@media(max-width:560px){.pp-el{grid-template-columns:minmax(0,1fr) auto}.pp-el .act{grid-column:1/-1}}
 </style>
 </head>
 <body class="skin-family">
@@ -48,8 +61,17 @@
     </div>
   </section>
   <section class="sec">
-    <p class="pp-note"><b>The app is the source.</b> What is on this page is what a family is charged. Stripe follows it (Admin → Players &amp; billing → Sync catalog) and the website has to match it. This page is for reading: to change a price today, tell Claude; changing it from this page is the next step.</p>
+    <p class="pp-note"><b>The app is the source.</b> What is on this page is what a family is charged. Stripe follows it (Admin → Players &amp; billing → Sync catalog) and the website has to match it. Owners can change the prices paid once (a week, a pack, a single session, the semester, a camp, a lesson package) right below. Monthly plans, private-lesson rates and courts are not changed from here yet.</p>
     <div class="pp-jump" id="jump"></div>
+  </section>
+  <section class="sec" id="edit" hidden>
+    <div class="sec-h"><h2>Change a price</h2><small>owners only · prices paid once</small></div>
+    <div class="card pp-ed">
+      <p class="pp-note" style="margin:0 0 6px">The new price is what the <b>next</b> family pays, on the sign-up page and in the app, as soon as you save. What a family already paid does not change. Every change is logged with your name.</p>
+      <input type="search" id="ed-q" placeholder="Find a price: flex, drop-in, semester, camp…" aria-label="Find a price">
+      <div id="ed-list"></div>
+      <p class="pp-msg" id="ed-msg" role="status" aria-live="polite"></p>
+    </div>
   </section>
   <div id="out"><section class="sec"><p class="hint">Loading the catalog…</p></section></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -96,7 +118,44 @@
     $("out").innerHTML = parts.join("");
     $("jump").innerHTML = jump.map((j) => '<a href="#' + j[0] + '">' + esc(j[1]) + "</a>").join("");
   }
+  /* step 2 (owner, Dec 22, 2026): an owner changes a one-time price here; the engine does the work (GET /api/admin/prices, POST /api/admin/prices/change) */
+  let ED = { items: [], open: "", armed: "", busy: false, q: "" };
+  async function api(path, body) {
+    const ctx = window.PWAuth.ctx; const u = (ctx && ctx.user) || (window.PWAuth.auth() && window.PWAuth.auth().currentUser); if (!u) throw new Error("Sign in again.");
+    const token = await u.getIdToken();
+    const r = await fetch(path, { method: body ? "POST" : "GET", headers: Object.assign({ Authorization: "Bearer " + token }, body ? { "Content-Type": "application/json" } : {}), body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+    const j = await r.json().catch(() => ({ error: "bad", message: "No answer from the engine (" + r.status + ")." }));
+    if (!r.ok || j.error) throw new Error(j.message || "That did not go through."); return j;
+  }
+  const loadCat = () => fetch("/api/catalog", { cache: "no-store" }).then((r) => r.json()).then(paint);
+  function edPaint() {
+    const q = ED.q.trim().toLowerCase(); const rows = ED.items.filter((x) => !q || (x.group + " " + x.label).toLowerCase().includes(q));
+    $("ed-list").innerHTML = rows.length ? rows.map((x) => {
+      const open = ED.open === x.lookup;
+      return '<div class="pp-el"><div><b>' + esc(x.label) + "</b><small>" + esc(x.group) + (x.changed ? " · changed from " + esc(usd(x.changed.was == null ? x.base : x.changed.was)) + (x.changed.by ? " by " + esc(String(x.changed.by).split("@")[0]) : "") : "") + '</small></div><b class="p">' + esc(usd(x.price)) + ' <span class="was">' + esc(x.per) + '</span></b><span class="act">' + (open ? "" : '<button type="button" class="pp-b" data-ed="' + esc(x.lookup) + '">Change</button>') + "</span>" +
+        (open ? '<div class="in"><label for="ed-v">New price $</label><input id="ed-v" inputmode="decimal" autocomplete="off" value="' + esc(String(x.price)) + '"><button type="button" class="pp-b go" data-ed-save="' + esc(x.lookup) + '"' + (ED.busy ? " disabled" : "") + ">" + (ED.busy ? "Saving…" : ED.armed === x.lookup ? "Sure? Tap again to save" : "Save") + '</button><button type="button" class="pp-b" data-ed-x' + (ED.busy ? " disabled" : "") + ">Cancel</button></div>" : "") + "</div>";
+    }).join("") : '<p class="hint">No price matches.</p>';
+  }
+  function edStart(d) {
+    ED.items = d.items || []; if (!d.canEdit) return;
+    $("edit").hidden = false; edPaint();
+    $("ed-q").addEventListener("input", (e) => { ED.q = e.target.value; ED.open = ""; ED.armed = ""; edPaint(); });
+    $("ed-list").addEventListener("click", async (e) => {
+      const a = e.target.closest("[data-ed]"), sv = e.target.closest("[data-ed-save]"), x = e.target.closest("[data-ed-x]");
+      if (a) { ED.open = a.getAttribute("data-ed"); ED.armed = ""; $("ed-msg").textContent = ""; edPaint(); const i = $("ed-v"); if (i) { i.focus(); i.select(); } return; }
+      if (x) { ED.open = ""; ED.armed = ""; edPaint(); return; }
+      if (!sv || ED.busy) return;
+      const lookup = sv.getAttribute("data-ed-save"); const it = ED.items.find((y) => y.lookup === lookup); const v = Number(String($("ed-v").value).replace(/[$,\s]/g, ""));
+      if (!(v >= 1) || v > 50000) { $("ed-msg").textContent = "Type the new price in dollars, like 1150."; return; }
+      if (v === it.price) { $("ed-msg").textContent = "That is the price already."; return; }
+      if (ED.armed !== lookup) { ED.armed = lookup; const keep = $("ed-v").value; edPaint(); $("ed-v").value = keep; $("ed-msg").textContent = it.group + " · " + it.label + ": " + usd(it.price) + " becomes " + usd(v) + " for the next family. Tap again to save."; return; }
+      ED.busy = true; const keep = $("ed-v").value; edPaint(); $("ed-v").value = keep;
+      try { const o = await api("/api/admin/prices/change", { lookup, price: v }); const d2 = await api("/api/admin/prices"); ED.items = d2.items || []; ED.open = ""; ED.armed = ""; ED.busy = false; edPaint(); $("ed-msg").textContent = "Saved: " + (o.label || it.label) + " is now " + usd(o.price) + " (was " + usd(o.was) + ")."; loadCat(); }
+      catch (err) { ED.busy = false; ED.armed = ""; edPaint(); $("ed-msg").textContent = "Not saved: " + err.message; }
+    });
+  }
   window.PWAuth.start({ need: "prices" }).then(() => {
+    api("/api/admin/prices").then(edStart).catch(() => {});
     fetch("/api/catalog").then((r) => r.json()).then(paint).catch((e) => { $("out").innerHTML = '<section class="sec"><p class="hint">Could not load the catalog (' + esc(e.message) + "). Reload the page.</p></section>"; });
   });
 })();
