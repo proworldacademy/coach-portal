@@ -529,7 +529,7 @@ test('walk-in, three choices (owners, Dec 20): Guest and Try-out are free, Try-o
 
 test('Rain out (owners, Dec 20): a button on the coach\'s class, "make-up" and never "credit", the session carries the call', async () => {
   const portal = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
-  for (const s of ['data-ros="rain"', 'data-ros="rain-yes"', "api('rain/call', { date: ROS.data.date, key: R.key, outcome: 'under' })", 'do not tap it']) assert.ok(portal.includes(s), s);
+  for (const s of ['data-ros="rain"', 'data-ros="rain-yes"', "api('rain/call', { date: ROS.data.date, key: R.key, outcome: 'under', coach: { mode: R.mode, hours: Number(R.hours) || 0 } })", 'do not tap it']) assert.ok(portal.includes(s), s);
   const i = portal.indexOf('function rosRain('); const body = portal.slice(i, portal.indexOf('function rosWalkForm(', i)); assert.ok(!/credit(?!s \|\| 0|s === 1)/i.test(body.replace(/x\.rain\.credits/g, '')), 'the coach never reads "credit"');
   const sched = fs.readFileSync(path.join(__dirname, '..', 'lib', 'schedule.js'), 'utf8'); const j = sched.indexOf('async function rainCall'); const rc = sched.slice(j, sched.indexOf('\n}\n', j));
   assert.ok(!/make-up credit/.test(rc)); assert.ok(rc.includes('if (daysA(p) >= 5) { everyDay++; continue; }'));
@@ -1099,4 +1099,38 @@ test('F-165, Home (Dec 22, 2026): the coach Home Today block follows the same br
   const pt = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8');
   for (const s of ["off = ROS.data && ROS.data.date === iso && ROS.data.off ? String(ROS.data.off) : ''", "(!off || /camp/i.test(String(b.label || '')))", "if (!ROS.data && !ROS.busy && !ROS.err) rosLoad();", "else if (S.route.view === 'home' && o && o.off) softRender();"]) assert.ok(pt.includes(s), s);
   const ATT = require('../lib/attend'); const SCH = require('../lib/schedule'); assert.ok(SCH.dayOff('2026-12-22') && /no program sessions/.test(SCH.dayOff('2026-12-22').note)); assert.equal(typeof ATT, 'object');
+});
+
+test('Payroll step 4 and R-020: coach hours come from the posted court sheet, else the calendar, and the rain call cuts them', async () => {
+  const CH = require('../lib/coachhours'); const P2 = require('../lib/payroll2'); const TS = require('../lib/timesheet'); const PP = require('../lib/payprofile'); const SCH = require('../lib/schedule'); require('../lib/coachcal')._reset();
+  P2._today(() => '2026-11-20'); TS._today(() => '2026-11-20'); const own = { owner: true, email: 'owner@x.com', name: 'Olive Owner', role: 'owner' };
+  assert.deepEqual(CH.subtract([[9, 12]], [[10, 11]]), [[9, 10], [11, 12]]); assert.deepEqual(CH.subtract([[9, 12]], [[8, 13]]), []);
+  assert.deepEqual(CH.rainCut({ start: 9, end: 12, coach: { mode: 'partial', hours: 1 } }), [10, 12]); assert.deepEqual(CH.rainCut({ start: 9, end: 12, coach: { mode: 'zero' } }), [9, 12]);
+  assert.equal(CH.rainCut({ start: 9, end: 12, coach: { mode: 'full' } }), null); assert.equal(CH.rainCut({ start: 9, end: 12 }), null, 'an older rain call pays the full session');
+  const db = fakeDb({
+    'players/p1': { name: 'Ada One', status: 'active', group: 'ft', coach: 'Quinn', enroll: { programName: 'Full Time', time: '9:00 AM - 12:00 PM', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } },
+    'players/p2': { name: 'Ben Two', status: 'active', group: 'as', coach: 'Nora', enroll: { programName: 'Afterschool', time: '4:00 PM - 7:00 PM', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] } },
+    'staff/quinn@x.com': { name: 'Quinn Vega', active: true, role: 'coach' }, 'staff/nora@x.com': { name: 'Nora Net', active: true, role: 'coach' },
+    'backend/state': { attendance: {
+      '2026-11-17|ft2': { date: '2026-11-17', sid: 'ft2', coaches: ['Nora'], posted: '12:05 PM' },                       // Tuesday: Nora covered the morning; Quinn is not on the sheet
+      '2026-11-17|as': { date: '2026-11-17', sid: 'as', coaches: ['Nora', 'Quinn'], posted: '7:05 PM' },                  // and both did the afternoon
+      '2026-11-18|ft2': { date: '2026-11-18', sid: 'ft2', coaches: ['Quinn'], posted: null } } },                         // Wednesday: not posted, so the calendar is used
+    'rainCalls/2026-11-19_x': { date: '2026-11-19', key: 'x', start: 9, end: 12, outcome: 'under', coach: { mode: 'partial', hours: 1 } },   // Thursday: rain after one hour
+    'rainCalls/2026-11-20_x': { date: '2026-11-20', key: 'x', start: 9, end: 12, outcome: 'before', coach: { mode: 'zero', hours: 0 } },      // Friday: rained out, no hours
+  });
+  await PP.save(db, own, { profile: { key: 'quinn', name: 'Quinn Vega', email: 'quinn@x.com', payType: 'hourly', hourly: [{ position: 'fullday', rate: 20 }, { position: 'afterschool', rate: 30 }], payout: { method: 'ach', qbAccount: '5010' } } });
+  await PP.save(db, own, { profile: { key: 'nora', name: 'Nora Net', email: 'nora@x.com', payType: 'hourly', hourly: [{ position: 'fullday', rate: 20 }, { position: 'afterschool', rate: 30 }], payout: { method: 'ach', qbAccount: '5010' } } });
+  const d = await P2.period(db, own, { from: '2026-11-16', to: '2026-11-30' }); const q = d.rows.find((r) => r.key === 'quinn'), n = d.rows.find((r) => r.key === 'nora');
+  /* Quinn: Mon 3 h (calendar) + Tue 0 morning (not on the posted sheet) and 3 h afternoon (sheet) + Wed 3 h (calendar) + Thu 1 h (rain) + Fri 0 (rainout) */
+  const cls = (r, c) => (r.lines.find((l) => l.cls === c) || { hours: 0 }).hours;
+  assert.equal(cls(q, 'Full Day'), 3 + 0 + 3 + 1 + 0); assert.equal(cls(q, 'Afterschool'), 3); assert.equal(q.toPay, 7 * 20 + 3 * 30); assert.equal(q.hoursFrom, 'court sheets and calendar');
+  /* Nora: her calendar is 4 to 7 PM every day; on Tuesday the sheets say morning 2.5 h and afternoon 3 h */
+  assert.equal(cls(n, 'Full Day'), 2.5); assert.equal(cls(n, 'Afterschool'), 3 * 5); assert.equal(n.toPay, 2.5 * 20 + 15 * 30);
+  /* the timesheet offers the same ranges to confirm */
+  const v = await TS.view(db, { email: 'quinn@x.com', name: 'Quinn Vega', role: 'coach' }, { from: '2026-11-16', to: '2026-11-30' });
+  assert.deepEqual(v.suggest.map((s) => [s.date.slice(8), s.position, s.start, s.end, s.from]), [['16', 'fullday', 9, 12, 'calendar'], ['17', 'afterschool', 16, 19, 'sheet'], ['18', 'fullday', 9, 12, 'calendar'], ['19', 'fullday', 9, 10, 'calendar']]);
+  /* the rain call itself: part of the shift must be shorter than the session; the choice is kept on the call */
+  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'schedule.js'), 'utf8'); assert.ok(src.includes("coach: cm ? { mode: cm, hours: cm === 'partial' ? ch : cm === 'zero' ? 0 : len } : null });") && src.includes('Part of the shift is more than 0 and less than'));
+  const pt = fs.readFileSync(path.join(__dirname, '..', '..', 'portal', 'index.html'), 'utf8'); for (const s of ['data-ros="rain-mode"', 'Rainout · 0 h', "coach: { mode: R.mode, hours: Number(R.hours) || 0 }"]) assert.ok(pt.includes(s), s);
+  void SCH; P2._today(); TS._today();
 });

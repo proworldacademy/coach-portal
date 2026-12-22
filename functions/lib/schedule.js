@@ -352,12 +352,15 @@ async function rainSessions(db, date) {
   const roster = (await CC.roster(db)).map((p) => { const en = p.enroll || {}; if ((en.pbp && en.pbp.time) || en.time || !en.program) return p; const pr = CAT.program(en.program); return pr && pr.time ? Object.assign({}, p, { enroll: Object.assign({}, en, { time: norm(pr.time), programName: en.programName || pr.short }) }) : p; });
   const list = sessionsOn(roster, date).map((x) => ({ key: `${x.start}-${x.end}-${x.raw || x.label}`.replace(/[^A-Za-z0-9.-]/g, '_'), label: x.label, from: fmtT(x.start), to: fmtT(x.end), start: x.start, end: x.end, n: x.n, players: x.players }));
   let calls = []; try { calls = (await db.collection('rainCalls').where('date', '==', date).get()).docs.map((d) => d.data() || {}); } catch (e) { calls = []; }
-  return { date, sessions: list.map((x) => { const c = calls.find((k) => k.key === x.key); return { key: x.key, label: x.label, from: x.from, to: x.to, n: x.n, called: c ? { outcome: c.outcome, words: RAIN_OUT[c.outcome] || '', by: c.byName || '', at: c.at, credits: c.credits || 0, everyDay: c.everyDay || 0 } : null }; }), _full: list };
+  return { date, sessions: list.map((x) => { const c = calls.find((k) => k.key === x.key); return { key: x.key, label: x.label, from: x.from, to: x.to, n: x.n, called: c ? { outcome: c.outcome, words: RAIN_OUT[c.outcome] || '', by: c.byName || '', at: c.at, credits: c.credits || 0, everyDay: c.everyDay || 0, coach: c.coach || null } : null, hours: x.end - x.start }; }), _full: list };
 }
 async function rainCall(db, who, body, deps) {
   const FAMILY = require('./family'); const out = RAIN_OUT[body.outcome] ? body.outcome : ''; if (!out) throw S.err(400, 'outcome', 'Say what happened: canceled before start, under half played, or half or more played.');
   const r = await rainSessions(db, body.date); const ses = r._full.find((x) => x.key === String(body.key || '')); if (!ses) throw S.err(404, 'session', 'That session is not on today\'s schedule.');
   if (r.date > CAL.todayET()) throw S.err(400, 'date', 'A rain call is made on the day.');
+  /* R-020, step 2 (Dec 22, 2026): the same call says what the coaches worked, so their pay follows the call: the full shift, part of it, or nothing. */
+  const cm = body.coach && ['full', 'partial', 'zero'].includes(body.coach.mode) ? body.coach.mode : ''; const len = Number(ses.end) - Number(ses.start); const ch = cm === 'partial' ? Math.round(Number(body.coach.hours) * 4) / 4 : 0;
+  if (cm === 'partial' && !(ch > 0 && ch < len)) throw S.err(400, 'hours', `Part of the shift is more than 0 and less than ${len} hours. Pick the full shift or a rain out with no hours.`);
   const ref = db.doc(`rainCalls/${r.date}_${ses.key}`); const had = await ref.get(); if (had.exists) throw S.err(409, 'called', `This session already has a rain call: ${RAIN_OUT[(had.data() || {}).outcome] || ''}.`);
   let marks = []; try { marks = (await db.collection('familyDays').where('date', '==', r.date).get()).docs.map((d) => d.data() || {}); } catch (e) { marks = []; }
   const away = new Set(marks.filter((m) => m.kind === 'away').map((m) => m.player)); const booked = ses.players.filter((p) => !away.has(p.id));
@@ -376,9 +379,9 @@ async function rainCall(db, who, body, deps) {
     const said = `Rain: today's ${ses.from} session was ${out === 'before' ? 'canceled' : 'cut short'}. ${short} got 1 make-up session, use by ${until}.`;
     const e = mail.get(p.id) || ''; if (e && deps && deps.tellFamily) { try { await deps.tellFamily(e, { subject: `ProWorld: rain, ${short} got a make-up session`, text: `${said}\n\nOpen the app and tap Book now to pick the session.\n\nProWorld Academy`, push: { title: 'Rain: 1 make-up session', body: said, url: '/family', tag: 'rain-' + p.id } }); told++; } catch (err) { /* the next one */ } }
   }
-  await ref.set({ date: r.date, key: ses.key, label: ses.label, from: ses.from, to: ses.to, outcome: out, by: who.email, byName: who.name || who.email, at: CLOCK(), booked: booked.length, credits: given.length, everyDay, players: given });
+  await ref.set({ date: r.date, key: ses.key, label: ses.label, from: ses.from, to: ses.to, outcome: out, by: who.email, byName: who.name || who.email, at: CLOCK(), booked: booked.length, credits: given.length, everyDay, players: given, start: Number(ses.start), end: Number(ses.end), coach: cm ? { mode: cm, hours: cm === 'partial' ? ch : cm === 'zero' ? 0 : len } : null });
   try { if (deps && deps.tellDesk) await deps.tellDesk(`Rain out by ${who.name || who.email}: ${ses.label} ${ses.from}, ${RAIN_OUT[out].toLowerCase()}. ${given.length} make-up session${given.length === 1 ? '' : 's'} given, ${told} famil${told === 1 ? 'y' : 'ies'} told.${everyDay ? ` ${everyDay} player${everyDay === 1 ? ' trains' : 's train'} 5 days a week: no make-up.` : ''}`); } catch (e) { /* nicety */ }
-  return { ok: true, outcome: out, words: RAIN_OUT[out], booked: booked.length, credits: given.length, makeups: given.length, everyDay, told };
+  return { ok: true, outcome: out, words: RAIN_OUT[out], booked: booked.length, credits: given.length, makeups: given.length, everyDay, told, coach: cm ? { mode: cm, hours: cm === 'partial' ? ch : cm === 'zero' ? 0 : len } : null };
 }
 
 /* ── the academy's courts, worked out from who is enrolled ── */

@@ -19,6 +19,7 @@ const S = require('./stripe');
 const CAL = require('./calendar');
 const CC = require('./coachcal');
 const PP = require('./payprofile');
+const CH = require('./coachhours');
 const { fold, isDate, DOW3 } = CC;
 
 let CLOCK = () => Date.now();
@@ -86,6 +87,7 @@ async function build(db, from, to) {
   /* timesheets (step 3): approved shifts not yet paid, of this period, plus late ones carried over from a period already marked paid */
   const shifts = []; try { (await db.collection('shifts').where('date', '>=', CAL.addDays(monthFrom, -70)).get()).docs.forEach((d) => { const x = d.data() || {}; if (x.date <= to && !x.paidIn && x.status !== 'rejected') shifts.push(Object.assign({ id: d.id }, x)); }); } catch (e) { /* none */ }
   const shiftIds = [];
+  const hoursCtx = await CH.load(db, CAL.addDays(monthFrom, -1), to);   // the posted court sheets and the rain calls of the period (step 4)
   const ctx = { today, state, family, byId, checkins };
   /* everybody: the coaches on the calendar, and every saved profile */
   const people = new Map(); let coaches = []; try { coaches = await CC.coaches(db); } catch (e) { coaches = []; }
@@ -105,8 +107,9 @@ async function build(db, from, to) {
     sh.filter((x) => x.status === 'approved').forEach((x) => { const h = Number(x.hours) || 0; if (!h) return; hours += h; const l = L(cls(x.position)); l.hours = r2(l.hours + h); shiftIds.push(x.id); if (x.carry === true && x.date < f && !l.notes.includes('Includes late shifts from an earlier period')) l.notes.push('Includes late shifts from an earlier period');
       if (p && p.payType === 'hourly') { const rate = (p.hourly.find((y) => y.position === x.position) || p.hourly[0] || {}).rate; if (rate > 0) l.base = r2(l.base + h * rate); else if (!missing.includes('hourly rate')) missing.push('hourly rate'); } });
     /* academy hours, by position; hours after today are what is scheduled and are not paid yet */
-    if (w.coach && !tsMode) { const cal = await CC.calDoc(db, w.key); const by = {};
-      days.forEach((d) => { const sp = academySplit(players, w.key, cal, d); Object.keys(sp).forEach((g) => { if (d > today) ahead += sp[g]; else by[g] = (by[g] || 0) + sp[g]; }); });
+    let fromSheet = 0;
+    if (w.coach && !tsMode) { const cal = await CC.calDoc(db, w.key); const by = {}; const mineP = players.filter((q) => [q.coach, q.coach2, q.coach3].some((c) => c && CC.sameCoach(w.key, c)));
+      days.forEach((d) => { CH.dayRanges(hoursCtx, mineP, w.key, cal, d).forEach((x) => { const h = x.end - x.start; if (d > today) ahead += h; else { by[x.position] = (by[x.position] || 0) + h; if (x.from === 'sheet') fromSheet += h; } }); });
       Object.keys(by).forEach((g) => { const h = Number(by[g]) || 0; if (!(h > 0)) return; hours += h; const l = L(cls(g)); l.hours += h;   /* F-164: hours are rounded once, at the end, as in the old table (rounding each class first gave 581.76 for 581.75) */
         if (p && p.payType === 'hourly') { const rate = (p.hourly.find((x) => x.position === g) || p.hourly[0] || {}).rate; if (rate > 0) l.base = r2(l.base + h * rate); else if (!missing.includes('hourly rate')) missing.push('hourly rate'); } }); }
     /* salary: the lines of the profile for a half month; twice that for a whole month */
@@ -132,7 +135,7 @@ async function build(db, from, to) {
     const status = excluded ? 'excluded' : wait ? 'month-end' : (worked || total) && (missing.some((m) => /rate|rule|profile|salary/.test(m)) || (worked && !total && !(p && p.payType === 'salary'))) ? 'missing' : total > 0 ? 'ready' : 'zero';
     if (!p && !worked) continue;                                                              // somebody with no profile and nothing in the period is not on the sheet
     hours = r2(hours);
-    rows.push({ key: w.key, name: w.name, status, missing, excluded, pendingShifts, hoursFrom: hours ? (tsMode ? 'timesheet' : 'calendar') : '', payType: p ? p.payType : '', cadence: p ? p.cadence : '', hours: r2(hours), aheadHours: r2(ahead), privates: counted.length, privateHours: privHours, booked: lessons.filter((l) => l.state === 'booked').length, rain: lessons.filter((l) => l.state === 'rain').length, unconfirmed: counted.filter((l) => l.state === 'unconfirmed').length,
+    rows.push({ key: w.key, name: w.name, status, missing, excluded, pendingShifts, hoursFrom: hours ? (tsMode ? 'timesheet' : fromSheet >= hours - 0.01 ? 'court sheets' : fromSheet > 0 ? 'court sheets and calendar' : 'calendar') : '', payType: p ? p.payType : '', cadence: p ? p.cadence : '', hours: r2(hours), aheadHours: r2(ahead), privates: counted.length, privateHours: privHours, booked: lessons.filter((l) => l.state === 'booked').length, rain: lessons.filter((l) => l.state === 'rain').length, unconfirmed: counted.filter((l) => l.state === 'unconfirmed').length,
       owedBack, lines, total, toPay: excluded ? 0 : total, via: '', pass: null, payout: p ? { method: p.payout.method, payee: p.payout.payee || p.name || w.name, qbAccount: p.payout.qbAccount, passThrough: p.payout.passThrough, passRate: p.payout.passRate } : { method: '', payee: w.name, qbAccount: '', passThrough: '', passRate: 0 },
       lessons: lessons.map((l) => ({ date: l.date, start: l.start, minutes: l.minutes, player: l.player, pid: l.pid, price: l.price, kind: l.kind, tier: l.tier, comped: l.comped, paid: l.paid, state: l.state, pay: l.pay || 0, owedBack: l.owedBack || 0, why: l.why || '' })) });
   }

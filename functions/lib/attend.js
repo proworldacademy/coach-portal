@@ -57,7 +57,7 @@ async function build(db, who, date) {
       return Object.assign({ id: p.id, name: p.name, mine: mineIs(byId.get(p.id)), away: !!a, note: a ? 'Not coming (told the academy)' : p.extra || '', mark: m ? m.mark : '', by: m ? m.byName || '' : '' }, p.walkin ? { walkin: p.walkin } : {}); })
       .sort((x, y) => x.name.localeCompare(y.name));
     const rc = (r.sessions.find((k) => k.key === s.key) || {}).called || null;
-    return { key: s.key, label: s.label, from: s.from, to: s.to, start: s.start, rain: rc, players: rows, marked: rows.filter((x) => x.mark).length, expected: rows.filter((x) => !x.away).length };
+    return { key: s.key, label: s.label, from: s.from, to: s.to, start: s.start, hours: (r.sessions.find((k) => k.key === s.key) || {}).hours || 0, rain: rc, players: rows, marked: rows.filter((x) => x.mark).length, expected: rows.filter((x) => !x.away).length };
   }).filter((s) => all || s.players.some((p) => p.mine)).sort((a, b) => a.start - b.start);
   const off = SCHED.dayOff(r.date);
   return Object.assign({ date: r.date, today: CAL.todayET(), level: sc.level, sessions, marks: MARKS, billing: BILLING, kinds: KINDS }, off ? { off: off.note } : {});
