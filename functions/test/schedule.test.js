@@ -266,3 +266,13 @@ test('R-014 the coach roster on the phone: a coach sees the sessions with their 
   await assert.rejects(() => ATT.mark(db, coach, { date: '2027-03-02', key: ses.key, player: 'a0', mark: 'present' }, opts), /on the day/);
   await assert.rejects(() => ATT.mark(db, coach, { date: '2027-02-22', key: ses.key, player: 'a0', mark: 'present' }, opts), /closed/);
 });
+
+test('F-147 (Dec 21, 2026): no court is rented on a closed day, and on a half day only until the day ends', () => {
+  const CC = require('../lib/coachcal');
+  assert.equal(CC.dayKind('2026-12-25').closed, true); assert.equal(CC.dayKind('2026-12-24').until, 13); assert.equal(CC.dayKind('2027-01-05').closed, false); assert.equal(CC.dayKind('2027-01-05').until, null);
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'lib', 'schedule.js'), 'utf8');
+  assert.match(src, /if \(dk\.closed\) return \{ date, dur, slots: \[\], note: 'The academy is closed that day\.'/);
+  assert.match(src, /if \(dk\.until != null && h \+ dur \/ 60 > dk\.until \+ 1e-9\) continue;/);
+  assert.match(src, /throw S\.err\(400, 'closed', 'The academy is closed that day\.'\)/);
+  assert.match(src, /throw S\.err\(400, 'halfday'/);
+});
