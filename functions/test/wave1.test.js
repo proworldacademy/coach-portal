@@ -806,3 +806,13 @@ test('the chat-mood flags are kept for the owners\' Dashboard (Dec 21): newest f
   const idx = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'); assert.ok(idx.includes("route === 'GET /admin/chatmood') { if (!who.owner)"));
   const h = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8'); for (const s of ['id="mood-card"', 'Family mood, from the chats.', 'waitCard(); aiWeek(); moodCard();', 'if (!ctx.owner) return; const box = $("mood-card")']) assert.ok(h.includes(s), s);
 });
+
+test('People & access (owner, Dec 21): the table header locks while the list scrolls; "Set access as" ticks a whole kind of person at once; Owner is an owner\'s choice, asked twice', () => {
+  const h = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
+  assert.match(h, /\.tbl-wrap\{overflow:auto;[^}]*max-height:calc\(100dvh - 150px\)/); assert.ok(h.includes('.acl thead{position:sticky;top:0;z-index:3}')); assert.ok(h.includes('.acl thead th{background:#F7F8F5'), 'the locked header is not see-through');
+  assert.ok(!h.includes('.tbl-wrap{overflow-x:auto;border-radius:14px}'));
+  for (const s of ['data-setas="', 'const PRESET_ORDER = ["admin", "director", "coach", "desk", "marketing", "editor", "none"]', '(ctx.owner ? ["owner"] : []).concat(PRESET_ORDER)', 'Choose Owner again to confirm.', 'if (!ctx.owner) { renderPeople(); return; }', 'id === ctx.email', 'id="acl-sum"', '.filter((pid) => minePages().includes(pid))']) assert.ok(h.includes(s), s);
+  const i = h.indexOf('function applyPreset('); const body = h.slice(i, h.indexOf('function togglePage(', i));
+  assert.ok(body.indexOf('ownerArm !== arm') < body.indexOf('owner: true'), 'Owner is written only after the second choice'); assert.ok(body.includes('if (s.owner === true) data.owner = false;'));
+  const rules = fs.readFileSync(path.join(__dirname, '..', '..', 'firestore.rules'), 'utf8'); assert.ok(rules.includes("request.resource.data.get('owner', false) != true"), 'the database still lets only an owner write Owner');
+});

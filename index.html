@@ -46,9 +46,15 @@
 .lkf input{flex:1;min-width:0;height:40px;border:1px solid var(--line-2);border-radius:10px;background:var(--pw-sf,#fff);padding:0 12px;font:400 13px var(--body);color:var(--ink)}
 .lkf input:focus{outline:none;border-color:var(--ink)}
 /* people & access */
-.tbl-wrap{overflow-x:auto;border-radius:14px}
+/* The header of the access table stays in view while the list scrolls (owner, Dec 21, 2026: "when I go down I don't see the top
+   menu, so I don't know what I'm clicking on and off"). The table scrolls inside its own box, sideways and down, so the two header
+   rows (the section, the page) lock at its top and the person's name locks at its left. */
+.tbl-wrap{overflow:auto;border-radius:14px;max-height:calc(100vh - 150px);max-height:calc(100dvh - 150px);overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.acl thead{position:sticky;top:0;z-index:3}
+.acl thead th{background:#F7F8F5;box-shadow:0 1px 0 var(--line-2)}
+.acl thead tr>*:first-child{z-index:4;background:#F7F8F5}
 table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
-.acl th{font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);font-weight:700;text-align:left;padding:8px 8px;border-bottom:1px solid var(--line-2);vertical-align:bottom;background:transparent}
+.acl th{font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);font-weight:700;text-align:left;padding:8px 8px;border-bottom:1px solid var(--line-2);vertical-align:bottom}
 .acl th.pg{text-align:center;max-width:84px}
 .acl th.pg span{display:block;font-size:9px;letter-spacing:1px;line-height:1.2}
 .acl th.grp{text-align:center;color:var(--ink-2);border-bottom:1px solid var(--line);font-size:9px;letter-spacing:1.5px;padding:6px 4px}
@@ -221,6 +227,7 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
     </div>
     <div class="card">
       <div class="notice">Everyone signs in with their e-mail and a password. An owner sets the sign-in up here (<b>Send the password link</b> or a temporary password); nobody can make their own account. Tick a page to give it, untick to take it away — it takes effect at once. The database enforces this, so a page that isn't ticked can't be opened, even with the link. Owners always have everything. <b>Admin</b> = can manage this list.</div>
+      <p id="acl-sum" class="hint" style="margin:10px 0 8px;font-size:13px;line-height:1.6"></p>
       <div class="tbl-wrap"><table class="acl" id="acl"></table></div>
       <form class="addf" id="add-form">
         <div class="field"><label for="nu-name">Name</label><input id="nu-name" placeholder="e.g., Manu" autocomplete="off"></div>
@@ -696,7 +703,7 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
       + '<tr><th>Person</th><th class="c">Admin</th>' + SECTIONS.map((s) => PAGES.filter((p) => p.section === s.id && !p.with).map((p) => '<th class="pg"><span>' + esc(p.short || p.name) + "</span></th>").join("")).join("") + "<th></th></tr></thead><tbody>";
     rows.forEach((s) => {
       const owner = s.owner === true, on = s.active === true, ids = pagesOf(s), legacy = !owner && !Array.isArray(s.pages), self = s.id === ctx.email, edit = canEdit(s) && !owner && !self;
-      h += '<tr class="' + (on || owner ? "" : "off") + '"><td><div class="uname">' + esc(s.name || s.id) + (owner ? '<span class="utag owner">Owner</span>' : "") + (!on && !owner ? '<span class="utag off">Access off</span>' : "") + '</div><div class="uemail">' + esc(s.id) + (legacy ? " · from the Coach Portal list" : "") + "</div>" + signinLine(s) + "</td>";
+      h += '<tr class="' + (on || owner ? "" : "off") + '"><td><div class="uname">' + esc(s.name || s.id) + (owner ? '<span class="utag owner">Owner</span>' : "") + (!on && !owner ? '<span class="utag off">Access off</span>' : "") + '</div><div class="uemail">' + esc(s.id) + (legacy ? " · from the Coach Portal list" : "") + "</div>" + setAs(s, self) + signinLine(s) + "</td>";
       h += '<td class="c"><div class="chk' + (owner || s.role === "admin" ? " on" : "") + (edit ? "" : " lock") + '" role="checkbox" aria-checked="' + (owner || s.role === "admin") + '" tabindex="0" title="Can manage this list"' + (edit ? ' data-admin="' + esc(s.id) + '"' : "") + ">✓</div></td>";
       SECTIONS.forEach((sec) => PAGES.filter((p) => p.section === sec.id && !p.with).forEach((p) => {
         const has = owner || ids.includes(p.id), can = edit && minePages().includes(p.id);
@@ -705,8 +712,13 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
       h += '<td class="c" style="white-space:nowrap">' + (!edit ? "" : '<button type="button" class="btn muted xs" data-onoff="' + esc(s.id) + '">' + (on ? "Turn off" : "Turn on") + '</button> <button type="button" class="btn muted xs" data-rm="' + esc(s.id) + '" title="Remove from the list">✕</button>') + "</td></tr>";
     });
     $("acl").innerHTML = h + "</tbody>";
+    /* who has what, in one line per kind (owner, Dec 21, 2026: "show who has access to what") */
+    { const by = {}; rows.forEach((x) => { const k = presetOf(x) || "custom"; (by[k] = by[k] || []).push((x.name || x.id) + (x.active === true || x.owner === true ? "" : " (off)")); });
+      const lab = { owner: "Owners", admin: "Administrators", director: "Tennis directors", coach: "Coaches", desk: "Front desk", marketing: "Marketing", editor: "Video editors", none: "No pages yet", custom: "Custom mix" };
+      $("acl-sum").innerHTML = ["owner", "admin", "director", "coach", "desk", "marketing", "editor", "custom", "none"].filter((k) => by[k]).map((k) => "<b>" + lab[k] + " · " + by[k].length + ":</b> " + esc(by[k].join(", "))).join("<br>"); }
     $("acl").querySelectorAll("[data-p]").forEach((el) => { const go2 = () => togglePage(el.getAttribute("data-u"), el.getAttribute("data-p")); el.addEventListener("click", go2); el.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); go2(); } }); });
     $("acl").querySelectorAll("[data-admin]").forEach((el) => { const go2 = () => toggleAdmin(el.getAttribute("data-admin")); el.addEventListener("click", go2); el.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); go2(); } }); });
+    $("acl").querySelectorAll("[data-setas]").forEach((el) => el.addEventListener("change", () => applyPreset(el.getAttribute("data-setas"), el.value, el)));
     $("acl").querySelectorAll("[data-onoff]").forEach((el) => el.addEventListener("click", () => toggleActive(el.getAttribute("data-onoff"))));
     $("acl").querySelectorAll("[data-rm]").forEach((el) => el.addEventListener("click", () => removePerson(el.getAttribute("data-rm"), el)));
     $("acl").querySelectorAll("[data-si]").forEach((el) => el.addEventListener("click", () => signinAct(el.getAttribute("data-si"), el.getAttribute("data-email"), el)));
@@ -768,6 +780,39 @@ table.acl{border-collapse:collapse;width:100%;min-width:900px;font-size:13px}
   }
   const presetOptions = (sel) => Object.keys(P.PRESETS).map((k) => '<option value="' + k + '"' + (k === sel ? " selected" : "") + ">" + esc(P.PRESETS[k].label) + "</option>").join("");
   function fail(e) { console.error(e); toast(e && e.code === "permission-denied" ? "Not allowed — only owners and administrators can change access." : "Couldn't save — " + ((e && e.message) || e), true); }
+  /* SET ACCESS AS (owner, Dec 21, 2026: "an automatic toggle so I don't have to go one by one"). One choice ticks every page of a kind
+     of person at once: Owner, Administrator, Tennis director, Coach, Front desk, Marketing, Video editor, or Nothing. After that each
+     tick can still be changed by hand, and the box then reads "Custom". Owner is an owner's choice only, asked twice: an owner sees
+     and changes everything (pay, refunds, who has access). An administrator hands out only the pages they hold, as before. */
+  const PRESET_ORDER = ["admin", "director", "coach", "desk", "marketing", "editor", "none"];
+  const roleOfPreset = (k) => (k === "admin" ? "admin" : k === "director" ? "director" : "coach");
+  function presetOf(s) {
+    if (s.owner === true) return "owner"; const ids = pagesOf(s).slice().sort().join("|");
+    return PRESET_ORDER.find((k) => { const pr = P.PRESETS[k]; const roleOk = k === "admin" ? s.role === "admin" : k === "director" ? s.role === "director" : s.role !== "admin"; return roleOk && real(pr.pages).slice().sort().join("|") === ids; }) || "";
+  }
+  function setAs(s, self) {
+    const can = !self && (ctx.owner || canEdit(s)); const cur = presetOf(s); const opts = (ctx.owner ? ["owner"] : []).concat(PRESET_ORDER);
+    const label = (k) => (k === "owner" ? "Owner · everything" : P.PRESETS[k].label + (k === "none" ? "" : " · " + real(P.PRESETS[k].pages).length + " pages"));
+    if (!can) return '<div class="usign" style="margin-top:4px">Access: <b>' + esc(cur ? label(cur) : "Custom · " + pagesOf(s).length + " pages") + "</b></div>";
+    return '<label class="usign" style="margin-top:6px">Set access as <select data-setas="' + esc(s.id) + '" style="min-height:32px;border:1px solid var(--line-2);border-radius:10px;padding:2px 8px;font:inherit;font-size:12px;background:#fff;color:#0A0A0A;max-width:190px">' +
+      (cur ? "" : '<option value="" selected>Custom · ' + pagesOf(s).length + " pages</option>") + opts.map((k) => '<option value="' + k + '"' + (k === cur ? " selected" : "") + ">" + esc(label(k)) + "</option>").join("") + "</select></label>";
+  }
+  let ownerArm = null;
+  function applyPreset(id, key, el) {
+    const s = staff.find((x) => x.id === id); if (!s || !key || id === ctx.email) { renderPeople(); return; }
+    const was = presetOf(s); if (key === was) return; const name = s.name || id;
+    /* giving or taking away Owner is asked twice */
+    if (key === "owner" || s.owner === true) {
+      if (!ctx.owner) { renderPeople(); return; }
+      const arm = id + ">" + key; if (ownerArm !== arm) { ownerArm = arm; setTimeout(() => { if (ownerArm === arm) ownerArm = null; }, 8000); renderPeople();
+        toast(key === "owner" ? "Make " + name + " an owner? An owner sees and changes everything, pay and access included. Choose Owner again to confirm." : name + " is an owner. Choose it again to take Owner away.", true); return; }
+      ownerArm = null;
+    }
+    if (key === "owner") { fs.doc("staff/" + id).set({ owner: true, active: true, role: "admin", pages: real(P.ALL.slice()), ownerBy: ctx.email, ownerAt: Date.now() }, { merge: true }).then(() => toast(name + " is now an owner: every page")).catch(fail); return; }
+    const pr = P.PRESETS[key]; if (!pr) return; const pages = real(pr.pages).filter((pid) => minePages().includes(pid));   // an administrator hands out only what they hold
+    const data = { pages, role: roleOfPreset(key) }; if (s.owner === true) data.owner = false;
+    fs.doc("staff/" + id).set(data, { merge: true }).then(() => toast(name + " is set as " + pr.label + ": " + pages.length + (pages.length === 1 ? " page" : " pages") + ". Change any tick by hand.")).catch(fail);
+  }
   function togglePage(id, pid) {
     const s = staff.find((x) => x.id === id); if (!s) return;
     const ids = pagesOf(s).slice(); const i = ids.indexOf(pid); if (i >= 0) ids.splice(i, 1); else ids.push(pid);
