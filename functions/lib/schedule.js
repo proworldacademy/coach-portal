@@ -386,7 +386,12 @@ async function rainCall(db, who, body, deps) {
 /* F-138 (Dec 21, 2026): a program's name carries the term it was first sold in ("Full Time Program | Fall 2026"). On a roster that reads as
    the wrong term from January on, so the session is named without it. The session's key keeps the full name, so marks already saved stay attached. */
 function plainName(n) { return String(n || '').replace(/\s*\|\s*(Fall|Spring|Summer|Winter)\s+20\d\d\s*$/i, '').trim() || String(n || ''); }
-function sessionsOn(players, date) {
+/* Players per court (Antonio, Dec 21, 2026): "always 2 players per court"; "the directors of each group can decide how many players per
+   court". The number a director sets on a group (groups/<id>.perCourt, 1 to 8) is used for the sessions that are mostly that group's players;
+   with no number set it is 2, and 4 for 10 and under, as before. Ten players at 2 a court is 5 courts. */
+const perOf = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 8 ? n : 0; };
+async function perCourtRules(db) { const out = {}; try { const s = await db.collection('groups').get(); s.docs.forEach((d) => { const n = perOf((d.data() || {}).perCourt); if (n) out[d.id] = n; }); } catch (e) { /* the usual numbers */ } return out; }
+function sessionsOn(players, date, rules) {
   const w = DOW3[CAL.dow(date)]; const by = new Map();
   for (const p of players) {
     const en = p.enroll || {}; let rs = CC.ranges((en.pbp && en.pbp.time) || en.time || ''); if (!rs.length) continue;
@@ -395,10 +400,10 @@ function sessionsOn(players, date) {
     rs = CC.rangesOn(en, w);   // Nov 21, 2026: 10 & Under trains in the afternoon on weekdays and in the morning on Saturday
     const prog = String(en.programName || en.programShort || en.program || ''); const u10 = /10\s*(&|and)?\s*u|under\s*10|u\s*10|red ball|orange ball|green ball/i.test(prog);
     if (/soccer|fitness|mental/i.test(prog)) continue;
-    rs.forEach((r) => { const k = (u10 ? 'u10' : 'reg') + '|' + r[0] + '|' + r[1]; if (!by.has(k)) by.set(k, { u10, start: r[0], end: r[1], players: [], progs: new Map() }); const s = by.get(k); s.players.push({ id: p.id, name: p.name || '' }); if (prog) s.progs.set(prog, (s.progs.get(prog) || 0) + 1); });
+    rs.forEach((r) => { const k = (u10 ? 'u10' : 'reg') + '|' + r[0] + '|' + r[1]; if (!by.has(k)) by.set(k, { u10, start: r[0], end: r[1], players: [], progs: new Map(), groups: new Map() }); const s = by.get(k); s.players.push({ id: p.id, name: p.name || '' }); if (p.group) s.groups.set(String(p.group), (s.groups.get(String(p.group)) || 0) + 1); if (prog) s.progs.set(prog, (s.progs.get(prog) || 0) + 1); });
   }
-  return Array.from(by.values()).map((s) => { const top = Array.from(s.progs.entries()).sort((a, b) => b[1] - a[1])[0]; const per = s.u10 ? 4 : 2; const max = s.u10 || s.start >= 15 ? 4 : 2;
-    return { label: s.u10 ? '10 and under' : (top ? plainName(top[0]) : s.start < 12 ? 'Morning session' : s.start < 15 ? 'Afternoon session' : 'After school'), start: s.start, end: s.end, n: s.players.length, players: s.players, per, max, want: Math.ceil(s.players.length / per), least: Math.ceil(s.players.length / max), raw: s.u10 ? '' : (top ? top[0] : '') }; })
+  return Array.from(by.values()).map((s) => { const top = Array.from(s.progs.entries()).sort((a, b) => b[1] - a[1])[0]; const gid = (Array.from(s.groups.entries()).sort((a, b) => b[1] - a[1])[0] || [''])[0]; const set = perOf(rules && rules[gid]); const per = set || (s.u10 ? 4 : 2); const max = Math.max(per, s.u10 || s.start >= 15 ? 4 : 2);
+    return { label: s.u10 ? '10 and under' : (top ? plainName(top[0]) : s.start < 12 ? 'Morning session' : s.start < 15 ? 'Afternoon session' : 'After school'), start: s.start, end: s.end, n: s.players.length, players: s.players, per, max, want: Math.ceil(s.players.length / per), least: Math.ceil(s.players.length / max), group: gid, perSet: set, raw: s.u10 ? '' : (top ? top[0] : '') }; })
     .sort((a, b) => a.start - b.start || b.n - a.n);
 }
 /* the half hours a session touches: 7:45 to 9:45 takes 7:30 to 10:00 */
@@ -413,7 +418,7 @@ async function plan(db, date) {
   const hard = Object.assign({}, state, { blocks: state.blocks.filter((b) => !isAcademyBlock(b)) });
   const holds = (await COURTS.holdsOn(db, date)).filter((x) => x.what !== 'academy'); const held = new Set(holds.map((x) => x.court + '|' + x.h));
   const courts = COURTS.COURTS.filter((c) => c.kind === 'tennis' && !c.soon); const banks = []; courts.forEach((c) => { let b = banks.find((x) => x.id === c.bank); if (!b) { b = { id: c.bank, courts: [] }; banks.push(b); } b.courts.push(c); });
-  const used = []; void banks; const sessions = sessionsOn(await CC.roster(db), date);
+  const used = []; void banks; const sessions = sessionsOn(await CC.roster(db), date, await perCourtRules(db));
   const out = sessions.map((s, i) => {
     const hs = span(s);
     const open = (c) => hs.every((h) => h >= COURTS.OPEN_H && h < COURTS.END_H && !COURTS.blockAt(hard, c.id, date, h) && !COURTS.bookingAt(hard, c.id, date, h) && !held.has(c.id + '|' + h)) && !used.some((u) => u.court === c.id && hs.includes(u.h));
@@ -462,5 +467,5 @@ async function nightly(db, log) {
 async function planAuto(db, who, body) { if (!who.owner) throw S.err(403, 'owner', 'Only an owner switches the nightly plan.'); await db.doc('settings/courtPlan').set({ auto: body.on === true, by: who.email, at: CLOCK() }, { merge: true }); return { ok: true, auto: body.on === true }; }
 async function planState(db) { try { const s = await db.doc('settings/courtPlan').get(); return { auto: !!(s.exists && (s.data() || {}).auto === true) }; } catch (e) { return { auto: false }; } }
 
-module.exports = { calLink, rainSessions, rainCall, RAIN_OUT, scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentKey, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
+module.exports = { sessionsOn, perCourtRules, calLink, rainSessions, rainCall, RAIN_OUT, scope, week, setHours, setOff, askOff, decideOff, withdrawOff, coachPlayers, coachSlots, coachBook, coachCancel, rentSlots, rentBook, rentKey, rentConfirm, rentSweep, rentCancel, rentList, rentMine, rentFree, RENT, rain, rainWho, RAIN_TEXT, sessionsOn, plan, applyPlan, clearPlan, nightly, planAuto, planState, DOWN,
   _clock: (f) => { CLOCK = f || (() => Date.now()); } };

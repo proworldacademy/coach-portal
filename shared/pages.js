@@ -97,7 +97,7 @@
       { name: "Front desk", href: "/backend#desk" }, { name: "Attendance", href: "/backend#attendance" }, { name: "Players & billing", href: "/backend#players" },
       { name: "Courts", href: "/backend#courts" }, { name: "Privates", href: "/backend#privates" }, { name: "Messages", href: "/backend#messages" },
       { name: "Enroll · the link", href: "/backend#enroll" }, { name: "Parent news", href: "/backend#news" },
-      { name: "Clients · enrolled online, requests", href: "/clients", page: "clients" }, { name: "Look up an account", href: "/backend#account" } ] },
+      { name: "Clients · enrolled online, requests", href: "/clients", page: "clients" }, { name: "Open a family\u2019s page (read only)", href: "/family" } ] },
     { id: "coaches", name: "Coaches", href: "/portal", page: ["coach-portal"], items: [   // the front desk reaches Try-outs from Admin
       { name: "Reminders", href: "/portal", page: "coach-portal" }, { name: "Players", href: "/portal#/players", page: "coach-portal" },
       { name: "Contact", href: "/portal#/messages", page: "coach-portal" }, { name: "Privates", href: "/backend#privates", page: "backend" },

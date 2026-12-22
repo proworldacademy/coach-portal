@@ -773,7 +773,12 @@ function notify(channel,to,subject,opts){state.notifications.unshift({channel,to
   if(channel==='Slack')liveApi('/api/admin/announce',{which:/coach/.test(to)?'coaches':'desk',text:subject,lines:opts&&opts.lines||null}).catch(()=>{});
   if(channel==='SMS'&&opts&&opts.phone)liveApi('/api/admin/text',{phone:opts.phone,body:subject}).catch(()=>{})}
 
-const ROLES={owner:{label:'Owner (everything)',tabs:['desk','enroll','courts','attendance','players','messages','privates','news','books','payroll','account']},director:{label:'Tennis director',tabs:['attendance','messages','courts','privates','news']},desk:{label:'Front desk',tabs:['desk','players','attendance','courts','privates','messages','enroll','news','account']},coach:{label:'Coach',tabs:['attendance','courts','privates']},parent:{label:'Parent',tabs:['account','enroll','courts']}};   // Antonio, Oct 24: Messages and Courts for directors; coaches see attendance, players & billing, privates
+const ROLES={owner:{label:'Owner (everything)',tabs:['desk','enroll','courts','attendance','players','messages','privates','news','books','payroll']},director:{label:'Tennis director',tabs:['attendance','messages','courts','privates','news']},desk:{label:'Front desk',tabs:['desk','players','attendance','courts','privates','messages','enroll','news']},coach:{label:'Coach',tabs:['attendance','courts','privates']}};
+/* Dec 21, 2026 (Antonio, 9:40 PM: "as long as we have access where we can see what the parents see, that's fine"): the old "View as Parent" stand-in and its
+   "My account" tab are retired (F-126, F-127, F-128). What a family sees is the family's real page, opened read only at /family: owners always, an
+   administrator when an owner ticked "Open a family's page". The old addresses (#parent, #account) go there. */
+const FAMILY_PAGE='/family';function oldParentView(h){return h==='parent'||h==='account'}
+if(oldParentView(location.hash.replace('#','')))location.replace(FAMILY_PAGE);   // Antonio, Oct 24: Messages and Courts for directors; coaches see attendance, players & billing, privates
 const TABS={desk:'Front desk',enroll:'Enroll',courts:'Courts',attendance:'Attendance',players:'Players & billing',messages:'Messages',privates:'Privates',news:'Parent news',books:'Books',payroll:'Payroll',account:'My account'};
 (function initRole(){const h=location.hash.replace('#','');if(ROLES[h]&&!TABS[h])state.role=h;if(!ROLES[state.role])state.role='owner';if(TABS[h]){if(!ROLES[state.role].tabs.includes(h))state.role='owner';state.view=h}if(!ROLES[state.role].tabs.includes(state.view))state.view=ROLES[state.role].tabs[0]})();
 
@@ -900,7 +905,7 @@ async function deskWalkinsUndo(sheet,sess,after){const tag=sheet.date+'|'+sess.i
   if(after)after()}
 
 /* ====================== SHELL ====================== */
-function setRole(r){if(!ROLES[r])return;state.role=r;state.roleChosen=true;location.hash=r;if(window.PWCTX)pickRole(window.PWCTX);if(!ROLES[state.role].tabs.includes(state.view))state.view=ROLES[state.role].tabs[0];save();render()}   // never above what the staff record allows
+function setRole(r){if(r==='__family'||oldParentView(r)){location.href=FAMILY_PAGE;return}if(!ROLES[r])return;state.role=r;state.roleChosen=true;location.hash=r;if(window.PWCTX)pickRole(window.PWCTX);if(!ROLES[state.role].tabs.includes(state.view))state.view=ROLES[state.role].tabs[0];save();render()}   // never above what the staff record allows
 function setView(v){if(window.PWCTX){pickRole(window.PWCTX);if(!ROLES[state.role].tabs.includes(v))return}state.view=v;if(v==='enroll'&&state.enroll.done)state.enroll=emptyEnroll();if(parse(state.courtsDate)<TODAY)state.courtsDate=iso(TODAY);closeModal();save();render();window.scrollTo({top:0,behavior:'auto'})}
 // the menu links are /backend#courts, #messages, #privates…: a hash change on this page switches the view (Antonio, Oct 25: 'Courts does not even click' on the phone)
 /* Dec 17, 2026: a coach record with Billing ticked on the Dashboard is on the front desk's side everywhere else (the menu offers Front desk
@@ -911,8 +916,8 @@ function maxRole(ctx){const r=String(ctx&&ctx.rec&&ctx.rec.role||'').toLowerCase
    role being previewed does not have that page, the click used to be dropped and the screen stayed where it was. Now the page asked
    for always opens, as the person's own role, whenever that person may open it at all. */
 function goTab(h){const max=window.PWCTX?maxRole(window.PWCTX):'owner';if(!ROLES[state.role].tabs.includes(h)&&ROLES[max].tabs.includes(h)){state.role=max;state.roleChosen=false}if(!ROLES[state.role].tabs.includes(h))return false;if(h!==state.view)setView(h);else render();return true}
-window.addEventListener('hashchange',()=>{const h=location.hash.replace('#','');if(TABS[h])goTab(h);else if(ROLES[h]&&h!==state.role)setRole(h)});   // a page name wins over a role name ("desk" is both)
-function render(){const sel=$('#role');sel.innerHTML=Object.keys(ROLES).map(k=>`<option value="${k}" ${k===state.role?'selected':''}>${ROLES[k].label}</option>`).join('');sel.onchange=()=>setRole(sel.value);const nav=$('#modes');const coachSide=state.role==='coach'||state.role==='director';
+window.addEventListener('hashchange',()=>{const h=location.hash.replace('#','');if(oldParentView(h)){location.href=FAMILY_PAGE;return}if(TABS[h])goTab(h);else if(ROLES[h]&&h!==state.role)setRole(h)});   // a page name wins over a role name ("desk" is both)
+function render(){const sel=$('#role');sel.innerHTML=Object.keys(ROLES).map(k=>`<option value="${k}" ${k===state.role?'selected':''}>${ROLES[k].label}</option>`).join('')+'<option value="__family">A family\u2019s page (read only) \u2197</option>';sel.onchange=()=>setRole(sel.value);const nav=$('#modes');const coachSide=state.role==='coach'||state.role==='director';
   /* Nov 19, 2026 (management: "sometimes I click one menu item and it opens a different bar, and that bar takes me to the old menu"):
      for a coach or a director this row is the Coach Portal's own strip, item for item and in the same order — Reminders · Players ·
      Contact · Locker Room · Privates, and for a director Attendance · Text a group · Coach Board · Staff & access. The pages that
