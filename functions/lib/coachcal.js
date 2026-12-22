@@ -167,7 +167,8 @@ const FAMILY_NOTICE = 24, NEXT_DAYS = 4, NEXT_SPAN = 21;
 async function nextOpen(db, key, date, durMin) {
   const to = CAL.addDays(date, NEXT_SPAN); const [players, cal, pv] = await Promise.all([roster(db), calDoc(db, key), privatesOf(db, key, date, to)]);
   const academy = academyHours(players, key); const now = Object.assign(nowET(), { lead: FAMILY_NOTICE }); const out = [];
-  for (let i = 1; i <= NEXT_SPAN && out.length < NEXT_DAYS; i++) { const d = CAL.addDays(date, i); const day = dayOf({ date: d, academy, privates: pv, cal, durMin, now }); if (day.slots.length) out.push({ date: d, open: day.slots.length, first: day.slots[0].label }); }
+  for (let i = 1; i <= NEXT_SPAN && out.length < NEXT_DAYS; i++) { const d = CAL.addDays(date, i); if (dayKind(d).closed) continue;   /* F-160: a closed day (Dec 25, Jan 1) is never suggested */
+    const day = dayOf({ date: d, academy, privates: pv, cal, durMin, now }); if (day.slots.length) out.push({ date: d, open: day.slots.length, first: day.slots[0].label }); }
   return out;
 }
 
