@@ -820,3 +820,11 @@ test('the desk line and the family text about a failed charge name no $50 fee wh
   assert.ok(sent.length >= 1, 'something was sent'); for (const b of sent) { assert.doesNotMatch(b, /\$50|late fee applies|hold on the/); }
   assert.ok(sent.some((b) => /didn't go through/.test(b)));
 });
+
+test('F-132 (Dec 21, 2026): a start day inside the winter break says why nothing is due today', () => {
+  const CHECKOUT = require('../lib/checkout'); const plan = require('../lib/catalog').program('afterschool').plans[0].id; const now = Math.floor(Date.parse('2026-12-21T15:00:00Z') / 1000);
+  const q = CHECKOUT.monthlyQuote('afterschool', plan, '2026-12-21', '2026-12-21', now);
+  assert.equal(q.start, '2027-01-04'); assert.equal(q.dueCents, 0);
+  assert.match(q.then, /^Dec 21 to Jan 1 is the Winter break, with no sessions: the first day is Jan 4, and nothing is due today\. /);
+  const j = CHECKOUT.monthlyQuote('afterschool', plan, '2027-01-11', '2026-12-21', now); assert.doesNotMatch(j.then, /Winter break/);
+});
