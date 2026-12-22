@@ -809,3 +809,15 @@ test('F-128 (Dec 21, 2026): the camp offered follows the age group', () => {
   const CAT = require('../lib/catalog'); const ids = ['wi13', 'wiu13', 'wiu10'];
   assert.equal(CAT.campFor('u10', ids, 0), 'wiu10'); assert.equal(CAT.campFor('', ids, 8), 'wiu10'); assert.equal(CAT.campFor('', ids, 11), 'wiu13'); assert.equal(CAT.campFor('', ids, 15), 'wi13'); assert.equal(CAT.campFor('', ids, 0), '');
 });
+
+test('who may open the real page of a family (Antonio, Dec 21, 2026): owners; an administrator only with the tick; never a coach', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'lib', 'admin.js'), 'utf8');
+  assert.match(src, /viewFamilies: rec\.owner === true \|\| \(role === 'admin' && pages\.includes\('view-families'\)\)/);
+  const idx = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.js'), 'utf8');
+  assert.match(idx, /if \(o && \(o\.owner \|\| o\.viewFamilies === true\)\) \{/);
+  assert.match(idx, /readOnly: !o\.owner/);
+  const m = idx.match(/acting\.readOnly && req\.method !== 'GET' && !\/(.+?)\/\.test\(route\)/); assert.ok(m, 'the read-only rule is there');
+  const re = new RegExp(m[1]);
+  for (const ok of ['POST /family/court/slots', 'POST /family/court/list', 'POST /family/private/slots', 'POST /family/progress', 'POST /family/attendance']) assert.equal(re.test(ok), true, ok);
+  for (const no of ['POST /family/days', 'POST /family/court/book', 'POST /family/private/book', 'POST /family/enroll/pay', 'POST /family/message', 'POST /family/chat', 'POST /family/notices/prefs', 'POST /family/profile', 'POST /family/card/backup/set', 'POST /family/request', 'POST /family/daychange', 'POST /family/person', 'POST /family/people', 'POST /family/ask']) assert.equal(re.test(no), false, no);
+});

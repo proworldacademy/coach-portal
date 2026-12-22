@@ -1232,6 +1232,16 @@ function wlPaint(){let el=document.getElementById('wl');if(!WL){if(el)el.remove(
   const c=cards[WL.i];const last=WL.i===cards.length-1;
   el.innerHTML=`<div class="wl-box"><div class="wl-k">${c.k} · ${WL.i+1} of ${cards.length}</div><h2 class="wl-h">${c.h}</h2><div class="wl-b">${c.b}</div><div class="wl-dots" aria-hidden="true">${cards.map((x,i)=>`<i${i===WL.i?' class="on"':''}></i>`).join('')}</div><div class="wl-f">${WL.i?'<button type="button" class="wl-s" id="wl-back">Back</button>':'<button type="button" class="wl-s" id="wl-skip">Skip</button>'}<button type="button" class="wl-n" id="wl-next">${last?'Start':'Next'}</button></div></div>`;
   const q=id=>document.getElementById(id);q('wl-next').onclick=()=>{if(last)wlDone();else{WL.i++;wlPaint()}};if(q('wl-back'))q('wl-back').onclick=()=>{WL.i--;wlPaint()};if(q('wl-skip'))q('wl-skip').onclick=wlDone;q('wl-next').focus()}
+/* Open a family's page (Antonio, Dec 21, 2026): a team sign-in with no family of its own lands on "We don't see you yet". An owner, or an
+   administrator an owner gave the tick to, gets a search there: find a player, open that family's page. For an administrator it is read
+   only (the engine refuses every change). A coach never gets the search. The choice lasts one hour on this device. */
+async function vfMaybe(){let r=null;try{r=await api('view/find',{q:''})}catch(e){return}if(!r||!r.can)return;const g=document.querySelector('.gate');if(!g||document.getElementById('vf'))return;
+  const box=document.createElement('div');box.id='vf';box.className='card';box.style.marginTop='18px';
+  box.innerHTML=`<p class="subhead" style="margin:0 0 8px">Open a family's page${r.readOnly?' (read only)':''}</p><input id="vf-q" type="search" placeholder="Player's name" autocomplete="off" style="width:100%;min-height:48px;padding:0 14px;border:1px solid #D9DBD3;border-radius:14px;font:inherit"><div id="vf-l" style="display:grid;gap:8px;margin-top:10px"></div>`;g.appendChild(box);
+  const q=document.getElementById('vf-q'),l=document.getElementById('vf-l');let t=0;
+  q.oninput=()=>{clearTimeout(t);t=setTimeout(async()=>{const v=q.value.trim();if(v.length<2){l.innerHTML='';return}let o=null;try{o=await api('view/find',{q:v})}catch(e){l.innerHTML='<p class="n">That did not load. Type again.</p>';return}
+    l.innerHTML=(o.players||[]).length?o.players.map(p=>`<button type="button" class="btn ghost" style="justify-content:flex-start" data-vf="${esc(p.id)}" data-nm="${esc(p.name)}">${esc(p.name)}</button>`).join(''):'<p class="n">No player with that name.</p>';
+    l.querySelectorAll('[data-vf]').forEach(b=>b.onclick=()=>{try{localStorage.setItem('pw-view-as',JSON.stringify({kind:'client',pid:b.dataset.vf,name:b.dataset.nm,label:'Client',ro:!!r.readOnly,until:Date.now()+3600e3}))}catch(e){}location.reload()})},250)}}
 function ntBadge(){const b=document.getElementById('nt-bell');if(b)b.outerHTML=ntBell()}
 async function ntLoad(){try{NT=await api('notices');ntBadge();wlMaybe();if(NTOPEN)ntPaint();if(location.hash==='#notices'){history.replaceState(null,'',location.pathname);ntOpen()}}catch(e){/* the bell stays empty */}}
 function ntAgo(ms){const m=Math.round((Date.now()-ms)/60000);if(m<2)return 'Now';if(m<60)return m+' min ago';const h=Math.round(m/60);if(h<24)return h+(h===1?' hour ago':' hours ago');const d=new Date(ms);return m<7*1440?d.toLocaleDateString('en-US',{weekday:'long'}):d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}
@@ -1353,7 +1363,7 @@ function render(){
   if(!me.known){
     app.innerHTML=`<div class="gate">${title("We don't see you",'yet.')}<p class="lead">Nothing is on file under <b>${esc(me.email)}</b>. If you enrolled with a different e-mail, sign out and use that one. If your player came to us before the new system, text the front desk and we'll link your e-mail in a minute.</p>
       <div class="rowx"><a class="btn lime" href="sms:+15614030008?&body=${encodeURIComponent('Hi — please link my family portal to '+me.email)}">Text the front desk</a><a class="btn ghost" href="/enroll">Enroll a player</a><button class="btn ghost" id="out2">Sign out</button></div></div>${footer()}`;
-    document.getElementById('out2').onclick=()=>auth.signOut();return;
+    document.getElementById('out2').onclick=()=>auth.signOut();vfMaybe();return;
   }
   const reports=[];me.players.forEach(p=>p.reports.forEach(r=>reports.push([p,r])));
   reports.sort((a,b)=>String(b[1].date).localeCompare(String(a[1].date)));
