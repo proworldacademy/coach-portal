@@ -804,3 +804,8 @@ test('a Saturday is open for training in term and closed in a school break (Lore
   assert.equal(FAMILY.isOpenDay('2026-12-29'), false, 'a weekday in the break');
   assert.equal(FAMILY.isOpenDay('2027-01-05'), true, 'a weekday in term');
 });
+
+test('F-128 (Dec 21, 2026): the camp offered follows the age group', () => {
+  const CAT = require('../lib/catalog'); const ids = ['wi13', 'wiu13', 'wiu10'];
+  assert.equal(CAT.campFor('u10', ids, 0), 'wiu10'); assert.equal(CAT.campFor('', ids, 8), 'wiu10'); assert.equal(CAT.campFor('', ids, 11), 'wiu13'); assert.equal(CAT.campFor('', ids, 15), 'wi13'); assert.equal(CAT.campFor('', ids, 0), '');
+});
