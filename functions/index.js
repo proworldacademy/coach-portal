@@ -649,6 +649,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       // who hold no Coach Portal (the same engine as /api/coach/push/*). Anyone active on the staff list.
       const who = await ADMIN.requireTeam(req); const b = req.body || {};
       if (route === 'GET /team/people') return send(res, 200, await TEAM.people(ctx.db));
+      // try-outs (Dec 22, 2026; lib/tryouts.js): every tick, the waiver, the coach's three lines, no-show or rain, the practical information per program
+      if (route === 'POST /team/tryout') { const out = await require('./lib/tryouts').act(ctx.db, who, b, { tell: (e, text) => TEAM.direct(ctx.db, e, text) }); if (!['info', 'waiver-open'].includes(b.do)) logger.info('tryout', { by: who.email, do: String(b.do || ''), step: String(b.step || b.status || '') }); return send(res, 200, out); }
       // timesheets and My Pay (Dec 22, 2026; payroll step 3): anyone on the team logs their own shifts; a director or an owner approves; a person reads their own pay
       if (route === 'POST /team/timesheet') return send(res, 200, await TIMESHEET.view(ctx.db, who, b));
       if (route === 'POST /team/timesheet/save') { const out = await TIMESHEET.save(ctx.db, who, b); logger.info('shift logged', { by: who.email, key: out.shift.key, date: out.shift.date, carry: out.carry }); return send(res, 200, out); }
@@ -1307,6 +1309,12 @@ exports.waitingAlert = onSchedule({ schedule: '*/15 7-19 * * *', timeZone: CAL.T
   const W = require('./lib/waiting'); const db = DB.get(); const tell = async (text) => { for (const e of await ownerEmails(db)) { try { await TEAM.direct(db, e, text); } catch (err) { /* next */ } } };
   try { const out = await W.alert(db, { tell }); if (out.on) logger.info('waitingAlert', out); } catch (e) { logger.error('waitingAlert failed', { message: e.message }); }
   try { if (Math.floor(require('./lib/coachcal').nowET().h) !== 17) return; const out = await W.daily(db, { tell }); logger.info('waiting 5 PM list', out); } catch (e) { logger.error('waiting 5 PM list failed', { message: e.message }); }
+});
+// every ten minutes, 6 AM to 9 PM: the tryouts set in Pipedrive appear on the Try-outs page, and whoever owes a step is told once (lib/tryouts.js)
+exports.tryoutsTick = onSchedule({ schedule: '*/10 6-20 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 180, memory: '256MiB' }, async () => {
+  const T = require('./lib/tryouts'); const db = DB.get(); const deps = { tell: (e, text) => TEAM.direct(db, e, text) };
+  try { const out = await T.sync(db, deps); if (out.added || out.moved || out.cancelled || out.back) logger.info('tryouts sync', out); } catch (e) { logger.error('tryouts sync failed', { message: e.message }); }
+  try { const out = await T.sweep(db, deps); if (out.directors || out.gate || out.reminders || out.olivia) logger.info('tryouts told', out); } catch (e) { logger.error('tryouts sweep failed', { message: e.message }); }
 });
 // 8:40 every evening: the AI reads the day's chats between parents and coaches and tells the director about an unhappy and a very happy family (owner, Dec 20, 2026)
 exports.chatMood = onSchedule({ schedule: '40 20 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 300, memory: '512MiB' }, async () => {
