@@ -1316,6 +1316,7 @@ exports.tryoutsTick = onSchedule({ schedule: '*/10 6-20 * * *', timeZone: CAL.TZ
   const T = require('./lib/tryouts'); const db = DB.get(); const deps = { tell: (e, text) => TEAM.direct(db, e, text) };
   try { const out = await T.sync(db, deps); if (out.added || out.moved || out.cancelled || out.back) logger.info('tryouts sync', out); } catch (e) { logger.error('tryouts sync failed', { message: e.message }); }
   try { const out = await T.sweep(db, deps); if (out.directors || out.gate || out.reminders || out.olivia) logger.info('tryouts told', out); } catch (e) { logger.error('tryouts sweep failed', { message: e.message }); }
+  try { const out = await require('./lib/leaving').sweep(db, deps); if (out.notes) logger.info('leaving notes', out); } catch (e) { logger.error('leaving notes failed', { message: e.message }); }
   try { const out = await require('./lib/onboarding').sweep(db, deps); if (out.opened || out.told || out.alerts) logger.info('new families', out); } catch (e) { logger.error('new families sweep failed', { message: e.message }); }
 });
 // 8:40 every evening: the AI reads the day's chats between parents and coaches and tells the director about an unhappy and a very happy family (owner, Dec 20, 2026)

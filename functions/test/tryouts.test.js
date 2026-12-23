@@ -66,3 +66,11 @@ test('a new family: no roster until the waiver is in, the brief and the gift the
   CC._reset();
 });
 test('Slack: the posts to the archived coaches channel stop when the switch is on, the Locker Room line stays', () => { const s = fs.readFileSync(path.join(__dirname, '..', 'lib', 'notify.js'), 'utf8'); assert.ok(s.indexOf("require('./team').post") < s.indexOf('slackCoachesOff')); });
+
+test('a family that wants to pause or leave: the director gets one note, Gonzalo is told of a request made in the app, nothing old and nothing twice', async () => {
+  reset(); const L = require('../lib/leaving'); const W = require('../lib/waiting'); W._reset(); const now = et('2026-12-23T10:00:00'); const said = []; const deps = { now, tell: async (e, t) => said.push([e, t]) };
+  W._useFetch(async () => ({ ok: true, status: 200, json: async () => ({ ok: true, waiting: [], leaving: [{ id: 'x1', at: new Date(now - 3600000).toISOString(), parent: 'Ana Ruiz', player: 'Leo Ruiz', said: 'We need a break in January' }, { id: 'old', at: new Date(now - 9 * 864e5).toISOString(), player: 'Leo Ruiz' }] }) }));
+  const db = fakeDb(Object.assign({}, STAFF, { 'players/l': { name: 'Leo Ruiz', group: 'u10', coach: 'Kate', status: 'active' }, 'familyRequests/r1': { kind: 'cancel', player: 'l', playerName: 'Leo Ruiz', name: 'Ana Ruiz', text: 'Cancel before February', at: now - 60000 }, 'familyRequests/r2': { kind: 'cancel', player: 'l', state: 'done', at: now } }));
+  await L.sweep(db, deps); assert.deepEqual(said.map((x) => x[0]), ['kam@x.test', 'kam@x.test', 'gon@x.test']); assert.match(said[0][1], /family of Leo Ruiz \(Ana Ruiz\) wants to pause or leave\. Gonzalo calls them today\. They said: "We need a break in January"/); assert.match(said[2][1], /^Call today: .*asked to leave in the app/);
+  await L.sweep(db, deps); assert.equal(said.length, 3); W._useFetch((...a) => fetch(...a)); W._reset();
+});

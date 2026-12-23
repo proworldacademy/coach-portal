@@ -49,7 +49,8 @@ function tidy(j, now) {
     return { name: clip(w.name, 80) || 'No name yet', channel: clip(w.channel, 20), contact: clip(w.contact, 80), since, minutes: waited, counted: since ? counted(since, now) : waited, asked: clip(w.asked, 300), why: clip(w.why, 160), kind,
       reminderAfter: mins(w.reminderAfterMinutes) || (kind === 'current client' ? rules.currentClientMinutes : rules.newLeadMinutes), overdue: w.overdue === true, url: pipedrive(w.url) }; })
     .sort((a, b) => b.minutes - a.minutes);
-  return { ok: true, at: now, readAt: Date.parse(j && j.at) || now, rules, count: list.length, waiting: list };
+  const leaving = (Array.isArray(j && j.leaving) ? j.leaving : []).slice(0, 60).map((x) => ({ id: clip(x && x.id, 80), at: Date.parse(x && x.at) || Number(x && x.at) || 0, parent: clip(x && x.parent, 80), player: clip(x && x.player, 80), said: clip(x && x.said, 400) }));   // who wants to pause or leave: lib/leaving.js
+  return { ok: true, at: now, readAt: Date.parse(j && j.at) || now, rules, count: list.length, waiting: list, leaving };
 }
 
 /* the list as Olivia has it now; kept a minute */
