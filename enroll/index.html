@@ -64,6 +64,8 @@ main{position:relative;padding:0 0 140px}
 .opt .p{font-size:15px;font-weight:700}
 .opt .p small{font-weight:400;color:var(--muted)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
+/* F-173 (Dec 23, 2026): the camp days on a phone are an even grid of three, so no button is cut and none runs off the edge */
+@media(max-width:600px){.chips.days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.chips.days .chip{padding-left:6px;padding-right:6px;text-align:center;white-space:nowrap;min-width:0;font-size:14px}}
 .chip{background:var(--card-2);border:1px solid var(--line-2);border-radius:999px;padding:9px 16px;font-weight:700;font-size:14px;transition:border-color .2s,background .2s,color .2s,transform .25s var(--ease);color:inherit}
 .chip:hover{border-color:var(--ink);transform:translateY(-1px)}
 .chip[aria-pressed="true"]{background:var(--pw-inkbg,var(--ink));color:var(--lime);border-color:var(--ink)}
@@ -104,8 +106,9 @@ main{position:relative;padding:0 0 140px}
 @media (max-width:920px){
   .summary{position:fixed;left:0;right:0;bottom:0;top:auto;border-radius:18px 18px 0 0;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--pw-sf,#fff);border-top:1px solid var(--line-2);box-shadow:0 -20px 50px -30px rgba(0,0,0,.45)}
   .summary.collapsed .rows,.summary.collapsed .total,.summary.collapsed .desk-only,.summary.collapsed .empty{display:none}
+  .summary.none{display:none}   /* F-171 (Dec 23, 2026): on a phone the panel was an empty box over the bottom fifth of the list; it shows once something is picked */
   .summary .bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
-  @media(max-width:860px){#pw-viewing{top:calc(8px + env(safe-area-inset-top,0px));bottom:auto!important;left:8px!important;max-width:calc(100vw - 16px)!important;padding:3px 3px 3px 10px!important;font-size:11.5px!important;opacity:.94}#pw-viewing button{padding:4px 8px!important;font-size:11px!important}body:has(#pw-viewing) #app{margin-top:40px}}
+  /* the Viewing-as bar on a phone: one rule for every client page, in shared/design.js (F-172) */
   .summary .bar h3{font-size:22px}.summary .bar .n{font-family:var(--display);font-style:italic;font-weight:800;font-size:30px;line-height:1;color:#0A0A0A;background:var(--lime);padding:2px 8px;border-radius:8px}
   .summary .toggle{display:inline-block;margin-top:8px;font-size:12.5px;color:var(--ink);text-decoration:underline;text-decoration-color:var(--lime);text-decoration-thickness:2px;text-underline-offset:3px}
   .summary .desk-only{display:none}.summary .total .n{font-size:40px}
@@ -217,9 +220,9 @@ function render(){
     const O=campOpt();
     if(O&&O.by){const got=e.campDays||[];const wk=O.by==='week';html+=`<section class="step" id="s-campdays"><div class="step-head"><span class="step-num">${num()}</span><h2>${wk?'Which weeks':'Which days'}</h2></div><p class="step-help">Pick one or more. ${money(O.price)} ${wk?'a week':'a day'}.</p>`;
       const chip=d=>`<button class="chip" data-act="campday" data-id="${d.date}" aria-pressed="${got.includes(d.date)}">${esc(d.label)}</button>`;
-      if(wk||O.days.length<=12)html+=`<div class="chips">${O.days.map(chip).join('')}</div>`;
+      if(wk||O.days.length<=12)html+=`<div class="chips${wk?'':' days'}">${O.days.map(chip).join('')}</div>`;
       else{const by=new Map();for(const d of O.days){const k=d.date.slice(0,7);if(!by.has(k))by.set(k,[]);by.get(k).push(d)}   /* a whole summer: one block per month */
-        for(const [k,l] of by)html+=`<p class="subhead" style="margin:16px 0 8px">${esc(new Date(k+'-15T12:00:00').toLocaleDateString('en-US',{month:'long'}))}</p><div class="chips">${l.map(chip).join('')}</div>`}
+        for(const [k,l] of by)html+=`<p class="subhead" style="margin:16px 0 8px">${esc(new Date(k+'-15T12:00:00').toLocaleDateString('en-US',{month:'long'}))}</p><div class="chips days">${l.map(chip).join('')}</div>`}
       html+=`</section>`}
     if(e.campOption)html+=peopleStep(num(),false);
   }
@@ -313,7 +316,7 @@ function summaryHTML(){
   if(promoOk()&&!e.promo.monthly){rows+=`<li><span>Promo code ${esc(e.promo.code)} (${esc(e.promo.words)})</span><span>−${cents(e.promo.offCents)}</span></li>`;due=cents(e.promo.payCents)}
   if(e.player.first)rows+=`<li><span>Player</span><span>${esc(e.player.first+' '+e.player.last)}</span></li>`;
   const has=P||C;
-  return `<aside class="summary ${e.summaryOpen?'':'collapsed'}" id="summary"><div class="bar"><h3>Your enrollment</h3><span class="n">${due==null?(plan?money(plan.monthly)+'<small style="font-size:.5em"> '+esc(cyc(plan)?cyc(plan).word:'/ month')+'</small>':'—'):due}</span></div><h3 class="desk-only">Your enrollment</h3>${has?`<ul class="rows">${rows}</ul>`:`<p class="empty">${e.addFor?'Adding to '+esc(e.addFor)+"'s plan. Pick a program.":'Nothing picked yet. Start with a program.'}</p>`}${has?`<div class="total"><div class="l">Due today</div><div class="n">${due==null?'—':due}</div>${then?`<div class="then">${esc(then)}</div>`:''}</div>`:''}<button class="toggle" data-act="toggle">${e.summaryOpen?'Hide details':'Show details'}</button></aside>`;
+  return `<aside class="summary ${e.summaryOpen?'':'collapsed'}${has?'':' none'}" id="summary"><div class="bar"><h3>Your enrollment</h3><span class="n">${due==null?(plan?money(plan.monthly)+'<small style="font-size:.5em"> '+esc(cyc(plan)?cyc(plan).word:'/ month')+'</small>':'—'):due}</span></div><h3 class="desk-only">Your enrollment</h3>${has?`<ul class="rows">${rows}</ul>`:`<p class="empty">${e.addFor?'Adding to '+esc(e.addFor)+"'s plan. Pick a program.":'Nothing picked yet. Start with a program.'}</p>`}${has?`<div class="total"><div class="l">Due today</div><div class="n">${due==null?'—':due}</div>${then?`<div class="then">${esc(then)}</div>`:''}</div>`:''}<button class="toggle" data-act="toggle">${e.summaryOpen?'Hide details':'Show details'}</button></aside>`;
 }
 function refreshSummary(){const old=$('#summary');if(!old)return;const tmp=document.createElement('div');tmp.innerHTML=summaryHTML();old.replaceWith(tmp.firstElementChild);const t=$('[data-act="toggle"]');if(t)t.onclick=()=>{e.summaryOpen=!e.summaryOpen;refreshSummary()}}
 function refreshQuote(){quote=null;refreshSummary();clearTimeout(quoteT);if(e.kind!=='monthly')return;const P=PROG(e.program);const plan=P&&P.plans.find(x=>x.id===e.plan);if(!plan||e.days.length!==plan.days)return;const body={program:e.program,plan:e.plan,start:e.start};quoteT=setTimeout(()=>{fetch('/api/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json()).then(q=>{if(q.error){toast(q.message||'Could not price this start date.');return}if(e.program!==body.program||e.plan!==body.plan||e.start!==body.start)return;quote=q;refreshSummary()}).catch(()=>{})},150)}
