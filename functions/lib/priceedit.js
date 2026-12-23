@@ -41,7 +41,7 @@ function build() {
     for (const m of p.semester || []) put(m.lookup, g, 'Spring semester · ' + (m.label || m.days + ' days a week'), 'once', m);
     if (p.dropin) put(p.dropin.lookup, g, p.dropin.label, 'once', p.dropin);
   }
-  for (const c of CAT.CAMPS) for (const o of c.options || []) put(o.lookup, c.name, o.label, 'once', o);
+  for (const c of CAT.CAMPS) for (const o of c.options || []) if (!o.legacy) put(o.lookup, c.name, o.label, o.by === 'week' ? 'a week' : o.by === 'day' ? 'a day' : 'once', o);
   for (const k of CAT.LESSON_PACKAGES) put(k.lookup, 'Lesson packages', k.label, 'once', k);
   return out;
 }
