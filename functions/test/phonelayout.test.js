@@ -31,3 +31,13 @@ test('F-174: on a phone the back arrow sits in the menu\'s row, and the page fad
   assert.match(FAMILY, /classList\.toggle\('has-back',b\.classList\.contains\('on'\)\)/);
   assert.match(FAMILY, /body\.has-coachbar::after\{[^}]*pointer-events:none/);
 });
+test('F-174: a tap in Book a private or Reserve a court does not jump the sheet to the top', () => {
+  const src = FAMILY.match(/function keepPlace\(el\)\{.*\}\}\n/)[0]; const keepPlace = new Function(src + 'return keepPlace')();
+  const box = (max, y) => ({ max, _y: 0, get scrollTop() { return this._y; }, set scrollTop(v) { this._y = Math.min(Math.max(v, 0), this.max); }, at(v) { this.scrollTop = v; return this; } }).at(y);
+  let now = box(600, 420); const el = { querySelector: () => now };
+  const paint = (max) => { const back = keepPlace(el); now = box(max, 0); back(); return now.scrollTop; };
+  assert.equal(paint(600), 420);
+  assert.equal(paint(100), 100); assert.equal(paint(600), 420);   // shorter while the times load, then back to the place
+  assert.equal(paint(100), 100); now.scrollTop = 30; assert.equal(paint(600), 30);   // the parent scrolled meanwhile: that wins
+  for (const f of ['bk', 'rt']) { const p = FAMILY.slice(FAMILY.indexOf('function ' + f + 'Paint(){')); assert.ok(p.indexOf('keepPlace(el)') < p.indexOf('el.innerHTML') && p.indexOf('place();') < 9000); }
+});
