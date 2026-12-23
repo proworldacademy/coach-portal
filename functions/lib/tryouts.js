@@ -165,6 +165,13 @@ async function info(db) { let d = {}; try { const x = await db.doc('settings/try
 const TYPES = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/webp': 'webp' };
 const fileOf = (o, path) => (o && o.file ? o.file(path) : new (require('@google-cloud/storage').Storage)().bucket(BUCKET).file(path));
 
+/* a signed waiver: a photo or a PDF, in the app's private storage. No page reads it there; only this engine hands it to the team. */
+async function saveWaiver(o, key, body, now) {
+  const ext = TYPES[String(body.type || '')]; if (!ext) throw S.err(400, 'type', 'A photo or a PDF of the signed waiver.'); const buf = Buffer.from(String(body.data || ''), 'base64');
+  if (buf.length < 200) throw S.err(400, 'empty', 'That file is empty.'); if (buf.length > 7 * 1024 * 1024) throw S.err(413, 'big', 'That file is too big. 7 MB at most.');
+  const path = `waivers/${key}/${now}.${ext}`; await fileOf(o, path).save(buf, { contentType: body.type, resumable: false, metadata: { cacheControl: 'private, no-store' } }); return { path, type: body.type };
+}
+
 async function act(db, who, body, deps) {
   body = body || {}; const a = await access(db, who); const now = (deps && deps.now) || Date.now(); const me = S.clean(who.name || who.email, 80); const what = String(body.do || '');
   if (what === 'info') return Object.assign({ can: a.director }, await info(db));
@@ -190,10 +197,7 @@ async function act(db, who, body, deps) {
   }
   if (what === 'call') { if (!isDate(body.date) || hours(body.time) == null) throw S.err(400, 'when', 'Pick the day and the time of the call.'); await set({ callAt: { date: body.date, time: String(body.time).slice(0, 5) }, checks: tick('callset', true) }); return { ok: true }; }
   if (what === 'waiver') {
-    const ext = TYPES[String(body.type || '')]; if (!ext) throw S.err(400, 'type', 'A photo or a PDF of the signed waiver.'); const buf = Buffer.from(String(body.data || ''), 'base64');
-    if (buf.length < 200) throw S.err(400, 'empty', 'That file is empty.'); if (buf.length > 7 * 1024 * 1024) throw S.err(413, 'big', 'That file is too big. 7 MB at most.');
-    const path = `waivers/${id}/${now}.${ext}`; await fileOf(deps, path).save(buf, { contentType: body.type, resumable: false, metadata: { cacheControl: 'private, no-store' } });
-    await set({ waiver: { path, type: body.type, by: me, at: now }, checks: tick('forms', true) }); return { ok: true };
+    const w = await saveWaiver(deps, id, body, now); await set({ waiver: Object.assign(w, { by: me, at: now }), checks: tick('forms', true) }); return { ok: true };
   }
   if (what === 'waiver-open') { if (!(t.waiver && t.waiver.path)) throw S.err(404, 'waiver', 'No waiver on file.'); const [buf] = await fileOf(deps, t.waiver.path).download(); return { type: t.waiver.type, data: buf.toString('base64') }; }
   if (what === 'status') {
@@ -216,4 +220,4 @@ async function act(db, who, body, deps) {
   throw S.err(400, 'do', 'Nothing to do.');
 }
 
-module.exports = { sync, sweep, act, info, readPlayer, endH, blocked, gateMissing, sameDay, directorsFor, gonzalo, person, tellAll, PROGRAMS, GATE, STEPS, ARRIVAL, _useFetch: (f) => { fetchImpl = f || ((...a) => fetch(...a)); } };
+module.exports = { sync, sweep, act, info, readPlayer, endH, blocked, gateMissing, sameDay, directorsFor, gonzalo, person, tellAll, saveWaiver, fileOf, PROGRAMS, GATE, STEPS, ARRIVAL, _useFetch: (f) => { fetchImpl = f || ((...a) => fetch(...a)); } };

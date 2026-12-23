@@ -3100,7 +3100,7 @@ const PW_CONFIG = {
     const empty = S.loaded.players && !gs ? `<div class="a2card"><div class="a2row quiet"><span class="a2t"><b>No players on your name yet</b><small>A director puts your name on a player’s record.</small></span></div></div>` : '';
     const TY = S.loaded.tryouts ? tryouts() : null; const tyList = TY ? TY.today.concat(TY.week, TY.later, TY.result, TY.followup) : [];
     const tyCard = tyList.length ? a2sec('Try-outs', 'first priority') + `<div class="a2card">${tyList.slice(0, 6).map((t) => a2row(`<span class="a2ico" style="background:var(--lime)">${a2i('users')}</span>`, esc(t.name || 'Unnamed'), esc([t.date ? (t.date === todayISO() ? 'Today' : dayLabel(t.date)) : 'No date', t.time ? timeLabel(t.time) : '', tryGroupLabel(t), tryOpen(t).length ? tryOpen(t).length + ' to do' : 'ready'].filter(Boolean).join(' · ')), a2chev(), goAttr({ view: 'tryout', id: t.id }))).join('')}</div>` : '';
-    return `${notice()}${a2title('Players.', esc(a2day(now)))}${tyCard}${a2sec('Needs you')}${needsCard}${a2today()}${a2sec('Your groups', 'in touch this week')}${gs ? `<div class="a2card">${gs}</div>` : empty}`;
+    return `${notice()}${a2title('Players.', esc(a2day(now)))}${tyCard}${startsBlock()}${a2sec('Needs you')}${needsCard}${a2today()}${a2sec('Your groups', 'in touch this week')}${gs ? `<div class="a2card">${gs}</div>` : empty}`;
   }
   /* ── a group ── */
   function view2Group(gid) {
@@ -3372,7 +3372,7 @@ const PW_CONFIG = {
     const head = FRESH && web && !WEB.isDirector ? '' : `<div class="head"><div><div class="lbl">${day}</div><h1 class="title">Remind<em>ers.</em></h1></div></div>`;
     const freshTop = FRESH && web && !WEB.isDirector ? freshHome({ day, chats: msgUnread(), wk: wkList, ck: S.loaded.checks ? ckList : 0, nRep: S.loaded.assess ? nRep : 0, nStarted, nOpen, q, total: mineP.length, notes: nNotes, notesAll: web && WKN.data ? WKN.data.players.length : 0 }) : '';
     const logN = S.assess.filter((a) => WEB.isDirector || mineIds.has(a.playerId)).length;
-    return `${notice()}${head}${homeTryouts()}${freshTop || needsCard}${coachCard}${today}${pushCard()}
+    return `${notice()}${head}${homeTryouts()}${startsBlock()}${freshTop || needsCard}${coachCard}${today}${pushCard()}
       ${foldBox('log', 'Log of activity', logN ? logN + ' on file' : '', log ? `<div class="list">${log}</div>` : `<div class="empty">${S.loaded.assess || S.dbState === 'none' ? 'Nothing logged yet.' : 'Loading…'}</div>`)}`;
   }
   /* The fresh look (Nov 14, 2026 — Antonio: "incredible, new, modern, fresh"): a trial on two screens, Reminders and a player's page, first a trial
@@ -4572,6 +4572,8 @@ const PW_CONFIG = {
     else if (act === 'try-status' && S.route.id) { const v = b.getAttribute('data-v'); b.disabled = true; await tryDo({ do: 'status', status: v }, (o) => (v === 'came' ? 'Recorded. Next: the coach\u2019s three lines, then the feedback.' : v === 'planned' ? 'Back to planned.' : v === 'cancelled' ? 'Recorded as cancelled.' : o.gonzalo ? 'Recorded. Gonzalo has the task to set a new day.' : 'Recorded. Gonzalo could not be told yet, it is tried again by itself.')); }
     else if (act === 'try-copy') { const ta = document.getElementById(b.getAttribute('data-t')); try { await navigator.clipboard.writeText(ta ? ta.value || ta.textContent : ''); toast('Copied. Send it from your own number.'); } catch (e) { if (ta && ta.select) ta.select(); toast('Select the text and copy it.'); } }
     else if (act === 'try-waiver-open' && S.route.id) { const win = window.open('', '_blank'); const o = await tryDo({ do: 'waiver-open' }); if (o && o.data) { const bin = atob(o.data); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); const u = URL.createObjectURL(new Blob([u8], { type: o.type })); if (win) win.location = u; else location.href = u; } else if (win) win.close(); }
+    else if (act === 'start-tick') { b.disabled = true; await startDo({ do: b.getAttribute('data-off') ? 'untick' : 'tick', id: b.getAttribute('data-id'), step: b.getAttribute('data-c') }); }
+    else if (act === 'start-waiver-open') { const win = window.open('', '_blank'); try { const o = await api('../team/onboarding', { do: 'waiver-open', id: b.getAttribute('data-id') }); const u8 = Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0)); const u = URL.createObjectURL(new Blob([u8], { type: o.type })); if (win) win.location = u; else location.href = u; } catch (e) { if (win) win.close(); toast(e.message); } }
     else if (act === 'try-info') { S.ui.tryInfo = !S.ui.tryInfo; render(); }
     else if (act === 'del-assess') twoStep(b, 'da' + b.getAttribute('data-id'), async () => { const id = b.getAttribute('data-id'); if (!WEB.isOwner) return; b.disabled = true;
       try { try { await S.db.doc(`assessments/${id}/body/values`).delete(); } catch (e) { /* no body yet */ } await S.db.doc(`assessments/${id}`).delete(); toast('Report deleted. The player starts that one from zero.'); render(); }
@@ -4892,16 +4894,29 @@ const PW_CONFIG = {
   const TRYX = { info: null, busy: false, err: '' };
   const tryApi = (body) => api('../team/tryout', body);
   async function tryDo(body, said) { if (TRYX.busy) return null; TRYX.busy = true; try { const o = await tryApi(Object.assign({ id: S.route.id }, body)); if (said) toast(typeof said === 'function' ? said(o) : said); return o; } catch (e) { toast(e.message || 'That was not saved.'); return null; } finally { TRYX.busy = false; render(); } }
+  /* New families (owners, Dec 21, 2026): from the payment to the first months, one checklist per child. Engine: functions/lib/onboarding.js */
+  const STARTX = { data: null, at: 0, loading: false, busy: false, open: {} };
+  async function startLoad(force) { if (EDITION !== 'web' || STARTX.loading || (!force && Date.now() - STARTX.at < 60000)) return; STARTX.loading = true; try { STARTX.data = await api('../team/onboarding', { do: 'list' }); } catch (e) { /* the block stays hidden */ } STARTX.at = Date.now(); STARTX.loading = false; if (force || (STARTX.data && STARTX.data.rows.length)) render(); }
+  async function startDo(body, said) { if (STARTX.busy) return; STARTX.busy = true; try { const o = await api('../team/onboarding', body); if (said) toast(typeof said === 'function' ? said(o) : said); } catch (e) { toast(e.message || 'That was not saved.'); } STARTX.busy = false; await startLoad(true); }
+  function startsBlock() {
+    startLoad(); const D = STARTX.data; if (!D || !D.rows.length) return ''; const w = writable();
+    return `<div class="sect"><h2>New families</h2><span class="muted" style="font-size:12px">${D.rows.length}</span></div><div style="margin-bottom:30px">${D.rows.map((r) => { const keys = Object.keys(D.steps); const c = (k) => r.checks[k] && r.checks[k].done; const left = keys.filter((k) => !c(k)).length; const late = r.day > 7 && D.week.some((k) => !c(k));
+      const row = (k) => { const s = D.steps[k]; const d = c(k) ? r.checks[k] : null; return `<div class="furow${d ? ' ok' : ''}"><div><b>${esc(s.label)}</b>${d ? '' : ` <span class="muted" style="font-size:12px">${esc(s.who)}</span>`}<div class="hint">${d ? `Done${d.by ? ' by ' + esc(d.by) : ''}${d.at ? ' · ' + esc(fmtDate(d.at)) : ''}` : esc(s.hint)}</div></div>${!w ? '' : d ? `<div class="rowx">${k === 'waiver' && r.hasWaiver ? `<button class="btn sm" data-act="start-waiver-open" data-id="${esc(r.id)}">Open</button>` : ''}<button class="btn sm ghost" data-act="start-tick" data-id="${esc(r.id)}" data-c="${k}" data-off="1">Undo</button></div>` : k === 'waiver' ? `<label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Add the signed waiver<input data-startwaiver="${esc(r.id)}" type="file" accept="image/*,application/pdf" style="position:absolute;opacity:0;width:1px;height:1px"></label>` : k === 'brief' ? '' : `<button class="btn" data-act="start-tick" data-id="${esc(r.id)}" data-c="${k}">Done</button>`}</div>`; };
+      const ci = r.checkin || {}; const ck = `<div class="furow${ci.done || !ci.n ? ' calm' : ''}"><div><b>${ci.n ? 30 * ci.n + ' day check-in' : 'Check-in every 30 days'}</b> <span class="muted" style="font-size:12px">Director</span><div class="hint">${ci.done ? 'Done.' : ci.due ? 'Due ' + esc(dayLabel(ci.due)) + '.' : ''}</div></div>${w && ci.n && !ci.done ? `<button class="btn" data-act="start-tick" data-id="${esc(r.id)}" data-c="checkin">Done</button>` : ''}</div>`;
+      return `<details class="panel" style="margin-bottom:10px" data-start="${esc(r.id)}" ${STARTX.open[r.id] ? 'open' : ''}><summary><b>${esc(r.name)}</b> <span class="muted">${esc([r.program, r.coach ? 'Coach ' + r.coach : 'no coach'].filter(Boolean).join(' · '))}</span> ${r.confirmed ? `<span class="chip sent">Starts ${esc(dayLabel(r.start))}</span>` : '<span class="chip warn">Start not confirmed</span>'}${late ? '<span class="chip warn">Past day 7</span>' : left ? `<span class="chip">${left} to do</span>` : ''}</summary><div class="follow" role="group" aria-label="${esc(r.name)}" style="margin-top:12px">${keys.map(row).join('')}${ck}</div>${r.parent ? `<p class="hint" style="margin:10px 0 0">Parent: ${esc(r.parent)}${r.tried ? ' · did a tryout' : ''}</p>` : ''}</details>`; }).join('')}</div>`;
+  }
+  document.addEventListener('toggle', (ev) => { const d = ev.target; if (d && d.getAttribute && d.getAttribute('data-start')) STARTX.open[d.getAttribute('data-start')] = d.open; }, true);
   async function tryInfo() { if (TRYX.info || TRYX.loading || EDITION !== 'web') return; TRYX.loading = true; try { TRYX.info = await tryApi({ do: 'info' }); render(); } catch (e) { TRYX.err = e.message; } }
   /* a phone photo of a waiver is made smaller before it is sent */
-  async function tryWaiver(file) {
+  async function tryWaiver(file, start) {
     if (!file) return; let type = file.type || ''; let blob = file;
     if (/^image\//.test(type)) { try { const im = await createImageBitmap(file); const k = Math.min(1, 2000 / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)) || file; type = blob.type || type; } catch (e) { /* sent as it is */ } }
     if (blob.size > 7 * 1048576) { toast('That file is too big. 7 MB at most.'); return; }
     const data = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = bad; r.readAsDataURL(blob); }); toast('Saving the waiver\u2026');
+    if (start) { await startDo({ do: 'waiver', id: start, type, data }, (o) => (o.confirmed ? 'Waiver on file. The start date is confirmed.' : 'Waiver on file.')); return; }
     await tryDo({ do: 'waiver', type, data }, 'Waiver on file.');
   }
-  document.addEventListener('change', (ev) => { const t = ev.target; if (t && t.id === 'ty_waiver') { const f = t.files && t.files[0]; t.value = ''; tryWaiver(f); } if (t && t.id === 'ty_program') { const g = document.getElementById('ty_group'); if (g && !g.value && TRY_PROGRAMS[t.value]) g.value = TRY_PROGRAMS[t.value][1]; } });
+  document.addEventListener('change', (ev) => { const t = ev.target; if (t && t.id === 'ty_waiver') { const f = t.files && t.files[0]; t.value = ''; tryWaiver(f); } if (t && t.matches && t.matches('[data-startwaiver]')) { const f = t.files && t.files[0]; t.value = ''; tryWaiver(f, t.getAttribute('data-startwaiver')); } if (t && t.id === 'ty_program') { const g = document.getElementById('ty_group'); if (g && !g.value && TRY_PROGRAMS[t.value]) g.value = TRY_PROGRAMS[t.value][1]; } });
   const TRY_INFO = [['name', 'player name'], ['born', 'birth year'], ['group', 'group'], ['date', 'date'], ['time', 'time'], ['parent', 'parent name'], ['phone', 'phone']];
   const TRY_SOURCES = ['Referral', 'Website', 'Instagram', 'Tournament', 'Walk-in', 'School', 'Other'];
   const TRY_OUTCOMES = [['', '—'], ['offered', 'Place offered'], ['joined', 'Joined'], ['waitlist', 'Waitlist'], ['not-fit', 'Not the right fit'], ['declined', 'Family declined']];
@@ -5002,6 +5017,7 @@ const PW_CONFIG = {
         <div class="rowx">${EDITION === 'web' ? `<button class="btn" data-act="try-info" aria-expanded="${!!S.ui.tryInfo}">Practical information${TRYX.info ? ` · ${Object.values(TRYX.info.programs).filter((x) => !x.ready).length} missing` : ''}</button>` : ''}${writable() ? '<button class="btn pri" data-act="toggle-addtry">Add a try-out</button>' : ''}</div></div>
       ${S.ui.tryInfo ? tryInfoPanel() : ''}
       <div id="addtry" ${S.ui.addingTry ? '' : 'hidden'}>${S.ui.addingTry ? tryForm(null) : ''}</div>
+      ${startsBlock()}
       ${block('Today', '', ty.today)}
       ${block('This week', '', ty.week)}
       ${block('Coming up', '', ty.later)}
