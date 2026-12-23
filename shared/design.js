@@ -382,6 +382,11 @@
   const fold = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   const CSS = "#pw-viewing{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:2100;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);background:#0A0A0A;color:#fff;border:1px solid #E2FE78;border-radius:999px;padding:6px 6px 6px 14px;font:500 13px/1.2 'Aeonik Pro','Helvetica Neue',Arial,sans-serif;box-shadow:0 14px 40px -14px rgba(0,0,0,.6)}" +
     "@media(max-width:860px){#pw-viewing{left:14px;transform:none;max-width:calc(100vw - 96px);bottom:calc(100px + env(safe-area-inset-bottom,0px))}#pw-viewing .t small{display:none}}" +
+    /* F-172 (Dec 23, 2026): on a phone, in a family's view, the bar floated over the top of the page and of every sheet (the titles
+       "Your family", "Book a private", "Reserve a court" sat under it) and "Back to me" could run off the right edge. Now it is one
+       slim line with its own space: the page and the sheets start under it, the name shortens first, the two buttons always fit. */
+    "@media(max-width:899px){html.pw-va #pw-viewing{top:0;left:0;right:0;bottom:auto;transform:none;max-width:none;box-sizing:border-box;height:calc(38px + env(safe-area-inset-top,0px));border-radius:0;border:0;border-bottom:1px solid #E2FE78;padding:env(safe-area-inset-top,0px) 6px 0 12px;gap:6px;font-size:12px;box-shadow:none}html.pw-va #pw-viewing .t{flex:1}html.pw-va #pw-viewing button{padding:6px 10px;font-size:11.5px}" +
+    "html.pw-va body{padding-top:38px}html.pw-va .pwd-bar{top:calc(38px + env(safe-area-inset-top,0px))}html.pw-va .pwd-bar:not(.on){visibility:hidden}html.pw-va .ch-chat{top:38px}html.pw-va .ch-chat header{padding-top:12px}}" +
     "#pw-viewing .t{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pw-viewing .t b{color:#E2FE78;font-weight:700}#pw-viewing .t small{color:#B5B5B0;font-size:12px}" +
     "#pw-viewing button{flex:none;border:0;border-radius:999px;background:#E2FE78;color:#0A0A0A;font:700 12.5px 'Aeonik Pro','Helvetica Neue',Arial,sans-serif;padding:8px 13px;cursor:pointer;white-space:nowrap}#pw-viewing button.q{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.3)}" +
     "#pw-view{position:fixed;inset:0;z-index:2200;background:rgba(10,10,10,.45);display:flex;align-items:center;justify-content:center;padding:16px}" +
@@ -401,6 +406,7 @@
 
   function pill() {
     const v = get(); let el = document.getElementById("pw-viewing");
+    document.documentElement.classList.toggle("pw-va", !!(v && v.kind === "client"));
     if (!v) { if (el) el.remove(); return; }
     if (!document.body) { document.addEventListener("DOMContentLoaded", pill, { once: true }); return; }
     // a client's view is the client account and the public pages; anywhere else the choice would show nothing of theirs
