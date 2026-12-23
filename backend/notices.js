@@ -73,6 +73,6 @@
     const au = q('#nt-auto'); if (au) au.onclick = async () => { au.disabled = true; try { D.settings = await O.api('/api/admin/notices/settings', { campAuto: !D.settings.campAuto }); draw(); } catch (x) { O.toast(x.message || 'Not saved.'); au.disabled = false; } };
     paintCount(); recount();
   }
-  async function load() { D = await O.api('/api/admin/notices'); if (!D.templates.some((t) => t.id === F.tpl) || (!F.title && F.tpl === 'rain')) pick(F.tpl); if (host && host.isConnected) draw(); }
+  async function load() { const o = await O.api('/api/admin/notices'); if (!o || !Array.isArray(o.templates) || !o.templates.length) throw new Error('The notifications did not load. Reload the page.'); D = o; if (!D.templates.some((t) => t.id === F.tpl) || (!F.title && F.tpl === 'rain')) pick(F.tpl); if (host && host.isConnected) draw(); }
   window.PWNotices = { mount(el, opts) { host = el; O = opts; draw(); load().catch((e) => { host.innerHTML = ''; O.toast(e.message || 'Could not load the notifications.'); }); } };
 })();
