@@ -1080,6 +1080,9 @@ function dateTyped(inp,use){let keyed=false,tm=0;const go=()=>{clearTimeout(tm);
   inp.onkeydown=(e)=>{if(e.key==='Enter'){go();return}if(e.key!=='Tab')keyed=true};
   inp.onchange=()=>{if(!keyed){go();return}clearTimeout(tm);tm=setTimeout(go,900)};
   inp.onblur=()=>{if(keyed)go()}}
+/* F-174 (Dec 23, 2026): the booking sheets are drawn again after every tap, and each time they jumped to the top. This keeps the place. While times
+   are loading the sheet is shorter, so the place cannot be kept yet: it is remembered and used by the next drawing, unless the parent scrolled. */
+function keepPlace(el){const o=el.querySelector('.ch-bk');let y=o?o.scrollTop:0;if(o&&el._want!=null&&Math.abs(y-el._at)<2)y=el._want;return()=>{const n=el.querySelector('.ch-bk');if(!n)return;n.scrollTop=y;el._at=n.scrollTop;el._want=el._at<y-1?y:null}}
 /* Book a private (Nov 19, 2026): the kind, the day, the coach, then that coach's open times, straight from the coach's calendar. */
 let BK=null;
 function bkPaint(){
@@ -1088,6 +1091,7 @@ function bkPaint(){
   document.documentElement.style.overflow='hidden';const pl=(me.players||[]).concat(me.people||[]).find(x=>x.id===BK.player)||{};const nm=esc(pl.shortName||String(pl.name||'').split(' ')[0]);
   const kinds=[['tennis','Tennis'],['fitness','Fitness'],['mental','Mental']];const maxD=ymd(new Date(new Date(String(me.today)+'T12:00:00').getTime()+365*864e5));
   const cs=BK.coaches||[];const slots=BK.slots||[];
+  const place=keepPlace(el);
   el.innerHTML=`<header><button type="button" id="bk-x" aria-label="Back">${ico('arrow')}</button><div><h2>Book a private</h2><p>For ${nm}</p></div></header>
     <div class="ch-bk">
       <div><h3>What</h3><div class="opts">${kinds.map(([k,l])=>`<button type="button" data-bk-kind="${k}" aria-pressed="${BK.kind===k}">${l} private</button>`).join('')}</div></div>
@@ -1100,6 +1104,7 @@ function bkPaint(){
       <p class="n">${({30:'30 minutes',90:'90 minutes'})[BK.dur]||'One hour'}${!BK.coach?' · —':BK.price||bkCost(BK.dur||60)?' · '+esc(BK.price||bkCost(BK.dur||60)):''}. It is confirmed as soon as you book, and you get an e-mail with a reference number. Nothing is charged now: the card on file is charged after the lesson. Free to cancel until 24 hours before. After that, or for a no-show, the lesson is charged.</p>
       <div class="go${bkReady()||BK.busy?'':' idle'}"><button type="button" class="ch-btn" id="bk-go" ${bkReady()&&!BK.busy?'':'disabled'}>${BK.busy?'Booking…':BK.start==null?'Pick a time':BK.kind==='tennis'&&!BK.court?'Pick a court':'Book '+esc((slots.find(x=>x.start===BK.start)||{}).label||'')+(BK.kind==='tennis'?' · '+esc(((BK.courts||[]).find(c=>c.id===BK.court)||{}).name||''):'')}</button></div>
     </div>`;
+  place();
   document.getElementById('bk-x').onclick=()=>{BK=null;bkPaint()};
   el.querySelectorAll('[data-bk-kind]').forEach(b=>b.onclick=()=>{BK.kind=b.dataset.bkKind;BK.coach='';BK.coaches=[];BK.slots=[];BK.start=null;BK.court='';BK.courts=[];bkLoad()});
   dateTyped(document.getElementById('bk-date'),(v)=>{if(!BK||v===BK.date)return;BK.date=v;BK.start=null;BK.court='';BK.courts=[];bkLoad()});
@@ -1126,6 +1131,7 @@ function rtPaint(){
   let el=document.getElementById('rt');if(!RT){if(el)el.remove();document.documentElement.style.overflow='';return}
   if(!el){el=document.createElement('div');el.id='rt';el.className='ch-chat';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');document.body.appendChild(el)}
   document.documentElement.style.overflow='hidden';const slots=RT.slots||[];const lab=(slots.find(x=>x.start===RT.start)||{}).label||'';const has=(RT.mine||[]).some(v=>v.date===RT.date);const ready=RT.start!=null&&RT.court&&!has;
+  const place=keepPlace(el);
   el.innerHTML=`<header><button type="button" id="rt-x" aria-label="Back">${ico('arrow')}</button><div><h2>Reserve a court</h2><p>${me.courtFree?'Free with your membership':'$'+((me.courtCents||2000)/100).toFixed(0)+' an hour · paid by card'}</p></div></header>
     <div class="ch-bk">
       ${courtSaid()}
@@ -1140,6 +1146,7 @@ function rtPaint(){
       ${!me.courtFree&&RT.start!=null&&RT.date&&courtHours(RT.date,RT.start)<24?`<p class="n" id="rt-norefund" role="note" style="font-weight:700;color:#0A0A0A">${NOREFUND}.</p>`:''}
       <div class="go${ready||RT.busy?'':' idle'}"><button type="button" class="ch-btn" id="rt-go" ${ready&&!RT.busy?'':'disabled'}>${RT.busy?'Reserving…':has?'One court a day':RT.start==null?'Pick a time':!RT.court?'Pick a court'+(me.courtFree?'':' · $'+((me.courtCents||2000)*RT.dur/6000).toFixed(2)+' for '+esc(lab)):(me.courtFree?'Reserve ':'Pay $'+((me.courtCents||2000)*RT.dur/6000).toFixed(2)+(RT.card&&RT.useCard!==false?' with '+esc(RT.card.brand)+' '+esc(RT.card.last4):'')+' · ')+esc(lab)+' · '+esc(((RT.courts||[]).find(c=>c.id===RT.court)||{}).name||'')}</button></div>
     </div>`;
+  place();
   document.getElementById('rt-x').onclick=()=>{RT=null;rtPaint();courtsLoad()};
   el.querySelectorAll('[data-rt-day]').forEach(b=>b.onclick=()=>{if(RT.date===b.dataset.rtDay)return;RT.date=b.dataset.rtDay;RT.start=null;RT.court='';RT.courts=[];RT.allTimes=false;rtLoad()});
   el.querySelectorAll('[data-rt-dur]').forEach(b=>b.onclick=()=>{RT.dur=Number(b.dataset.rtDur);RT.court='';RT.courts=[];rtLoad().then(()=>{if(RT&&RT.start!=null)rtCourts()})});
