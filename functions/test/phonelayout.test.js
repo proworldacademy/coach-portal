@@ -26,3 +26,8 @@ test('F-171: the Your enrollment panel is not shown on a phone while nothing is 
   assert.match(ENROLL, /\.summary\.none\{display:none\}/);
   assert.match(ENROLL, /\$\{has\?'':' none'\}" id="summary"/);
 });
+test('F-174: on a phone the back arrow sits in the menu\'s row, and the page fades out behind a solid menu', () => {
+  assert.match(FAMILY, /body\.has-coachbar\.has-back \.pw-coachbar\{left:74px\}/);
+  assert.match(FAMILY, /classList\.toggle\('has-back',b\.classList\.contains\('on'\)\)/);
+  assert.match(FAMILY, /body\.has-coachbar::after\{[^}]*pointer-events:none/);
+});
