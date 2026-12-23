@@ -54,3 +54,12 @@ test('F-175: on a phone the team\'s bottom menu is slim, its labels each have th
   assert.equal(nameOf(item('Reminders', [{ sel: 'small', t: '19' }])), 'Reminders');
   assert.equal(nameOf(item('Locker Room', [])), 'Locker Room');
 });
+test('F-175: on a very short screen the open top menu runs to the bottom edge, so its rows are not cut after the third', () => {
+  const CSS = read('shared/design.css');
+  const m = /@media \(max-height:520px\)\{body \.pwd-menu\{max-height:calc\(100dvh - 76px - env\(safe-area-inset-top,0px\) - (\d+)px - env\(safe-area-inset-bottom,0px\)\)\}\}/.exec(CSS);
+  assert.ok(m); const room = 323 - 76 - Number(m[1]);   // the tester's screen: 323 high
+  assert.ok(room >= 4 * 47 + 20, 'four whole rows fit');
+  assert.ok(CSS.indexOf(m[0]) > CSS.indexOf('body .pwd-menu{background:#fff'));   // it comes after the rule it replaces
+  // the menu sits above the bottom bar it now covers
+  assert.match(CSS, /\.pwd-menu\{display:none;position:fixed;z-index:65;/); assert.match(read('shared/coachbar.js'), /z-index:60/);
+});

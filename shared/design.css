@@ -132,6 +132,9 @@ html.dark .pwd-theme button[aria-pressed="true"]{background:#E2FE78;color:#0A0A0
 /* the phone menu, Nov 15, 2026: solid (the page no longer shows through), folded doors, and it stops above the bottom bar */
 body .pwd-menu{background:#fff;-webkit-backdrop-filter:none;backdrop-filter:none;max-height:calc(100dvh - 76px - env(safe-area-inset-top,0px) - 116px - env(safe-area-inset-bottom,0px));overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 html.dark body .pwd-menu{background:#151515}
+/* F-175, Dec 23, 2026: on a very short screen (a phone on its side, or a page zoomed far in) the list had room for three rows and cut the third
+   across its letters. There the open menu runs to the bottom edge, over the bottom bar, so five rows show. */
+@media (max-height:520px){body .pwd-menu{max-height:calc(100dvh - 76px - env(safe-area-inset-top,0px) - 12px - env(safe-area-inset-bottom,0px))}}
 .pwd-menu .dr{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line)}
 .pwd-menu .dr a.d{flex:1;padding:14px 12px}
 .pwd-menu>a.d{padding:14px 12px}
