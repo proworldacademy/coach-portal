@@ -34,8 +34,8 @@ function seedRoster() {
   }, SETTINGS);
 }
 
-async function paidEnrollment(stripe, db) {
-  await CHECKOUT.createMonthlySession(stripe, Object.assign({ kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'f1' }, family));
+async function paidEnrollment(stripe, db, size) {
+  await CHECKOUT.createMonthlySession(stripe, Object.assign({ kind: 'monthly', program: 'afterschool', plan: '3', days: ['Mon', 'Wed', 'Fri'], start: '2026-10-13', _today: '2026-10-13', _now: NOW_OCT13, idempotency: 'f1' }, family, size ? { player: Object.assign({}, family.player, { size }) } : {}));
   const session = stripe._db.sessions[stripe._db.sessions.length - 1];
   Object.assign(session, { status: 'complete', payment_status: 'paid', customer: stripe._db.customers[0], payment_intent: { id: 'pi_1', payment_method: 'pm_card_1' }, customer_details: { email: 'jane.torres@example.com' }, line_items: { data: [{ description: 'Afterschool start month', amount_total: 62400 }] } });
   const sub = await CHECKOUT.ensureEnrollment(stripe, session, () => {});
@@ -830,4 +830,12 @@ test('F-124: a family brought over from Play by Point reads the same program wor
   assert.equal(await read({ programName: 'Something of its own', programShort: 'Own', days: ['Tue'] }), 'Own');
   /* the Saturday morning time is found by the program word: U8 has to be one of them */
   assert.ok(require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'family', 'index.html'), 'utf8').includes('10u|u10|\\bu8\\b'));
+});
+
+test('a new family: the shirt size from the form reaches the player, a made-up size does not; Home says when the start date is not confirmed', async () => {
+  const size = async (v) => { wire(); const db = fakeDb({}); const stripe = fakeStripe({ prices: PRICES });
+    const r = await paidEnrollment(stripe, db, v); const pl = (await db.collection('players').get()).docs[0]; return { db, stripe, id: pl.id, enroll: pl.data().enroll, r }; };
+  assert.equal((await size('ym')).enroll.size, 'YM'); assert.equal((await size('huge')).enroll.size, undefined); assert.equal((await size()).enroll.size, undefined);
+  const x = await size('M'); const me = async () => (await FAMILY.me(x.db, x.stripe, { email: 'jane.torres@example.com', name: '' }, { today: '2026-10-13' })).players[0].startHeld;
+  assert.equal(await me(), false); await x.db.doc('players/' + x.id).set({ startHeld: true }, { merge: true }); assert.equal(await me(), true);
 });

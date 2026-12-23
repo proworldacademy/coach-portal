@@ -154,6 +154,7 @@ async function monthlyPrep(stripe, body, opts) {
   if (q.mode === 'charge' && off(q.dueCents) < MIN_CHARGE_CENTS) { q.mode = 'anchor'; q.dueCents = 0; q.then = q.then.replace(/^Then /, 'First charge: '); q.lines = [{ label: `${q.startLabel.replace('Starts ', '')} to the end of the month: on us — nothing due today`, cents: 0 }]; }
   const meta = { kind: 'program', program: prog.id, program_name: prog.name, plan: plan.id, plan_label: plan.label, days: sched.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', start: q.start, anchor: q.anchorUnix ? String(q.anchorUnix) : '', qbo_class: prog.qbo, source: 'proworld-backend', by: parent.by };
   Object.assign(meta, QB.forPlan(prog, plan, { start: q.start, child: playerName }));   // F-162: the QuickBooks fields, on the session, the subscription, the invoice and the payment
+  if (sizeOf(body)) meta.size = sizeOf(body);
   if (sib) { meta.sibling = String(sib); meta.coupon = coupon; }
   let promoCoupon = '';
   if (promo && (promo.lasts === 'always' || !firstIsToday)) { try { promoCoupon = await promoPlanCoupon(stripe, promo); } catch (e) { throw S.err(409, 'promo', 'The code could not be applied right now. Nothing was charged. Ask Admin.'); } }
@@ -395,6 +396,9 @@ async function hasSemesterSibling(stripe, customerId, playerName) {
 /* F-154: a camp is sold by the day or by the week. The family names the days (or weeks) before paying, and how many it named IS the
    quantity, whatever the page sent; they go on the payment's description (receipt, invoice, Admin's payment list) and in its metadata as
    camp_days. One such line per purchase. The old packages of days are not sold any more (Antonio, Dec 22, 2026). */
+/* the player's shirt size from the form (optional): it goes to the player's record as enroll.size, and the director's gift package task reads it */
+const SIZES = ['YS', 'YM', 'YL', 'YXL', 'S', 'M', 'L', 'XL', 'XXL'];
+const sizeOf = (body) => { const v = String((body && body.player && body.player.size) || '').trim().toUpperCase(); return SIZES.includes(v) ? v : ''; };
 function campItems(items, body) {
   const all = CAT.oneTimeLines(); const lineOf = (i) => all[S.clean(i && i.lookup, 80)];
   const camps = items.filter((i) => { const l = lineOf(i); return l && l.kind === 'camp' && (l.by || l.legacy); });
@@ -460,7 +464,7 @@ async function createOneTimeSession(stripe, body, opts) {
   const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by };
   if (campPick) meta.camp_days = campPick.dates.join(',');
   Object.assign(meta, QB.forLines(qbLines, { when: (sem && sem.line ? CAT.SEMESTER.start : campPick ? campPick.dates[0] : CAL.todayET()), child: playerName }));
-  if (semMeta) Object.assign(meta, semMeta);
+  if (semMeta) Object.assign(meta, semMeta, sizeOf(body) ? { size: sizeOf(body) } : {});
   /* owners, Dec 20, 2026: a promo code may apply to anything, a semester too. It is taken off what is left after the days-left price and the
      sibling discount; Checkout takes one coupon, so the two are one coupon then. */
   const promo = await promoFor(body, opts, total);
