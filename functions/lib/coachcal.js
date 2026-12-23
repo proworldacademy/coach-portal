@@ -71,7 +71,7 @@ let ROSTER = null; let CLOCK = () => Date.now();
 async function roster(db) {
   if (ROSTER && CLOCK() - ROSTER.at < 5 * 60 * 1000) return ROSTER.list;
   const snap = await db.collection('players').get();
-  const list = snap.docs.map((d) => Object.assign({ id: d.id }, d.data() || {})).filter((p) => !p.status || p.status === 'active');
+  const list = snap.docs.map((d) => Object.assign({ id: d.id }, d.data() || {})).filter((p) => (!p.status || p.status === 'active') && p.startHeld !== true);   // a new family is on no roster until the payment and the signed waiver are in (lib/onboarding.js)
   ROSTER = { at: CLOCK(), list }; return list;
 }
 async function config(db) { try { const s = await db.doc('settings/coachCal').get(); return Object.assign({}, DEFAULTS, s.exists ? (s.data() || {}) : {}); } catch (e) { return DEFAULTS; } }
