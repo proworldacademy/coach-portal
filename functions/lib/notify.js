@@ -43,7 +43,7 @@ function net() { return override || fetcher(); }
 async function slack(db, which, text, lines, opts) {
   try { await require('./team').post(db, (opts && opts.team) || (which === 'coaches' ? 'coaches' : 'desk'), text, lines); } catch (e) { /* the team channel is extra */ }   // the same line in the team's own channel (Nov 15, 2026)
   try {
-    const s = await settings(db);
+    const s = await settings(db); if (which === 'coaches' && s.slackCoachesOff === true) return false;   // #new-enrollments is archived on Slack (owners, Dec 22, 2026): the Locker Room channel above still gets the line
     const hook = (which === 'coaches' ? s.slackCoaches : s.slackDesk) || s.slackDesk || s.slackCoaches;
     if (!hook || !/^https:\/\/hooks\.slack\.com\//.test(String(hook))) return false;
     const f = net(); if (!f) return false;

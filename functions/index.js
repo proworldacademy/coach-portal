@@ -650,6 +650,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       const who = await ADMIN.requireTeam(req); const b = req.body || {};
       if (route === 'GET /team/people') return send(res, 200, await TEAM.people(ctx.db));
       // try-outs (Dec 22, 2026; lib/tryouts.js): every tick, the waiver, the coach's three lines, no-show or rain, the practical information per program
+      if (route === 'POST /team/onboarding') { const out = await require('./lib/onboarding').act(ctx.db, who, b, {}); if (!['list', 'waiver-open'].includes(b.do)) logger.info('onboarding', { by: who.email, do: String(b.do || ''), step: String(b.step || '') }); return send(res, 200, out); }   // a new family's checklist (lib/onboarding.js)
       if (route === 'POST /team/tryout') { const out = await require('./lib/tryouts').act(ctx.db, who, b, { tell: (e, text) => TEAM.direct(ctx.db, e, text) }); if (!['info', 'waiver-open'].includes(b.do)) logger.info('tryout', { by: who.email, do: String(b.do || ''), step: String(b.step || b.status || '') }); return send(res, 200, out); }
       // timesheets and My Pay (Dec 22, 2026; payroll step 3): anyone on the team logs their own shifts; a director or an owner approves; a person reads their own pay
       if (route === 'POST /team/timesheet') return send(res, 200, await TIMESHEET.view(ctx.db, who, b));
@@ -1315,6 +1316,7 @@ exports.tryoutsTick = onSchedule({ schedule: '*/10 6-20 * * *', timeZone: CAL.TZ
   const T = require('./lib/tryouts'); const db = DB.get(); const deps = { tell: (e, text) => TEAM.direct(db, e, text) };
   try { const out = await T.sync(db, deps); if (out.added || out.moved || out.cancelled || out.back) logger.info('tryouts sync', out); } catch (e) { logger.error('tryouts sync failed', { message: e.message }); }
   try { const out = await T.sweep(db, deps); if (out.directors || out.gate || out.reminders || out.olivia) logger.info('tryouts told', out); } catch (e) { logger.error('tryouts sweep failed', { message: e.message }); }
+  try { const out = await require('./lib/onboarding').sweep(db, deps); if (out.opened || out.told || out.alerts) logger.info('new families', out); } catch (e) { logger.error('new families sweep failed', { message: e.message }); }
 });
 // 8:40 every evening: the AI reads the day's chats between parents and coaches and tells the director about an unhappy and a very happy family (owner, Dec 20, 2026)
 exports.chatMood = onSchedule({ schedule: '40 20 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 0, timeoutSeconds: 300, memory: '512MiB' }, async () => {
