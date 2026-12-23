@@ -2,8 +2,10 @@
    every product the catalog sells with its family-facing description (Checkout and invoices show it), the six start-month products
    the monthly flow charges against, and every price by lookup key with the amount the catalog publishes.
    `syncCatalog` fixes what the engine may fix on its own — creates the start-month products, rewrites descriptions, makes sure the
-   family portal is configured. It never creates or changes a price: a price change is made in the Dashboard first, then in catalog.js,
-   and until the two agree the line is simply not sold (stripe.js refuses it). */
+   family portal is configured. It never changes a price: a price change is made by an owner on Programs & prices (or in the Dashboard first,
+   then in catalog.js), and until the two agree the line is simply not sold (stripe.js refuses it).
+   ONE EXCEPTION, creating (Dec 22, 2026): a new camp marked `make` in the catalog gets its product and its MISSING prices from the owners'
+   Sync. A price that exists, right or wrong, is never touched. */
 'use strict';
 const CAT = require('./catalog');
 const S = require('./stripe');
@@ -57,6 +59,7 @@ function expectedProducts() {
      ('Afterschool · 10 FLEX Sessions | Tennis Only'), not only the program. Created by the sync; the price stays the catalog's. */
   { const sold = new Set(); for (const p of CAT.PROGRAMS) for (const k of p.packs || []) if (!k.legacy) sold.add(k.lookup);   /* only the packs on sale today */
     const seenPk = new Set(); for (const l of Object.values(CAT.oneTimeLines())) if (l.kind === 'pack' && l.sessions > 1 && sold.has(l.lookup) && !seenPk.has(l.lookup) && seenPk.add(l.lookup)) { const nm = CAT.display(l.label); out.push({ id: packProduct(l.lookup), name: nm, title: nm, description: 'Flexible sessions, booked one by one in the app. Good for 90 days from the day you buy it.', create: true }); } }
+  for (const c of CAT.CAMPS) if (c.make) out.push({ id: c.product, name: c.name, title: c.name, description: `${c.blurb} ${c.dates.replace(/ · /g, ', ')}.`, create: true, metadata: { kind: 'camp', camp: c.id, source: 'proworld-backend' } });
   for (const p of CAT.PROGRAMS) if (p.firstMonth && !p.alias) out.push({ id: p.firstMonth, name: `${CAT.display(p.name)} — start month (prorated by training days)`, title: `${CAT.display(p.name)} — start month (prorated by training days)`, description: FIRST_MONTH_DESCRIPTION, create: true, statement: STATEMENT[p.id] || 'PROWORLD', metadata: { kind: 'first_month', program: p.id, source: 'proworld-backend' } });
   return out;
 }
@@ -67,7 +70,7 @@ function expectedPrices() {
   const seen = new Set();   // one price can be sold under two programs (ITF Pro borrows Full Time's): it is checked once
   for (const p of CAT.PROGRAMS) for (const pl of p.plans) if (!seen.has(pl.lookup) && seen.add(pl.lookup)) out.push({ lookup: pl.lookup, label: p.short + ' · ' + pl.label, cents: pl.monthly * 100, recurring: true, cycle: CAT.cycleOf(pl), product: p.product });
   for (const m of CAT.MEMBERSHIP) out.push({ lookup: m.lookup, label: m.label, cents: m.price * 100, recurring: true, cycle: CAT.cycleOf(null), product: 'prod_VSwuLdnecvHOo2' });
-  for (const l of Object.values(CAT.oneTimeLines())) out.push({ lookup: l.lookup, label: l.label, cents: Math.round(l.price * 100), recurring: false, product: l.product, byProduct: !!l.byProduct });
+  for (const l of Object.values(CAT.oneTimeLines())) out.push({ lookup: l.lookup, label: l.label, cents: Math.round(l.price * 100), recurring: false, product: l.product, byProduct: !!l.byProduct, create: !!l.make });
   return out;
 }
 
@@ -97,7 +100,7 @@ async function checkCatalog(stripe) {
     prices.expected++;
     let p = byLookup[w.lookup];
     if (w.byProduct) { const prod = have[w.product]; p = prod && prod.default_price && typeof prod.default_price === 'object' ? prod.default_price : null; if (!p && prod && typeof prod.default_price === 'string') { try { p = await stripe.prices.retrieve(prod.default_price); } catch (e) { p = null; } } }
-    if (!p) { prices.missing.push({ lookup: w.lookup, label: w.label, cents: w.cents }); continue; }
+    if (!p) { prices.missing.push({ lookup: w.lookup, label: w.label, cents: w.cents, create: !!w.create, product: w.product }); continue; }
     const problems = [];
     if (p.unit_amount !== w.cents) problems.push(`$${(p.unit_amount || 0) / 100} in Stripe, catalog says $${w.cents / 100}`);
     const cy = w.cycle || CAT.cycleOf(null);
@@ -108,8 +111,8 @@ async function checkCatalog(stripe) {
     if (problems.length) prices.mismatched.push({ lookup: w.lookup, label: w.label, cents: w.cents, stripe: p.unit_amount, problem: problems.join('; ') });
     else prices.ok++;
   }
-  const fixable = products.missing.filter((m) => m.create).length + products.stale.length;
-  const blocking = products.missing.filter((m) => !m.create).length + products.archived.length + prices.missing.length + prices.mismatched.length;
+  const fixable = products.missing.filter((m) => m.create).length + products.stale.length + prices.missing.filter((m) => m.create).length;
+  const blocking = products.missing.filter((m) => !m.create).length + products.archived.length + prices.missing.filter((m) => !m.create).length + prices.mismatched.length;
   return { products, prices, fixable, blocking, ready: fixable === 0 && blocking === 0 };
 }
 
@@ -117,7 +120,7 @@ async function checkCatalog(stripe) {
 async function syncCatalog(stripe, log) {
   log = log || (() => {});
   const before = await checkCatalog(stripe);
-  const done = { created: [], updated: [], portal: null };
+  const done = { created: [], prices: [], updated: [], portal: null };
   const expected = expectedProducts();
   for (const m of before.products.missing) {
     const e = expected.find((x) => x.id === m.id);
@@ -125,6 +128,12 @@ async function syncCatalog(stripe, log) {
     await stripe.products.create({ id: e.id, name: e.name, description: e.description, statement_descriptor: e.statement, type: 'service', metadata: e.metadata });
     done.created.push(e.id); log(`created ${e.id} (${e.name})`);
   }
+  for (const m of before.prices.missing) {
+    if (!m.create) continue;
+    await stripe.prices.create({ currency: 'usd', unit_amount: m.cents, product: m.product, lookup_key: m.lookup, nickname: m.label, metadata: { kind: 'camp', source: 'proworld-backend' } }, { idempotencyKey: 'camp_price_' + m.lookup + '_' + m.cents });
+    done.prices.push(m.lookup); log(`price ${m.label}: $${m.cents / 100}`);
+  }
+  if (done.prices.length) S.forget(stripe);
   for (const s of before.products.stale) {
     await stripe.products.update(s.id, Object.assign({ description: s.to }, s.nameTo ? { name: s.nameTo } : {}));
     done.updated.push(s.id); log(`${s.nameTo ? 'name and description' : 'description'}: ${s.name}`);

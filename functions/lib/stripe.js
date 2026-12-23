@@ -33,6 +33,17 @@ async function resolvePrices(stripe, lookups) {
   return out;
 }
 /* after a price change: this engine instance reads the prices again on the next sale */
+/* the camps of the public catalog that can really be bought: a new camp shows only once Stripe has all its prices (owners' Sync catalog).
+   Asked again at most once a minute while something is missing. Stripe not answering hides the new camp, never the rest. */
+const ready = new Map(); let askedAt = 0;
+async function sellableCamps(getStripe, cat, now) {
+  now = now || Date.now(); const make = new Set(CAT.CAMPS.filter((c) => c.make).map((c) => c.id));
+  const wait = cat.camps.filter((c) => make.has(c.id) && !ready.get(c.id));
+  if (wait.length && now - askedAt > 60000) { askedAt = now;
+    for (const c of wait) { try { await resolvePrices(getStripe(), CAT.CAMPS.find((x) => x.id === c.id).options.filter((o) => !o.legacy).map((o) => o.lookup)); ready.set(c.id, true); } catch (e) { /* not yet */ } } }
+  return Object.assign({}, cat, { camps: cat.camps.filter((c) => !make.has(c.id) || ready.get(c.id)) });
+}
+function _campsReset() { ready.clear(); askedAt = 0; }   // tests
 /* which plan a subscription's price is: its lookup key, or, for a price an owner has since replaced (the families already on it keep
    it: "whoever is already signed up gets grandfathered in", Antonio, Dec 22, 2026), the plan key written on it when it was replaced */
 function planKey(price) { return (price && (price.lookup_key || (price.metadata && price.metadata.pw_plan))) || ''; }
@@ -123,4 +134,4 @@ async function cardOnFile(stripe, email) {
   const pm = live.find((m) => m.id === def) || live[0]; if (!pm) return null; const br = String(pm.card.brand || 'card');
   return { customer: c.id, pm: pm.id, brand: br === 'amex' ? 'Amex' : br.charAt(0).toUpperCase() + br.slice(1), last4: pm.card.last4 };
 }
-module.exports = { forget, planKey, cardOnFile, stripeFor, resolvePrices, oneTimeLine, monthlyPlanPrice, findOrCreateCustomer, portalUrl, portalConfiguration, clean, err, periodEnd, invoiceSubscription, customerId, API_VERSION };
+module.exports = { sellableCamps, _campsReset, forget, planKey, cardOnFile, stripeFor, resolvePrices, oneTimeLine, monthlyPlanPrice, findOrCreateCustomer, portalUrl, portalConfiguration, clean, err, periodEnd, invoiceSubscription, customerId, API_VERSION };

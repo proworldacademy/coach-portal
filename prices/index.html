@@ -102,7 +102,7 @@
     }).join("") + "</div>"));
     const camps = c.camps || [];
     jump.push(["camps", "Camps"]);
-    parts.push(sec("camps", "Camps", camps.length ? camps.length + " coming" : "none coming", camps.length ? '<div class="pp-grid">' + camps.map((k) => '<div class="card pp-card"><h3>' + esc(k.name) + '</h3><p class="meta">' + esc([k.dates, k.ages].filter(Boolean).join(" · ")) + '</p><table class="pp-t">' + k.options.slice().sort((a, b) => a.price - b.price).map((o) => row(o.label, "", usd(o.price), "once")).join("") + "</table></div>").join("") + "</div>" : '<p class="hint">No camp is on sale right now.</p>'));
+    parts.push(sec("camps", "Camps", camps.length ? camps.length + " coming" : "none coming", camps.length ? '<div class="pp-grid">' + camps.map((k) => '<div class="card pp-card"><h3>' + esc(k.name) + '</h3><p class="meta">' + esc([k.dates, k.ages].filter(Boolean).join(" · ")) + '</p><table class="pp-t">' + k.options.slice().sort((a, b) => a.price - b.price).map((o) => row(o.label, "", usd(o.price), o.by === "week" ? "a week" : o.by === "day" ? "a day" : "once")).join("") + "</table></div>").join("") + "</div>" : '<p class="hint">No camp is on sale right now.</p>'));
     const tiers = c.tiers || {}; const pros = c.pros || [];
     jump.push(["privates", "Private lessons"]);
     const tierNames = Object.keys(tiers);

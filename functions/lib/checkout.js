@@ -392,20 +392,24 @@ async function hasSemesterSibling(stripe, customerId, playerName) {
     return (r.data || []).some((x) => x.status === 'succeeded' && x.metadata && x.metadata.semester === CAT.SEMESTER.id && x.metadata.player && !sameName(x.metadata.player, playerName));
   } catch (e) { return false; }
 }
-/* F-154: the days of a camp option sold by the day ('3 HALF DAYS'). The family names them before paying; they go on the payment's
-   description (receipt, invoice, Admin's payment list) and in its metadata as camp_days. One such line per purchase. */
-function campDaysOf(lines, body) {
-  const withDays = lines.filter((l) => l && l.kind === 'camp' && l.pick);
-  if (!withDays.length) return null;
-  if (withDays.length > 1) throw S.err(400, 'days', 'Buy one camp option with days at a time. Nothing was charged.');
-  let dates = null;
-  try { dates = CAT.campDaysPicked(withDays[0], body.campDays, body._today || CAL.firstCampDay()); } catch (e) { throw S.err(400, 'days', e.message); }
-  return dates ? { dates, words: dates.map(CAT.campDayLabel).join(', ') } : null;
+/* F-154: a camp is sold by the day or by the week. The family names the days (or weeks) before paying, and how many it named IS the
+   quantity, whatever the page sent; they go on the payment's description (receipt, invoice, Admin's payment list) and in its metadata as
+   camp_days. One such line per purchase. The old packages of days are not sold any more (Antonio, Dec 22, 2026). */
+function campItems(items, body) {
+  const all = CAT.oneTimeLines(); const lineOf = (i) => all[S.clean(i && i.lookup, 80)];
+  const camps = items.filter((i) => { const l = lineOf(i); return l && l.kind === 'camp' && (l.by || l.legacy); });
+  if (camps.some((i) => lineOf(i).legacy)) throw S.err(400, 'items', 'This camp is sold by the day or by the week now. Pick one of those. Nothing was charged.');
+  if (!camps.length) return { items, pick: null };
+  if (camps.length > 1) throw S.err(400, 'days', 'Buy one camp option at a time. Nothing was charged.');
+  let got = null;
+  try { got = CAT.campDaysPicked(lineOf(camps[0]), body.campDays, body._today || CAL.firstCampDay()); } catch (e) { throw S.err(400, 'days', e.message); }
+  return { items: items.map((i) => i === camps[0] ? Object.assign({}, i, { qty: got.length }) : i), pick: { dates: got.map((x) => x.date), words: got.map((x) => x.label).join(', ') } };
 }
 async function createOneTimeSession(stripe, body, opts) {
   const { player, parent, playerName } = validatePeople(body);
-  const items = Array.isArray(body.items) ? body.items.slice(0, 10) : [];
+  let items = Array.isArray(body.items) ? body.items.slice(0, 10) : [];
   if (!items.length) throw S.err(400, 'items', 'Nothing to buy.');
+  const camp = campItems(items, body); items = camp.items; const campPick = camp.pick;
   const customer = await S.findOrCreateCustomer(stripe, parent);
   const line_items = []; const labels = []; const quoteLines = []; let total = 0; let kinds = new Set(); const qbLines = [];
   let sem = null;
@@ -419,7 +423,6 @@ async function createOneTimeSession(stripe, body, opts) {
     let own = null; if (line.kind === 'pack' && line.sessions > 1) { try { const pr = await stripe.products.retrieve(require('./catalog-sync').packProduct(line.lookup)); if (pr && pr.active !== false && !pr.deleted) own = pr.id; } catch (e) { own = null; } }
     line_items.push(own ? { price_data: { currency: 'usd', product: own, unit_amount: price.unit_amount }, quantity: qty } : { price: price.id, quantity: qty }); labels.push(line.label + (qty > 1 ? ' × ' + qty : '')); quoteLines.push({ label: line.label + (qty > 1 ? ' × ' + qty : ''), cents: price.unit_amount * qty }); total += price.unit_amount * qty; kinds.add(line.kind); qbLines.push(line);
   }
-  const campPick = campDaysOf(qbLines, body);
   const note = S.clean(body.note, 200);
   if (!line_items.length) {                                                       // free trial only: register the family, no payment
     await stripe.customers.update(customer.id, { metadata: { last_trial: CAL.todayET() + ' · ' + playerName } });
@@ -456,7 +459,7 @@ async function createOneTimeSession(stripe, body, opts) {
   const description = labels.join(' + ') + ' · ' + playerName + (campPick ? ' · ' + campPick.words : '') + (note ? ' · ' + note : '');
   const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by };
   if (campPick) meta.camp_days = campPick.dates.join(',');
-  Object.assign(meta, QB.forLines(qbLines, { when: (sem && sem.line ? CAT.SEMESTER.start : CAL.todayET()), child: playerName }));
+  Object.assign(meta, QB.forLines(qbLines, { when: (sem && sem.line ? CAT.SEMESTER.start : campPick ? campPick.dates[0] : CAL.todayET()), child: playerName }));
   if (semMeta) Object.assign(meta, semMeta);
   /* owners, Dec 20, 2026: a promo code may apply to anything, a semester too. It is taken off what is left after the days-left price and the
      sibling discount; Checkout takes one coupon, so the two are one coupon then. */
@@ -532,8 +535,9 @@ async function dupGuard(stripe, body, customerId, cents, playerName) {
 async function payOneTimeOnFile(stripe, body, card, opts) {
   if (!card || !card.pm || !card.customer) throw S.err(409, 'no_card', 'There is no card on file. Use the secure payment page.');
   const { player, parent, playerName } = validatePeople(body);
-  const items = Array.isArray(body.items) ? body.items.slice(0, 10) : [];
+  let items = Array.isArray(body.items) ? body.items.slice(0, 10) : [];
   if (!items.length) throw S.err(400, 'items', 'Nothing to buy.');
+  const camp = campItems(items, body); items = camp.items; const campPick = camp.pick;
   const customer = await S.findOrCreateCustomer(stripe, parent);
   if (customer.id !== card.customer) throw S.err(409, 'no_card', 'The card on file belongs to another account. Use the secure payment page.');
   const labels = []; const quoteLines = []; let total = 0; const kinds = new Set(); const qbLines = [];
@@ -545,12 +549,11 @@ async function payOneTimeOnFile(stripe, body, card, opts) {
     labels.push(l); quoteLines.push({ label: l, cents: price.unit_amount * qty }); total += price.unit_amount * qty; kinds.add(line.kind); qbLines.push(line);
   }
   if (!(total > 0)) throw S.err(400, 'items', 'Nothing to pay.');
-  const campPick = campDaysOf(qbLines, body);
   const note = S.clean(body.note, 200);
   const description = labels.join(' + ') + ' · ' + playerName + (campPick ? ' · ' + campPick.words : '') + (note ? ' · ' + note : '');
   const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by, paid_with: 'card-on-file' };
   if (campPick) meta.camp_days = campPick.dates.join(',');
-  Object.assign(meta, QB.forLines(qbLines, { when: CAL.todayET(), child: playerName }));
+  Object.assign(meta, QB.forLines(qbLines, { when: campPick ? campPick.dates[0] : CAL.todayET(), child: playerName }));
   const promo = await promoFor(body, opts, total);
   if (promo) { meta.promo = promo.code; meta.promo_off = String(promo.offCents); quoteLines.push({ label: `Promo code ${promo.code} (${promo.words})`, cents: -promo.offCents }); total = promo.payCents; }
   const idem = body.idempotency ? S.clean(body.idempotency, 60) : '';

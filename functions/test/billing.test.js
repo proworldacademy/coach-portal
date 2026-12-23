@@ -69,7 +69,7 @@ test('functions/index.js parses (it is never required by the tests, so a stray c
 
 test('every catalog line has a lookup key and the lines are unique', () => {
   const lines = CAT.oneTimeLines();
-  assert.equal(Object.keys(lines).length, 130);                                              // + the U10 $85 single and the Afterschool $125 drop-in (F-104, F-108)
+  assert.equal(Object.keys(lines).length, 144);   // + the 14 day and week prices of the four summer 2027 camps                                              // + the U10 $85 single and the Afterschool $125 drop-in (F-104, F-108)
   assert.equal(lines.u10_2027_dropin.price, 85); assert.equal(lines.afterschool_2027_dropin.price, 125); assert.equal(lines.afterschool_fall26_dropin.price, 115); assert.equal(lines.u10adv_fall26_dropin.price, 75);
   //                                              // 94 Play by Point lines + the $1 test private + 18 winter camp lines + 3 Full Time 2027 lines
   for (const p of CAT.PROGRAMS) for (const pl of p.plans) if (!pl.every) assert.match(pl.lookup, /_monthly$/);
@@ -381,27 +381,27 @@ function liveLikeProducts() {
   return out;
 }
 test('catalog check: 31 products and 141 prices are expected (26 + 112 Play by Point, the staff test with its monthly plan, the three winter camps, the six Full Time 2027 prices); the sync creates the start-month products and rewrites descriptions, never prices', async () => {
-  assert.equal(SYNC.expectedProducts().length, 36);   // + the five session packs on sale, each a product of its own (F-155)
-  assert.equal(SYNC.expectedPrices().length, 156);   // + the two Tester plans by number of days (Dec 18, 2026)   // + F-104 U10 single $85, F-106 U14 three sessions $1,650, F-108 Afterschool drop-in $125, F-107 nine Spring semester prices
+  assert.equal(SYNC.expectedProducts().length, 40);   // + the four summer 2027 camps   // + the five session packs on sale, each a product of its own (F-155)
+  assert.equal(SYNC.expectedPrices().length, 170);   // + 14 summer 2027 camp prices   // + the two Tester plans by number of days (Dec 18, 2026)   // + F-104 U10 single $85, F-106 U14 three sessions $1,650, F-108 Afterschool drop-in $125, F-107 nine Spring semester prices
   const wi = SYNC.expectedPrices().filter((x) => /^wi26_/.test(x.lookup));
   assert.equal(wi.length, 18); assert.ok(wi.every((x) => !x.recurring && /^prod_VUk/.test(x.product)));
   assert.equal(wi.find((x) => x.lookup === 'wi26_u10_week').cents, 51500);
   const stripe = fakeStripe({ prices: PRICES, products: liveLikeProducts() });
   const before = await SYNC.checkCatalog(stripe);
-  assert.equal(before.products.missing.length, 11); assert.ok(before.products.missing.every((m) => m.create && /^pw_(firstmonth|pack)_/.test(m.id)));
+  assert.equal(before.products.missing.length, 15); assert.ok(before.products.missing.every((m) => m.create && /^pw_(firstmonth|pack|camp)_/.test(m.id)));
   assert.equal(before.products.stale.length, 25); assert.equal(before.products.ok, 0);
-  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [156, 156, 0, 0]);
-  assert.equal(before.fixable, 36); assert.equal(before.blocking, 0); assert.equal(before.ready, false);
+  assert.deepEqual([before.prices.expected, before.prices.ok, before.prices.missing.length, before.prices.mismatched.length], [170, 170, 0, 0]);
+  assert.equal(before.fixable, 40); assert.equal(before.blocking, 0); assert.equal(before.ready, false);
   const lines = [];
   const out = await SYNC.syncCatalog(stripe, (l) => lines.push(l));
-  assert.equal(out.done.created.length, 11); assert.equal(stripe._db.products.pw_pack_afterschool_2027_flex10.name, 'Afterschool · 10 FLEX Sessions | Tennis Only'); assert.equal(out.done.updated.length, 25); assert.ok(out.done.portal);
+  assert.equal(out.done.created.length, 15); assert.equal(stripe._db.products.pw_pack_afterschool_2027_flex10.name, 'Afterschool · 10 FLEX Sessions | Tennis Only'); assert.equal(out.done.updated.length, 25); assert.ok(out.done.portal);
   const made = stripe._db.products.pw_firstmonth_afterschool;
   assert.equal(made.name, 'Afterschool — start month (prorated by training days)');   // F-149: no past season on the payment page
   assert.equal(made.statement_descriptor, 'PROWORLD AFTERSCHOOL'); assert.equal(made.metadata.kind, 'first_month');
   assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.description, 'Afterschool program · tennis and fitness.');
   assert.equal(stripe._db.products.prod_VSweKxrlHVGGqf.name, 'Afterschool'); assert.equal(stripe._db.products.prod_VSwfrBU79qetLs.name, 'U8');   // F-149: the program products are renamed by the sync, nothing else
   assert.ok(!stripe._calls.some((c) => /^prices\.(create|update)/.test(c.name)), 'prices are never written');
-  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 36); assert.equal(out.after.prices.ok, 156);
+  assert.equal(out.after.ready, true); assert.equal(out.after.products.ok, 40); assert.equal(out.after.prices.ok, 170);
   // a second sync changes nothing
   const again = await SYNC.syncCatalog(stripe);
   assert.deepEqual([again.done.created.length, again.done.updated.length], [0, 0]);
@@ -847,54 +847,66 @@ test('F-132 (Dec 21, 2026): a start day inside the winter break says why nothing
   const j = CHECKOUT.monthlyQuote('afterschool', plan, '2027-01-11', '2026-12-21', now); assert.doesNotMatch(j.then, /Winter break/);
 });
 
-/* F-154 (Dec 22, 2026): a camp option sold by the day is bought with its days named */
-test('camp days (F-154): 3 half days, 4 half days and 3 full days ask which days; only days still to come, no closed day, no full day on a half-days-only date; the days go on the payment', async () => {
-  // the list a family sees
-  const all = CAT.campDays('wiu13', 'half3', '2026-12-01');
-  assert.equal(all.need, 3);
-  assert.deepEqual(all.days.map((d) => d.date), ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']);   // Mon to Thu, never Fri Dec 25 or Jan 1
-  assert.equal(all.days[0].label, 'Mon Dec 21');
-  assert.deepEqual(CAT.campDays('wiu13', 'full3', '2026-12-01').days.map((d) => d.date), ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-28', '2026-12-29', '2026-12-30']);   // Dec 24 and 31 are half days only
-  assert.deepEqual(CAT.campDays('wi13', 'half4', '2026-12-29').days.map((d) => d.date), ['2026-12-29', '2026-12-30', '2026-12-31']);   // days gone by are not offered
-  assert.equal(CAT.campDays('wi13', 'half4', '2026-12-29').need, 3, 'fewer days left than the option: pick the ones left');
-  assert.equal(CAT.campDays('wiu10', 'week', '2026-12-01'), null, 'a whole week and a single day have nothing to pick here');
-  assert.equal(CAT.campDays('wiu10', 'half', '2026-12-01'), null);
-  const pub = CAT.publicCatalog('2026-12-22').camps.find((c) => c.id === 'wiu10');
-  assert.equal(pub.options.find((o) => o.id === 'half3').pick, 3); assert.equal(pub.options.find((o) => o.id === 'half3').days[0].date, '2026-12-22');
-  assert.equal(pub.options.find((o) => o.id === 'week').pick, undefined);
-  for (const c of ['wi13', 'wiu13', 'wiu10']) for (const o of ['half3', 'half4', 'full3']) assert.ok(CAT.campDays(c, o, '2026-12-01'), c + ' ' + o);
+/* Antonio, Dec 22, 2026: "There shouldn't be any packages for camps. Camps are just by day or by week. Packages are just for the academy." */
+test('camps are sold by the day or by the week: no packages on sale, the days or weeks still to come, the price is per day or week picked', async () => {
+  const D = (c, o, t) => CAT.campDays(c, o, t).map((d) => d.date);
+  assert.deepEqual(D('wiu13', 'half', '2026-12-01'), ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']);   // Mon to Thu, never Dec 25
+  assert.deepEqual(D('wiu13', 'full', '2026-12-23'), ['2026-12-23', '2026-12-28', '2026-12-29', '2026-12-30']);   // no full day on Dec 24 and 31, no day gone by
+  assert.deepEqual(CAT.campDays('wiu10', 'week', '2026-12-01').map((d) => d.label), ['Dec 21–24', 'Dec 28–31']);
+  assert.deepEqual(CAT.campDays('wiu10', 'week', '2026-12-22').map((d) => d.label), ['Dec 28–31'], 'a week that has started is not sold');
+  assert.equal(CAT.campDays('wiu10', 'half3', '2026-12-01'), null);
+  const pub = CAT.publicCatalog('2026-12-22', '2026-12-23');
+  for (const c of pub.camps) for (const o of c.options) { assert.ok(['day', 'week'].includes(o.by) && o.days.length, c.name + ' ' + o.label); assert.ok(!/^\d/.test(o.label), 'no package on sale: ' + o.label); }
+  assert.deepEqual(CAT.publicCatalog('2026-12-31', '2027-01-01').camps.filter((c) => /Winter/.test(c.name)), [], 'nothing left to pick: the camp leaves the list');
   // the payment page
   const stripe = fakeStripe({ prices: PRICES, products: PRODUCTS });
-  const buy = (campDays, lookup) => CHECKOUT.createOneTimeSession(stripe, Object.assign({ kind: 'items', items: [{ lookup: lookup || 'wi26_u13_half3' }], campDays, _today: '2026-12-22' }, family));
-  await assert.rejects(buy(undefined), /Pick 3 camp days\. Nothing was charged\./);
-  await assert.rejects(buy(['2026-12-28', '2026-12-29']), /Pick 3 camp days/);
-  await assert.rejects(buy(['2026-12-21', '2026-12-28', '2026-12-29']), /Pick 3 camp days/, 'a day already gone does not count');
-  await assert.rejects(buy(['2026-12-25', '2026-12-28', '2026-12-29']), /Pick 3 camp days/, 'a closed day does not count');
-  await assert.rejects(buy(['2026-12-24', '2026-12-28', '2026-12-29'], 'wi26_u13_full3'), /Pick 3 camp days/, 'no full day on Dec 24');
-  await assert.rejects(buy(['2026-12-28', '2026-12-28', '2026-12-29']), /Pick 3 camp days/, 'the same day twice is one day');
+  const buy = (campDays, lookup, qty) => CHECKOUT.createOneTimeSession(stripe, Object.assign({ kind: 'items', items: [{ lookup: lookup || 'wi26_u13_half_dropin', qty }], campDays, _today: '2026-12-22' }, family));
+  await assert.rejects(buy(undefined), /Pick at least one camp day\. Nothing was charged\./);
+  await assert.rejects(buy(['2026-12-21', '2026-12-28']), /not open any more/, 'a day gone by');
+  await assert.rejects(buy(['2026-12-25']), /not open any more/, 'a closed day');
+  await assert.rejects(buy(['2026-12-24'], 'wi26_u13_full_dropin'), /not open any more/, 'no full day on Dec 24');
+  await assert.rejects(buy(['2026-12-28', '2026-12-29', '2026-12-30'], 'wi26_u13_half3'), /sold by the day or by the week now/, 'an old page cannot buy a package');
+  await assert.rejects(buy(undefined, 'wi26_u13_week'), /Pick at least one camp week/);
   assert.equal(stripe._calls.some((c) => c.name === 'checkout.sessions.create'), false, 'nothing is opened until the days are right');
-  await buy(['2026-12-30', '2026-12-28', '2026-12-24']);
+  await buy(['2026-12-30', '2026-12-28', '2026-12-28'], undefined, 7);                     // the days decide the quantity, not the page; the same day twice is one day
   const p = stripe._calls.find((c) => c.name === 'checkout.sessions.create').args.params;
-  assert.equal(p.metadata.camp_days, '2026-12-24,2026-12-28,2026-12-30');
-  assert.match(p.payment_intent_data.description, /3 HALF DAYS · Ava Torres · Thu Dec 24, Mon Dec 28, Wed Dec 30/);
-  assert.equal(p.line_items[0].price, 'price_wi26_u13_half3', 'the price is the catalog price, the days change nothing');
-  // a whole week needs no days
-  await CHECKOUT.createOneTimeSession(stripe, Object.assign({ kind: 'items', items: [{ lookup: 'wi26_u13_week' }], _today: '2026-12-22' }, family));
+  assert.deepEqual([p.line_items[0].price, p.line_items[0].quantity, p.metadata.camp_days, p.metadata.items], ['price_wi26_u13_half_dropin', 2, '2026-12-28,2026-12-30', 'wi26_u13_half_dropinx2']);
+  assert.match(p.payment_intent_data.description, /× 2 · Ava Torres · Mon Dec 28, Wed Dec 30/);
   // the card on file
   const s2 = fakeStripe({ prices: PRICES, products: PRODUCTS });
   const cus = await S.findOrCreateCustomer(s2, family.parent); const card = { customer: cus.id, pm: 'pm_amex', brand: 'Amex', last4: '7007' };
-  const body = Object.assign({ kind: 'items', items: [{ lookup: 'wi26_u10_full3' }], idempotency: 'camp1', _today: '2026-12-22' }, family);
-  await assert.rejects(() => CHECKOUT.payOneTimeOnFile(s2, body, card), /Pick 3 camp days/);
-  assert.equal(s2._calls.some((c) => c.name === 'paymentIntents.create'), false, 'no charge without the days');
-  await CHECKOUT.payOneTimeOnFile(s2, Object.assign({}, body, { campDays: ['2026-12-22', '2026-12-23', '2026-12-28'] }), card);
+  const body = Object.assign({ kind: 'items', items: [{ lookup: 'su27_u10_week_full' }], idempotency: 'camp1', _today: '2026-12-22' }, family);
+  await assert.rejects(() => CHECKOUT.payOneTimeOnFile(s2, body, card), /Pick at least one camp week/);
+  assert.equal(s2._calls.some((c) => c.name === 'paymentIntents.create'), false, 'no charge without the weeks');
+  await CHECKOUT.payOneTimeOnFile(s2, Object.assign({}, body, { campDays: ['2027-06-01', '2027-07-06'] }), card);
   const pi = s2._calls.find((c) => c.name === 'paymentIntents.create').args.params;
-  assert.equal(pi.amount, 45000); assert.equal(pi.metadata.camp_days, '2026-12-22,2026-12-23,2026-12-28'); assert.match(pi.description, /Tue Dec 22, Wed Dec 23, Mon Dec 28/);
+  assert.equal(pi.amount, 119000); assert.equal(pi.metadata.service_month, '2027-06', 'the month of the camp, not of the payment'); assert.match(pi.description, /Jun 1–4, Jul 6–9/);
   // what Stripe's page says under the camp name: no Jan 1 on a camp that ends Dec 31
-  const SYNC2 = require('../lib/catalog-sync'); const src = fs.readFileSync(path.join(__dirname, '../lib/catalog-sync.js'), 'utf8');
-  assert.ok(SYNC2 && !/Winter camp[^\n]*Jan 1/.test(src));
-  // the enrollment page carries the step and sends the days
+  assert.ok(!/Winter camp[^\n]*Jan 1/.test(fs.readFileSync(path.join(__dirname, '../lib/catalog-sync.js'), 'utf8')));
   const page = fs.readFileSync(path.join(__dirname, '../../enroll/index.html'), 'utf8');
   assert.ok(/id="s-campdays"/.test(page) && /campDays:e\.campDays/.test(page) && /data-campdays-ok/.test(page));
+});
+test('Summer Camp 2027: ten weeks, closed Mon Jul 5, the prices Antonio confirmed, no 12 & Under full day', () => {
+  const by = Object.fromEntries(CAT.CAMPS.filter((c) => /Summer Camp 2027/.test(c.name)).map((c) => [c.id, Object.fromEntries(c.options.map((o) => [o.id, o.price]))]));
+  assert.deepEqual(by, { summ27_13: { half: 160, full: 230, week_half: 695, week_full: 1095 }, summ27_u13: { half: 165, week_half: 595 }, summ27_u10: { half: 100, full: 150, week_half: 395, week_full: 595 }, summ27_soccer: { half: 100, full: 150, week_half: 395, week_full: 595 } });
+  const w = CAT.campDays('summ27_u10', 'week_full', '2027-01-01').map((x) => x.label);
+  assert.equal(w.length, 10); assert.deepEqual([w[0], w[4], w[5], w[9]], ['Jun 1–4', 'Jun 28–Jul 2', 'Jul 6–9', 'Aug 2–6']);
+  assert.ok(!CAT.campDays('summ27_u10', 'half', '2027-01-01').some((x) => x.date === '2027-07-05'));
+  const ids = CAT.CAMPS.filter((c) => c.make).map((c) => c.id); assert.deepEqual([CAT.campFor('u10', ids, 7), CAT.campFor('as', ids, 11), CAT.campFor('as', ids, 15)], ['summ27_u10', 'summ27_u13', 'summ27_13']);
+});
+test('a new camp: hidden until Stripe has its prices; the owners\' sync creates only the missing ones and never touches a price that exists', async () => {
+  S._campsReset(); const pub = CAT.publicCatalog('2026-12-22', '2026-12-23'); const summer = (c) => c.camps.filter((x) => /Summer/.test(x.name)).length;
+  const wrong = { id: 'price_x', object: 'price', lookup_key: 'su27_u10_half', unit_amount: 9000, type: 'one_time', active: true, currency: 'usd', product: 'pw_camp_summ27_u10' };
+  const stripe = fakeStripe({ prices: PRICES.filter((p) => !/^su27_/.test(p.lookup_key)).concat([wrong]), products: liveLikeProducts() });
+  const a = await S.sellableCamps(() => stripe, pub, 1e6); assert.equal(summer(a), 0); assert.equal(a.camps.length, 3, 'the winter camps stay');
+  const out = await SYNC.syncCatalog(stripe);
+  assert.equal(out.done.prices.length, 13); assert.equal(stripe._calls.filter((c) => c.name === 'prices.create').length, 13); assert.ok(!stripe._calls.some((c) => c.name === 'prices.update')); assert.equal(wrong.unit_amount, 9000);
+  assert.equal(stripe._db.products.pw_camp_summ27_u10.name, '10 & Under | Summer Camp 2027');
+  assert.equal(out.after.prices.missing.length, 0); assert.deepEqual(out.after.prices.mismatched.map((m) => m.lookup), ['su27_u10_half'], 'a different price in Stripe is named, not changed');
+  assert.equal(summer(await S.sellableCamps(() => stripe, pub, 1e6 + 1000)), 0, 'asked again at most once a minute');
+  assert.equal(summer(await S.sellableCamps(() => stripe, pub, 1e6 + 61000)), 4);
+  S._campsReset(); assert.equal((await S.sellableCamps(() => { throw new Error('no key'); }, pub, 5e6)).camps.length, 3, 'Stripe not answering hides only the new camp');
+  S._campsReset();
 });
 
 test('F-154: today is on the camp day list until 9 AM Florida time, then the list starts tomorrow', () => {
@@ -902,6 +914,6 @@ test('F-154: today is on the camp day list until 9 AM Florida time, then the lis
   assert.equal(CAL.firstCampDay(new Date('2026-12-22T13:59:00Z')), '2026-12-22');   // 8:59 AM
   assert.equal(CAL.firstCampDay(new Date('2026-12-22T14:00:00Z')), '2026-12-23');   // 9:00 AM
   assert.equal(CAL.firstCampDay(new Date('2026-12-23T04:30:00Z')), '2026-12-23');   // 11:30 PM on the 22nd
-  const pick = CAT.publicCatalog('2026-12-22', '2026-12-23').camps.find((c) => c.id === 'wiu10').options.find((o) => o.id === 'half3');
-  assert.equal(pick.days[0].date, '2026-12-23'); assert.equal(pick.pick, 3);
+  const pick = CAT.publicCatalog('2026-12-22', '2026-12-23').camps.find((c) => c.id === 'wiu10').options.find((o) => o.id === 'half');
+  assert.equal(pick.days[0].date, '2026-12-23');
 });
