@@ -69,6 +69,11 @@ body.app-skin .dock{background:var(--pw-sf,#fff);border-radius:22px 22px 0 0;box
   body.app-skin .cp-appbar i{position:relative}
   body.app-skin .cp-appbar em.n{position:absolute;top:-4px;right:-8px;min-width:18px;height:18px;line-height:18px;padding:0 5px;border-radius:999px;background:#FBE3E3;color:#8A1C1C;font-style:normal;font-size:10px;font-weight:700;text-align:center}   /* families still to reach this week */
   body.app-skin main{padding-bottom:110px}
+  /* F-175 (Dec 23, 2026): the same slimmer bar as the other team pages; equal columns so the labels never touch */
+  body.app-skin .cp-appbar{height:58px;bottom:calc(10px + env(safe-area-inset-bottom,0px))!important}
+  body.app-skin .cp-appbar button,body.app-skin .cp-appbar a{flex:1 1 0;min-width:0;color:#B4B4AF;font-size:10.5px;justify-items:center;align-content:center;gap:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.app-skin .cp-appbar i{width:32px;height:32px}body.app-skin .cp-appbar i svg{width:18px;height:18px}
+  body.app-skin main{padding-bottom:98px}
   body.app-skin .dock{bottom:92px}
   body.app-skin .stats{grid-template-columns:1fr 1fr;gap:10px}
   body.app-skin .stat{padding:14px 16px}body.app-skin .stat b{font-size:26px}

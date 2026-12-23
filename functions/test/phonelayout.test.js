@@ -41,3 +41,16 @@ test('F-174: a tap in Book a private or Reserve a court does not jump the sheet 
   assert.equal(paint(100), 100); now.scrollTop = 30; assert.equal(paint(600), 30);   // the parent scrolled meanwhile: that wins
   for (const f of ['bk', 'rt']) { const p = FAMILY.slice(FAMILY.indexOf('function ' + f + 'Paint(){')); assert.ok(p.indexOf('keepPlace(el)') < p.indexOf('el.innerHTML') && p.indexOf('place();') < 9000); }
 });
+test('F-175: on a phone the team\'s bottom menu is slim, its labels each have their own column, and the family page keeps its own bar', () => {
+  const BAR = read('shared/coachbar.js'); const APPJS = read('portal/app.js'); const APPCSS = read('portal/app.css');
+  assert.match(BAR, /body:not\(\.skin-family\) \.pw-coachbar\{height:58px;/);
+  assert.match(BAR, /body:not\(\.skin-family\) \.pw-coachbar a\{flex:1 1 0;min-width:0;[^}]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/);
+  assert.match(BAR, /\.pw-coachbar\{display:flex;position:fixed;left:14px;right:14px;bottom:calc\(14px \+ env\(safe-area-inset-bottom,0px\)\);height:66px;/);   // the bar the family page is built around
+  assert.match(APPCSS, /body\.app-skin \.cp-appbar button,body\.app-skin \.cp-appbar a\{flex:1 1 0;min-width:0;/);
+  // the Coach Portal's bar shows the item's own words: no arrow, no hidden "(opens in Admin)", no count
+  const src = APPJS.match(/const nameOf = \(el\) => \{.*\};/)[0]; const nameOf = new Function(src + 'return nameOf')();
+  const item = (text, extra) => ({ cloneNode() { const parts = [{ sel: null, t: text }].concat(extra); return { querySelectorAll() { const gone = parts.filter((p) => p.sel); return gone.map((p) => ({ remove() { parts.splice(parts.indexOf(p), 1); } })); }, get textContent() { return parts.map((p) => p.t).join(''); } }; } });
+  assert.equal(nameOf(item('Privates', [{ sel: '[aria-hidden]', t: ' \u2197' }, { sel: '.sr', t: ' (opens in Admin)' }])), 'Privates');
+  assert.equal(nameOf(item('Reminders', [{ sel: 'small', t: '19' }])), 'Reminders');
+  assert.equal(nameOf(item('Locker Room', [])), 'Locker Room');
+});
