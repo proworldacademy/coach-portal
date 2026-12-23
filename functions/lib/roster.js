@@ -137,6 +137,7 @@ async function record(db, stripe, session, sub, opts) {
       days, start: m.start || CAT.SEMESTER.start, monthly: 0, paidCents: session.amount_total || semP.cents, subscription: null, customer: family.customer, session: session.id,
       status: 'active', hold: false, endsOn: CAT.SEMESTER.end, next: null, at: now
     } : null;
+    if (enroll && m.size) enroll.size = String(m.size).slice(0, 4);   // the shirt size from the form (optional)
     const purchase = purchases.length ? purchases.map((p) => ({ at: now, session: session.id, kind: p.kind, label: p.label, cents: p.cents, lookup: p.lookup, qty: p.qty, sessions: p.sessions, hours: p.hours, program: p.program, camp: p.camp })) : [];
     if (existing) {
       pid = existing.id; const x = existing.data;
