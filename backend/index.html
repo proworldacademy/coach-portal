@@ -1742,7 +1742,7 @@ function renderNews(app){
     app.querySelectorAll('[data-news-x]').forEach(b=>b.onclick=async()=>{if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again';setTimeout(()=>{if(b.isConnected){b.dataset.sure='';b.textContent='Remove'}},4000);return}b.disabled=true;try{await liveApi('/api/admin/news/remove',{id:b.dataset.newsX});NEWS=await liveApi('/api/admin/news');draw()}catch(x){toast(x.message||'Not removed.')}});mountNt()};
   /* notifications (Nov 22, 2026): its own file, mounted above; it stays in place while the news list below redraws */
   let ntEl=null;function mountNt(){const h=$('#nt-host');if(!h)return;if(ntEl){h.replaceWith(ntEl);return}ntEl=h;const go=()=>window.PWNotices.mount(ntEl,{api:liveApi,toast,owner:state.role==='owner',after:()=>liveApi('/api/admin/news').then(o=>{NEWS=o;if(state.view==='news')draw()}).catch(()=>{})});
-    if(window.PWNotices)go();else{const sc=document.createElement('script');sc.src='/backend/notices.js?v=1';sc.onload=go;document.head.appendChild(sc)}}
+    if(window.PWNotices)go();else{const sc=document.createElement('script');sc.src='/backend/notices.js?v=2';sc.onload=go;document.head.appendChild(sc)}}
   draw();liveApi('/api/admin/news').then(o=>{NEWS=o;if(state.view==='news')draw()}).catch(e=>toast(e.message||'Could not load the news.'));
 }
 /* Privates the families booked from their own calendar (Nov 19, 2026): not on a court yet. "Put on a court" fills the ticket. */

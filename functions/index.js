@@ -756,8 +756,11 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'GET /admin/mail') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); return send(res, 200, { ready: await MAIL.ready(ctx.db) }); }
       if (route === 'POST /admin/mail/test') { if (!who.owner) throw S.err(403, 'owner', 'Owners only.'); await MAIL.send(ctx.db, Object.assign({ to: who.email }, SIGNIN.letter('123456'), { subject: 'ProWorld: the sign-in e-mail works' })); return send(res, 200, { sent: true, to: who.email }); }
       if (route === 'GET /admin/overview') { if (!seesBilling) return send(res, 200, { mode: mode(key), who: who.email, billing: false, owner: false, at: new Date().toISOString(), today: CAL.todayET(), pending: [], counts: {}, subscriptions: [], openInvoices: [] }); return send(res, 200, Object.assign({ mode: mode(key), who: who.email, billing: who.billing, owner: who.owner }, await ADMIN.overview(stripe))); }
-      if (!seesBilling && ['GET /admin/notices', 'GET /admin/switch', 'POST /admin/switch/update', 'GET /admin/catalog'].includes(route)) throw S.err(403, 'desk', 'That list is for the front desk and the owners.');
-      if (route === 'GET /admin/notices') {
+      if (!seesBilling && ['GET /admin/notices', 'GET /admin/break-notices', 'GET /admin/switch', 'POST /admin/switch/update', 'GET /admin/catalog'].includes(route)) throw S.err(403, 'desk', 'That list is for the front desk and the owners.');
+      /* F-176 (Dec 23, 2026): this list answered at 'GET /admin/notices', the same address as the parents' notifications further down, and
+         being first it always won: Parent news got this answer and stopped with "Cannot read properties of undefined (reading 'some')".
+         No screen reads this list, so it moved to its own address. One address, one answer (test: routes.test.js). */
+      if (route === 'GET /admin/break-notices') {
         const ov = await ADMIN.overview(stripe); const out = [];
         // a plan on its own cycle (the staff test) has no break months, so it is skipped here
         for (const s of ov.subscriptions) { if (!s.next || !s.next.date || !['active', 'trialing', 'past_due'].includes(s.status) || s.test) continue; const p = CAL.parts(s.next.date); const text = JOBS.breakMonthNotice(s.program, (s.monthly || 0) * 100, p.y, p.m); if (text) out.push({ subscription: s.id, player: s.player, customer: s.customer, month: s.next.date.slice(0, 7), text }); }
