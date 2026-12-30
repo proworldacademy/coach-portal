@@ -86,6 +86,8 @@ main{position:relative;padding:0 0 140px}
 .check{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.45;margin-top:10px;color:var(--ink-2)}
 .check input{margin-top:3px;width:18px;height:18px;accent-color:#000;flex:none}
 .check a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--lime);text-decoration-thickness:2px;text-underline-offset:3px}
+/* Dec 30, 2026 (App Testing, Changelog row 596): a required box left unticked is marked, like an empty field, not only named in the message. */
+.check.err{color:#B22}.check.err input{outline:2px solid #D44;outline-offset:2px;border-radius:3px}
 .actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px;align-items:center}
 .spin{width:16px;height:16px;border:2px solid rgba(0,0,0,.25);border-top-color:#000;border-radius:50%;animation:spin .8s linear infinite;display:inline-block}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -342,7 +344,7 @@ function bind(){
   app.querySelectorAll('[data-fam]').forEach(b=>b.onclick=()=>famPick(b.dataset.fam));
   const st=$('#f-start');if(st)st.onchange=()=>{e.start=st.value||todayLocal();e._startPicked=true;refreshQuote()};
   {const pg=$('#pc-go');if(pg){pg.onclick=promoGo;const pi=$('#pc');pi.addEventListener('input',()=>{e.promoTyped=pi.value});pi.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();promoGo()}})}}
-  app.querySelectorAll('[data-f]').forEach(i=>{const f=i.dataset.f;if(i.type==='checkbox')i.addEventListener('change',()=>{e[f]=i.checked});else i.addEventListener('input',()=>{const [a,b]=f.split('.');e[a][b]=i.value;i.classList.remove('err');refreshSummary()})});
+  app.querySelectorAll('[data-f]').forEach(i=>{const f=i.dataset.f;if(i.type==='checkbox')i.addEventListener('change',()=>{e[f]=i.checked;const l=i.closest('.check');if(l&&i.checked)l.classList.remove('err')});else i.addEventListener('input',()=>{const [a,b]=f.split('.');e[a][b]=i.value;i.classList.remove('err');refreshSummary()})});
 }
 function validate(){const app=$('#app');let ok=true;const fields={'player.first':e.player.first,'player.last':e.player.last,'player.dob':e.player.dob,'parent.name':e.parent.name,'parent.email':e.parent.email,'parent.phone':e.parent.phone};
   for(const f in fields){const v=fields[f];const i=app.querySelector(`[data-f="${f}"]`);const bad=!v||(f==='parent.email'&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))||(f==='parent.phone'&&v.replace(/\D/g,'').length<10);if(i)i.classList.toggle('err',bad);if(bad)ok=false}
@@ -352,6 +354,7 @@ function validate(){const app=$('#app');let ok=true;const fields={'player.first'
   {const Cc=e.camp?CAT.camps.find(x=>x.id===e.camp):null;const m=Cc?String(Cc.ages||'').match(/(\d+)\s*[–-]\s*(\d+)/):null;const u=Cc?String(Cc.ages||'').match(/(\d+)\s*&\s*under/i):null;const lo=m?Number(m[1]):0,hi=m?Number(m[2]):u?Number(u[1]):99;
     const b=/^\d{4}-\d{2}-\d{2}$/.test(e.player.dob||'')?new Date(e.player.dob+'T12:00:00'):null;if(Cc&&b&&(m||u)){const t=new Date();let age=t.getFullYear()-b.getFullYear();if(t.getMonth()<b.getMonth()||(t.getMonth()===b.getMonth()&&t.getDate()<b.getDate()))age--;
       const key=e.camp+'|'+e.player.dob;if((age<lo||age>hi)&&e.ageSaid!==key){e.ageSaid=key;toast(`${Cc.name} is for ${String(Cc.ages).replace(/^Ages /,'ages ')}. ${e.player.first||'This player'} is ${age}. Pick the camp for that age, or tap again to keep this one.`);return false}}}
+  {const need=e.kind==='monthly'?['agree','authorize','sameMonth']:['agree'];let first=null;for(const f of need){const i=app.querySelector(`input[data-f="${f}"]`);const l=i&&i.closest('.check');if(l){l.classList.toggle('err',!e[f]);if(!e[f]&&!first)first=l}}if(first&&first.scrollIntoView)first.scrollIntoView({block:'center',behavior:'smooth'})}
   if(!e.agree||(e.kind==='monthly'&&(!e.authorize||!e.sameMonth))){toast(e.kind==='monthly'?'Tick the three boxes: the agreement, the monthly charge, and the make-up rule.':'Accept the enrollment agreement to continue.');return false}
   return true}
 /* The card on file, in one tap (Dec 17, 2026, brief c-1): a signed-in parent with a card on the account pays a monthly plan here,
