@@ -2876,7 +2876,7 @@ const PW_CONFIG = {
       <div class="list" style="margin-bottom:26px">${staffRows}</div>
       ${WEB.isAdmin ? `<div class="sect"><h2>Data</h2></div>
       <div class="panel stack"><div class="rowx"><label class="btn" for="w_import">Import a data file…</label><input id="w_import" type="file" accept="application/json,.json" data-wchange="import" hidden><button class="btn" data-wact="backup">Download a backup</button></div>
-        <p class="hint">Import reads a ProWorld data file (roster, groups, past assessments) from this device and writes it into the database — existing records with the same id are replaced. For players it brings back the name, group, level, coach and status only; plans and payments stay as they are today. A backup downloads everything as one file; keep it somewhere private, it contains player records.</p><div id="w_importbox"></div></div>` : ''}`;
+        <p class="hint">Import reads a ProWorld data file (roster, groups, past assessments) from this device and writes it into the database — existing records with the same id are replaced. For players it brings back the name, group, level, coach and status only; plans and payments stay as they are today, and a player who was deleted comes back without the plan, to be connected again in Admin. A backup downloads everything as one file; keep it somewhere private, it contains player records.</p><div id="w_importbox"></div></div>` : ''}`;
   }
   const IMPORT_OK = /^(groups|players|videos|journal|goals)\/[A-Za-z0-9_.~:@+\-]{1,200}$|^assessments\/[A-Za-z0-9_.~:@+\-]{1,200}(\/body\/values)?$/;
   let IMPORT = null;
@@ -2902,7 +2902,7 @@ const PW_CONFIG = {
     const r = pick(data, IMPORT_NEW); if (data.enroll && typeof data.enroll === 'object') r.enroll = pick(data.enroll, ['program', 'programShort', 'days', 'at', 'by']); return r;
   }
   async function doImport(btn) {
-    if (!IMPORT || !WEB.isAdmin) return; btn.disabled = true; const all = IMPORT; IMPORT = null; let n = 0;
+    if (!IMPORT || !WEB.isAdmin) return; if (!S.players.length) { toast('The players are still loading. Try again in a moment.'); return; } btn.disabled = true; const all = IMPORT; IMPORT = null; let n = 0;
     try { for (let i = 0; i < all.length; i += 400) { const b = WEB.fs.batch(); all.slice(i, i + 400).forEach(([path, data]) => { const m = /^players\/(.+)$/.exec(path); if (m) b.set(WEB.fs.doc(path), importPlayer(data, !!player(m[1])), { merge: true }); else b.set(WEB.fs.doc(path), data); }); await b.commit(); n += Math.min(400, all.length - i); btn.textContent = `Importing… ${n}/${all.length}`; }
       const box = $('#w_importbox'); if (box) box.innerHTML = `<div class="notice">Imported ${n} records.</div>`; toast('Import finished.');
     } catch (e) { dbFail(fsError(e)); const box = $('#w_importbox'); if (box) box.innerHTML = `<div class="notice">The import stopped after ${n} records. Nothing else was changed. Check the connection and import the same file again; if it stops at the same place, tell the app chat.</div>`; }
