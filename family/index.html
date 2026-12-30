@@ -468,7 +468,7 @@ function mediaC(){const m=me&&me.media;if(!m||!m.ask||me.viewing)return'';const 
 function mediaWire(){
   app.querySelectorAll('[data-md]').forEach(b=>b.onclick=async()=>{if(busy)return;busy=true;try{const o=await api('media',{player:b.dataset.mdP,answer:b.dataset.md});me.media.answers[b.dataset.mdP]=o.answer;toast('Saved.')}catch(x){toast(x.message,true)}busy=false;const n=document.getElementById('hp-note');if(n&&HP)HP.note=n.value;
     const pl=me.players.find(p=>p.id===b.dataset.mdP);app.querySelectorAll('li[data-md-row]').forEach(l=>{if(l.dataset.mdRow!==b.dataset.mdP||!pl)return;const t=document.createElement('ul');t.innerHTML=mediaRow(pl,!!l.closest('#mediaask'));l.replaceWith(t.firstElementChild)});const lt=app.querySelector('[data-md-later]');if(lt&&me.players.filter(p=>p.status!=='finished').every(p=>me.media.answers[p.id]))lt.textContent='Done';mediaWire()});
-  const l=app.querySelector('[data-md-later]');if(l)l.onclick=async()=>{const y=window.scrollY;me.media.ask=false;render();window.scrollTo(0,y);try{await api('media',{later:true})}catch(x){/* asked again next time */}};
+  const l=app.querySelector('[data-md-later]');if(l)l.onclick=async()=>{const y=window.scrollY;const n=document.getElementById('hp-note');if(n&&HP)HP.note=n.value;me.media.ask=false;render();window.scrollTo(0,y);try{await api('media',{later:true})}catch(x){/* asked again next time */}};
 }
 function happyC(){const h=me&&me.happy;if(!h||(!h.due&&!HP))return'';
   if(HP&&HP.done)return`<section class="ch-card hp" aria-label="Monthly check"><div class="ch-h"><h2>Thank you</h2></div><p class="ch-s">Admin reads every answer.</p></section>`;

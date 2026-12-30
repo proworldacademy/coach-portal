@@ -108,8 +108,11 @@ const fs = require('fs');
   await T('the front desk reads the medical note', assertSucceeds(fay.doc('players/p1/private/care').get()));
   await T('an owner reads the medical note', assertSucceeds(own.doc('players/p1/private/care').get()));
   await T('somebody outside the team cannot', assertFails(out.doc('players/p1/private/care').get()));
-  await T('nobody on the team writes the parent\'s marketing answer, an owner included', assertFails(own.doc('players/p1/private/media').set({ answer: 'yes' })));
-  await T('an owner still writes the other private notes', assertSucceeds(own.doc('players/p1/private/sms').set({ optIn: false })));
+  const run = env.authenticatedContext('6Gg4rULeUnZa7wT6ueO5KLgwvcZ2', { email: 'run@x.test' }).firestore();
+  await T('the runs sign-in still writes the other private notes', assertSucceeds(run.doc('players/p1/private/sms').set({ optIn: false })));
+  await T('the runs sign-in cannot write the parent\'s marketing answer', assertFails(run.doc('players/p1/private/media').set({ answer: 'yes' })));
+  await T('nor delete it', assertFails(run.doc('players/p1/private/media').delete()));
+  await T('an owner cannot write it', assertFails(own.doc('players/p1/private/media').set({ answer: 'yes' })));
   await T('a coach cannot write the marketing answer', assertFails(kim.doc('players/p1/private/media').set({ answer: 'yes' })));
   // Dec 29, 2026: what a person may change on a player's record from a page
   await env.withSecurityRulesDisabled(async (c) => { const d = c.firestore();
