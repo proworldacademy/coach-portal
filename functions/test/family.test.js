@@ -71,10 +71,10 @@ test('the roster feed refuses a missing or wrong key, and is off until an owner 
   const db = fakeDb(seedRoster());
   await assert.rejects(FEED.requireKey(db, { headers: {}, query: {} }), (e) => e.status === 401);
   await assert.rejects(FEED.requireKey(db, { headers: { 'x-roster-key': 'short' }, query: {} }), (e) => e.status === 401);
-  await FEED.requireKey(db, { headers: {}, query: { key: KEY } });
+  await assert.rejects(FEED.requireKey(db, { headers: {}, query: { key: KEY } }), (e) => e.status === 401);   // never in the web address
   await FEED.requireKey(db, { headers: { 'x-roster-key': KEY }, query: {} });
   const off = fakeDb({ 'settings/notify': {} });
-  await assert.rejects(FEED.requireKey(off, { headers: {}, query: { key: KEY } }), (e) => e.status === 503);
+  await assert.rejects(FEED.requireKey(off, { headers: { 'x-roster-key': KEY }, query: {} }), (e) => e.status === 503);
   assert.ok(FEED.newKey().length >= FEED.MIN_KEY);
 });
 

@@ -1,4 +1,4 @@
-/* The roster feed — the one place outside the site that may read who is enrolled: GET /api/roster?key=…
+/* The roster feed — the one place outside the site that may read who is enrolled: GET /api/roster, key in the X-Roster-Key header.
    Built for the concierge (so it recognises a family that texts, without Monday) and the morning digest. Read-only, one
    key, set by an owner from the backend's Notifications panel (settings/notify.rosterKey). The answer is cached a minute.
    Each player comes once, with the parent's name, phone and email from players/<id>/private/contact, and — for the
@@ -23,11 +23,10 @@ function sameKey(a, b) {
   return x.length >= MIN_KEY && x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-/* The key the caller sent, from the query string or the X-Roster-Key header. */
+/* The key the caller sent: the X-Roster-Key header only. In a web address it would stay in logs and histories (Dec 29, 2026). */
 function keyOf(req) {
   const h = req.headers ? req.headers['x-roster-key'] : '';
-  const q = req.query ? req.query.key : '';
-  return String(h || q || '').trim();
+  return String(h || '').trim();
 }
 
 async function requireKey(db, req) {
