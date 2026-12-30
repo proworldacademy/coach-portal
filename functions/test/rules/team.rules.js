@@ -118,6 +118,7 @@ const fs = require('fs');
   await T('a director cannot add a purchase', assertFails(dee.doc('players/s1').update({ purchases: [{ kind: 'pack' }] })));
   await T('a director cannot wipe the record by writing over it', assertFails(dee.doc('players/s1').set({ name: 'Mila' })));
   await T('an administrator cannot change the plan from a page either', assertFails(ada.doc('players/s1').update({ 'enroll.monthly': 1 })));
+  await T('the front desk changes a status', assertSucceeds(fay.doc('players/s1').update({ status: 'active', updatedAt: 3 })));
   await T('a coach cannot change the record', assertFails(kim.doc('players/s1').update({ coach: 'Kim' })));
   await T('a director adds a player', assertSucceeds(dee.doc('players/s2').set({ name: 'Rafa', group: 'u10', tier: '', coach: 'Kim', coach2: '', fitness: '', status: 'active', createdAt: 1, source: 'coach', addedBy: 'Dee' })));
   await T('the front desk adds a player with a program', assertSucceeds(fay.doc('players/s3').set({ name: 'Leo', shortName: 'Leo', group: '', tier: '', coach: '', coach2: '', fitness: '', status: 'active', source: 'backend', addedBy: 'Fay', createdAt: 1, updatedAt: 1, createdBy: 'Fay', sport: 'soccer', enroll: { program: 'soccer', programShort: 'Soccer', days: [], at: 1, by: 'Fay' } })));

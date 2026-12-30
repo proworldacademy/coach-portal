@@ -133,7 +133,8 @@ service cloud.firestore {
         || (!runs() && portal() && director()   // a player's coach, group, tier, status: directors (Oct 24); coaches write assessments, not the record
           // Dec 29, 2026: the coaching fields and nothing else. The plan, the purchases and every billing field are the engine's.
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'shortName', 'group', 'tier', 'sex', 'coach', 'coach2', 'coach3', 'fitness', 'status', 'sport', 'updatedAt', 'updatedBy']))
-        || (!runs() && backend() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['group', 'coach', 'coach2', 'coach3', 'status', 'sport', 'updatedAt']));
+        // the front desk side, not a coach who holds the Admin page for attendance (Dec 29, 2026)
+        || (!runs() && deskSide() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['group', 'coach', 'coach2', 'coach3', 'status', 'sport', 'updatedAt']));
       allow delete: if portal() && admin();
       // Parent name, email and phone: from Monday (the sync), from the enrollment page (the engine) or typed at the front desk.
       // Opened behind a button on the player's page, never shown in lists.
