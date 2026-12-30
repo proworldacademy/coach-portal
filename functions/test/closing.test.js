@@ -229,3 +229,12 @@ test('a reopening that fails changes nothing and can be tried again', async () =
   const db = fakeDb(seed()); const d = deps(); await C.close(db, stripeOf(), who, { what: 'pause' }, kids(db), d); const run = db.runTransaction; db.runTransaction = async () => { throw new Error('busy'); };
   await assert.rejects(C.reopen(db, who, d)); assert.ok(db._docs.has('accountClosings/pat@example.test')); db.runTransaction = run; await C.reopen(db, who, d, 'owner@example.test'); assert.equal(db._docs.get('players/mia-example').status, 'away'); assert.match(d.desk[d.desk.length - 1], /by an owner/);
 });
+
+test('second review: the coach\'s price on a lesson marked paid, a child who moved is open again, names in batches and Admin lines', async () => {
+  const L = { player: 'leo-example', date: '2027-02-08', status: 'confirmed', dur: 60, coach: 'Kim' }; let db = fakeDb(seed({ 'familyPrivates/x': L })); const price = require('../lib/coachcal').centsOf(60, 'Kim'); assert.ok(price > 0);
+  assert.equal((await C.check(db, stripeOf(), who, kids(db), deps())).blocks[0].cents, price); await C.settlePrivate(db, 'x', 'o@example.test'); assert.equal(db._docs.get('familyPrivates/x').bill.cents, price, 'never zero: the coach is paid from it');
+  db = fakeDb(seed({ 'smsBatches/b': { body: 'Hi Leo Example' }, 'payPeriods/p': { data: { unpaid: [{ player: 'Leo Example' }] } }, 'backend/state': { notifications: [{ subject: 'Leo Example', to: '555-555-0100' }], blocks: [{ label: 'Leo Example' }] } })); const d = deps(); await C.close(db, stripeOf(), who, CLOSE, kids(db), d);
+  Object.assign(db._docs.get('players/mia-example/private/contact'), { email: 'sam@example.test' }); assert.equal((await C.tick(db, stripeOf(), DAY, d)).deleted, 1);
+  assert.deepEqual([db._docs.get('players/mia-example').status, db._docs.get('players/mia-example').closedByFamily], ['away', false]);
+  for (const p of ['smsBatches/b', 'payPeriods/p', 'backend/state']) assert.ok(!/Leo Example|555-0100/.test(JSON.stringify(db._docs.get(p))), p);
+});

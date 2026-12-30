@@ -12,9 +12,9 @@ async function top(db) {
     r.n++; r.hours += (Number(x.dur) || 60) / 60; r.cents += Number(x.price) || 0; n++; cents += Number(x.price) || 0;
     /* F-163 (Dec 22, 2026): a paid rental is also one line of Books, on the day it was paid */
     if (Number(x.price) > 0) rows.push({ kind: 'court', id: d.id, date: (x.paidAt && etDay(x.paidAt)) || (isDate(x.date) ? x.date : ''), name, cents: Number(x.price), what: String(x.courtName || 'Court').slice(0, 60), day: isDate(x.date) ? x.date : '', minutes: Number(x.dur) || 60, ref: String(x.intent || d.id).slice(0, 80) }); }
-  /* F-163: the private lessons charged in the app when the coach taps Lesson done (familyPrivates, bill.state 'paid'). Read only. */
+  /* F-163: the private lessons charged in the app when the coach taps Lesson done (familyPrivates, bill.state 'paid'; not one an owner marked paid outside the app, bill.hand). Read only. */
   let pv = []; try { pv = (await db.collection('familyPrivates').get()).docs; } catch (e) { pv = []; }
-  for (const d of pv) { const x = d.data() || {}; const b = x.bill || {}; if (b.state !== 'paid' || !(Number(b.cents) > 0) || x.status === 'canceled') continue;
+  for (const d of pv) { const x = d.data() || {}; const b = x.bill || {}; if (b.state !== 'paid' || b.hand === true || !(Number(b.cents) > 0) || x.status === 'canceled') continue;
     rows.push({ kind: 'private', id: d.id, date: (b.at && etDay(b.at)) || (isDate(x.date) ? x.date : ''), name: String(x.playerName || x.name || 'Private lesson').slice(0, 80), cents: Number(b.cents), what: 'Private lesson' + ((x.coach || x.coachName) ? ' · ' + String(x.coach || x.coachName).slice(0, 40) : ''), day: isDate(x.date) ? x.date : '', minutes: Number(x.dur) || 60, ref: String(b.intent || d.id).slice(0, 80) }); }
   rows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
   return { count: n, cents, renters: Object.values(by).sort((a, b) => b.cents - a.cents || b.n - a.n).slice(0, 50), rows: rows.slice(0, 2000) };

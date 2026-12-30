@@ -333,7 +333,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         if (!(o && (o.owner || o.viewFamilies === true))) return send(res, 200, { can: false, players: [] });
         const q = S.clean((req.body || {}).q, 40).toLowerCase(); if (q.length < 2) return send(res, 200, { can: true, readOnly: !o.owner, players: [] });
         const snap = await ctx.db.collection('players').get(); const out = [];
-        snap.docs.forEach((d) => { const x = d.data() || {}; if (x.status === 'finished' && x.closedByFamily !== true) return; if (String(x.name || '').toLowerCase().includes(q)) out.push({ id: d.id, name: String(x.name || ''), group: String(x.group || '') }); });
+        snap.docs.forEach((d) => { const x = d.data() || {}; if (x.status === 'finished' && !o.owner) return; if (String(x.name || '').toLowerCase().includes(q)) out.push({ id: d.id, name: String(x.name || '') + (x.status === 'finished' ? ' (finished)' : ''), group: String(x.group || '') }); });
         out.sort((a, b) => (a.name < b.name ? -1 : 1));
         logger.info('family view search', { by: o.email, found: out.length });
         return send(res, 200, { can: true, readOnly: !o.owner, players: out.slice(0, 12) });

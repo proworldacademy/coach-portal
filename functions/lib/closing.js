@@ -15,6 +15,8 @@ const crypto = require('crypto');
 const S = require('./stripe');
 const CAL = require('./calendar');
 
+/* what a lesson costs: the bill's own amount, the booking's, or the coach's price (a private the staff put in has no amount on it) */
+const lessonCents = (x) => Number((x.bill || {}).cents) || Number(x.cents) || Number(require('./coachcal').centsOf(x.dur, x.coach)) || 0;
 const WAIT_DAYS = 7, KEEP_YEARS = 5, NOBODY = 'Former player';
 const low = (v) => String(v || '').trim().toLowerCase();
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 40);
@@ -56,10 +58,10 @@ async function check(db, stripe, who, players, deps) {
   const seen = new Map(); for (const id of ids) for (const d of await rows(db.collection('familyPrivates').where('player', '==', id))) seen.set(d.id, d.data() || {});
   for (const d of await rows(db.collection('familyPrivates').where('email', '==', email))) seen.set(d.id, d.data() || {});       // also one this parent booked for a child of the other parent
   for (const [id, x] of seen) { const st = (x.bill || {}).state; if (st === 'paid') continue;
-    if (st === 'owed') blocks.push({ k: 'balance', private: id, cents: x.bill.cents || 0, words: `${usd(x.bill.cents)} for the private lesson of ${nice(x.date)} is still to be paid.` });      // owed first: a late cancel is canceled and owed
+    if (st === 'owed') blocks.push({ k: 'balance', private: id, cents: lessonCents(x), words: `${usd(lessonCents(x))} for the private lesson of ${nice(x.date)} is still to be paid.` });      // owed first: a late cancel is canceled and owed
     else if (x.status === 'canceled') continue;
     else if (x.date >= today) blocks.push({ k: 'booked', words: `A private lesson is booked for ${nice(x.date)}. Cancel it first.` });
-    else if (x.date >= CAL.addDays(today, -60)) blocks.push({ k: 'balance', private: id, cents: 0, words: `The private lesson of ${nice(x.date)} is not billed yet.` }); }
+    else if (x.date >= CAL.addDays(today, -60)) blocks.push({ k: 'balance', private: id, cents: lessonCents(x), words: `The private lesson of ${nice(x.date)}${lessonCents(x) ? ' (' + usd(lessonCents(x)) + ')' : ''} is not billed yet.` }); }
   for (const id of ids) {
     for (const d of await rows(db.collection('coachWalkins').where('pid', '==', id))) { const x = d.data() || {}; if (x.billing !== 'dropin' || x.status !== 'to_bill' || (x.pay || {}).state === 'paid') continue; const c = Math.round(Number((x.pay || {}).amount || 0) * 100); blocks.push({ k: 'balance', cents: c, words: `${c ? usd(c) + ' for' : 'A'} drop-in session${x.date ? ' of ' + nice(x.date) : ''} is still to be paid.` }); }
   }
@@ -117,7 +119,7 @@ async function reopen(db, who, deps, by) {
 async function settlePrivate(db, id, by, deps) {
   id = String(id || ''); if (!/^[A-Za-z0-9_.-]{1,120}$/.test(id)) throw S.err(400, 'private', 'Which lesson?'); const ref = db.doc('familyPrivates/' + id); const now = deps && deps.now ? deps.now() : Date.now();
   return db.runTransaction(async (t) => { const s = await t.get(ref); if (!s.exists) throw S.err(404, 'private', 'That lesson is not on file.'); const x = s.data() || {}; if ((x.bill || {}).state === 'paid') return { ok: true };
-    t.set(ref, { bill: { state: 'paid', cents: (x.bill && x.bill.cents != null) ? x.bill.cents : Number(x.cents) || 0, by, hand: true, paidAt: now } }, { merge: true }); return { ok: true }; });
+    t.set(ref, { bill: { state: 'paid', cents: lessonCents(x), by, hand: true, paidAt: now } }, { merge: true }); return { ok: true }; });
 }
 
 /* ── the deletion ── */
@@ -189,7 +191,7 @@ async function erase(db, stripe, email, r, deps) {
     await db.runTransaction(async (t) => { const s = await t.get(d.ref); if (!s.exists) return; t.set(to, nameless(s.data() || {}, gone).out); if (moved) t.delete(d.ref); }); done.lines++;
   }
   const words = async (ref, x) => { if (!scrubText(x, gone).hit) return; await db.runTransaction(async (t) => { const s = await t.get(ref); if (s.exists) t.set(ref, scrubText(s.data() || {}, gone).out); }); done.lines++; };
-  for (const d of await rows(db.collection('adminLog'))) await words(d.ref, d.data() || {});
+  for (const col of ['adminLog', 'backend', 'smsBatches', 'payPeriods']) for (const d of await rows(db.collection(col))) await words(d.ref, d.data() || {});
   for (const c of await rows(db.collection('teamChats'))) { const x = c.data() || {}; if (x.last && scrubText(x.last, gone).hit) await c.ref.set({ last: scrubText(x.last, gone).out }, { merge: true }); for (const m of await rows(c.ref.collection('messages'))) await words(m.ref, m.data() || {}); }
   /* 2. everything filed under a player */
   for (const p of kids) {
@@ -210,7 +212,8 @@ async function erase(db, stripe, email, r, deps) {
     const ps = await db.doc('players/' + p.id).get(); if (ps.exists) await del(ps.ref);
   }
   /* 3. a child that is another parent's: this e-mail only leaves it */
-  for (const id of r.shared || []) { const ref = db.doc(`players/${id}/private/contact`); const s = await ref.get(); if (s.exists) await ref.set({ logins: ((s.data() || {}).logins || []).filter((l) => low(l && l.email) !== email), updatedAt: now }, { merge: true }); const m = db.doc('assistantMemory/' + sha('pw:' + email + '|' + id)); if ((await m.get()).exists) await del(m); }
+  for (const id of r.shared || []) { const pr = db.doc('players/' + id); const ps = await pr.get(); if (ps.exists && (ps.data() || {}).closedByFamily === true) await pr.set({ status: ps.data().status === 'finished' ? ((r.was || {})[id] || 'finished') : ps.data().status, closedByFamily: false, updatedAt: now }, { merge: true });      // closed with this account, the other parent's now: as it was before
+    const ref = db.doc(`players/${id}/private/contact`); const s = await ref.get(); if (s.exists) await ref.set({ logins: ((s.data() || {}).logins || []).filter((l) => low(l && l.email) !== email), updatedAt: now }, { merge: true }); const m = db.doc('assistantMemory/' + sha('pw:' + email + '|' + id)); if ((await m.get()).exists) await del(m); }
   /* 4. everything under the e-mail */
   const kidNames = new Set(kids.map((p) => low(p.name))); const adult = new Set((r.names || []).map(low));
   for (const d of (await rows(db.collection('tryouts'))).filter((d) => { const x = d.data() || {}; return low(x.email) === email || (!x.email && ((r.phones || []).includes(ten(x.phone)) || (kidNames.has(low(x.name)) && adult.has(low(x.parent))))); })) { const x = d.data() || {}; await keepWaiver(x.waiver, x.name); await del(d.ref); }
@@ -247,7 +250,7 @@ async function tick(db, stripe, today, deps) {
         const c = await check(db, stripe, { email }, players, deps); if (c.blocks.length) { await hold(c.blocks[0].words); continue; }
         const back = c.own.find((p) => p.status !== 'finished'); if (back) { await hold(`${first(back.name)} is on the roster again. Ask the front desk.`); continue; }
         const facts = await factsOf(db, email, r, c.own, c.people);
-        const next = Object.assign({ state: 'running', players: c.own.map((p) => ({ id: p.id, name: String(p.name || ''), was: p.status || '' })), people: c.people.map((p) => ({ id: p.id, name: String(p.name || '') })), shared: c.shared.map((p) => p.id), customers: Array.from(new Set((r.customers || []).concat(c.customers))) }, facts);
+        const next = Object.assign({ state: 'running', was: Object.fromEntries((r.players || []).map((p) => [p.id, p.was])), players: c.own.map((p) => ({ id: p.id, name: String(p.name || ''), was: p.status || '' })), people: c.people.map((p) => ({ id: p.id, name: String(p.name || '') })), shared: c.shared.map((p) => p.id), customers: Array.from(new Set((r.customers || []).concat(c.customers))) }, facts);
         const go = await db.runTransaction(async (t) => { const s = await t.get(d.ref); const cur = s.exists ? (s.data() || {}) : null; if (!cur || cur.state !== r.state || cur.at !== r.at) return false; t.set(d.ref, Object.assign({}, cur, next)); return true; });   // reopened a moment ago: left alone
         if (go === false) continue; r = Object.assign({}, r, next);
       }
