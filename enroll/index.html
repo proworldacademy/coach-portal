@@ -377,7 +377,7 @@ async function post(url,body,auth){const h={'Content-Type':'application/json'};i
   const out=await r.json().catch(()=>({error:true}));if(!r.ok||out.error){const er=new Error(out.message||'Could not start the payment.');er.code=out.error||out.code||'';throw er}return out}
 function pay(btn,other){
   if(busy||!validate())return;
-  let body;const people={player:e.player,parent:e.parent,agree:true,smsOptIn:e.smsOptIn===true,by:e.by,care:e.care,cancel_url:location.href.split('#')[0],idempotency:(crypto.randomUUID?crypto.randomUUID():String(Date.now())),again:e.again===true};
+  let body;const people={player:e.player,parent:e.parent,agree:true,terms:'2026-12-30',smsOptIn:e.smsOptIn===true,by:e.by,care:e.care,cancel_url:location.href.split('#')[0],idempotency:(crypto.randomUUID?crypto.randomUUID():String(Date.now())),again:e.again===true};
   if(e.kind==='monthly')body=Object.assign({kind:'monthly',program:e.program,plan:e.plan,days:e.days,start:e.start,authorize:e.authorize===true},people);
   else{const P=e.program?PROG(e.program):null;const C=e.camp?CAMP(e.camp):null;const O=campOpt();if(O&&O.by&&!campN()){toast('Pick your camp '+(O.by==='week'?'week':'days')+' first.');e.at='s-campdays';e.campDaysOk=false;render();reveal('s-campdays');return}body=Object.assign({kind:'items',items:[itemFor(P,C)]},e.kind==='semester'?{days:e.days}:{},O&&O.by?{campDays:e.campDays}:{},people)}
   if(promoOk())body.promo=e.promo.code;else{const pi=$('#pc');if(pi&&pi.value.trim()){toast('Tap Apply to use your code, or clear the box.');pi.focus();return}}
