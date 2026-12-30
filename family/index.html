@@ -702,7 +702,34 @@ function accountC(){
     <div class="ch-acg"><h3>Phone numbers</h3><ul class="ch-acl">${ph}</ul></div>
     <div class="ch-acr">${form}</div>
     <div class="ch-acg"><h3>Card</h3><ul class="ch-acl"><li><span><b>${a.card?'A card is saved':'No card saved yet'}</b><small>Kept by Stripe, our payment company. The academy never sees the number.</small></span>${ro?'':`<span class="ch-acb"><button type="button" class="ch-sm" data-acc-card>${a.card?'Change card':'Save a card'}</button></span>`}</li></ul></div>
+    ${closeC()}
     <p class="ch-s">What you change here shows on your ${me.players.filter(p=>p.status!=='finished').length>1?"players' profiles":"player's profile"} right away, for the coaches too.</p></section>`;
+}
+/* Pause my account · Delete my account (Dec 30, 2026). The first tap asks the engine what is still running or owed; the second one closes it. */
+let CLS=null;   // {what:'pause'|'delete', busy, info, err}
+function closeC(){
+  if(me.viewing&&!CLS)return `<div class="ch-acg" id="close"><h3>Leaving</h3><p class="ch-s">Only the family can pause or delete this account. You can see what still keeps it open.</p><div class="ch-acr"><button type="button" class="ch-sm" data-cls="delete">What is still open</button></div></div>`;
+  if(!CLS)return `<div class="ch-acg" id="close"><h3>Leaving</h3><ul class="ch-acl"><li><span><b>Pause my account</b><small>We keep everything for 5 years. Come back any time.</small></span><span class="ch-acb"><button type="button" class="ch-sm" data-cls="pause">Pause</button></span></li><li><span><b>Delete my account</b><small>Removes your family's personal information for good.</small></span><span class="ch-acb"><button type="button" class="ch-sm" data-cls="delete">Delete</button></span></li></ul></div>`;
+  const del=CLS.what==='delete';const h=`<h3>${del?'Delete my account':'Pause my account'}</h3>`;const back=`<button type="button" class="ch-sm" data-cls="">${CLS.info&&!CLS.info.blocks.length?'Keep my account':'Back'}</button>`;
+  if(CLS.err)return `<div class="ch-acg" id="close">${h}<p class="ch-s">${esc(CLS.err)}</p><div class="ch-acr">${back}</div></div>`;
+  if(!CLS.info)return `<div class="ch-acg" id="close">${h}<p class="ch-s"><span class="spin"></span>&nbsp; Checking your plan and balance…</p></div>`;
+  const i=CLS.info;
+  if(i.blocks.length)return `<div class="ch-acg" id="close">${h}<p class="ch-s"><b>Before you can ${del?'delete':'pause'}:</b></p><ul class="ch-acl">${i.blocks.map(x=>`<li><span>${esc(x.words)}</span>${me.viewing&&x.private?`<span class="ch-acb"><button type="button" class="ch-sm" data-cls-paid="${esc(x.private)}">Mark paid</button></span>`:/^https:\/\//.test(x.url||'')?`<span class="ch-acb"><a class="ch-sm" href="${esc(x.url)}" target="_blank" rel="noopener">Pay</a></span>`:''}</li>`).join('')}</ul><p class="ch-s">Need help? Call the front desk at <span style="white-space:nowrap">(561) 403-0008</span>.</p><div class="ch-acr" style="margin-top:10px">${back}</div></div>`;
+  if(me.viewing)return `<div class="ch-acg" id="close"><h3>Leaving</h3><p class="ch-s">Nothing is open. The family can pause or delete the account.</p><div class="ch-acr"><button type="button" class="ch-sm" data-cls="">Back</button></div></div>`;
+  const kids=i.kids.map(n=>String(n).split(' ')[0]);const who=kids.length>1?kids.slice(0,-1).join(', ')+' and '+kids[kids.length-1]:kids[0]||'';
+  return `<div class="ch-acg" id="close">${h}${del?`<ul class="ch-acl"><li><span>${who?`This removes your account and the profiles, reports, videos and messages of ${esc(who)}.`:'This removes your account and your personal information.'}${i.shared.length?' The players stay with the other parent on the account.':''}</span></li><li><span>We keep only payment records and signed waivers. Unused sessions and credits are lost.</span></li><li><span>Your account closes now and is deleted in ${i.days} days. Until then you can still change your mind.</span></li></ul><form class="ch-addp ch-edf" id="clsform"><input id="cls-word" placeholder="Type DELETE" maxlength="10" autocomplete="off" autocapitalize="characters" aria-label="Type DELETE to confirm" required><button class="ch-btn" type="submit"${CLS.busy?' disabled':''}>Delete</button>${back}</form>`:`<ul class="ch-acl"><li><span>We keep ${who?`the profile, history and reports of ${esc(who)}`:'everything'} for ${i.years} years. After that they are deleted.</span></li><li><span>You get no messages while it is paused. Sign in to open it again.</span></li></ul><div class="ch-acr" style="margin-top:10px;gap:8px"><button type="button" class="ch-btn" style="width:auto;padding:0 22px" id="clsgo"${CLS.busy?' disabled':''}>Pause my account</button> ${back}</div>`}</div>`;
+}
+/* the page of a closed account: one button opens it again */
+function closedPage(c){
+  const p=c.state==='paused';const run=c.state==='running';
+  app.innerHTML=`<div class="gate">${p?title('Your account','is paused.'):title('Your account','is closing.')}<p class="lead">${p?`We keep everything until ${esc(c.untilWords)}. Come back any time.`:run?'It is being deleted now.':c.held?`It is not deleted yet. ${esc(c.held)}`:`It will be deleted on ${esc(c.onWords)}. Until then you can keep it.`}</p>
+    <div class="rowx" style="margin-top:20px">${run?'':`<button class="btn" id="cl-open">${p?'Open my account again':'Keep my account'}</button>`}${p&&!me.viewing?'<button class="btn ghost" id="cl-del">Delete it instead</button>':''}${me.viewing?'':'<button class="btn ghost" id="cl-out">Sign out</button>'}</div>
+    <form class="ch-addp" id="cl-form" style="margin-top:16px" hidden><input id="cl-word" placeholder="Type DELETE" maxlength="10" autocomplete="off" autocapitalize="characters" aria-label="Type DELETE to confirm" required><button class="ch-btn" type="submit">Delete my account</button></form></div>${footer()}`;
+  const go=async(f,ok)=>{if(busy)return;busy=true;try{await f();toast(ok);busy=false;await load()}catch(x){busy=false;toast(x.message,true)}};
+  const $=(i)=>document.getElementById(i);if($('cl-out'))$('cl-out').onclick=()=>auth.signOut();
+  if($('cl-open'))$('cl-open').onclick=()=>go(()=>api('reopen',{}),'Welcome back.');
+  if($('cl-del'))$('cl-del').onclick=()=>{$('cl-form').hidden=false;$('cl-word').focus()};
+  $('cl-form').onsubmit=(e)=>{e.preventDefault();go(()=>api('close',{what:'delete',confirm:$('cl-word').value}),'Your account will be deleted. We sent you an e-mail.')};
 }
 /* Cannot make it → where does the session go (Nov 19, 2026): the open days left this month, one tap each; or it waits on the
    account until the month ends. It never rolls into the next month. */
@@ -1378,6 +1405,7 @@ function render(){
   topline.innerHTML=me.viewing?'':`<span class="who"><a href="#account" aria-label="Your account" title="Your account" style="color:inherit;text-decoration:none;display:flex;align-items:center;gap:8px;min-width:0"><b class="who-i" aria-hidden="true">${esc(String(me.name||me.email||'').trim().split(/[\s@.]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase())}</b><span>${esc(me.email)}</span></a><button id="signout" type="button">Sign out</button></span>`;
   if(!me.viewing)document.getElementById('signout').onclick=()=>auth.signOut();
   (function mb(n){if(window.PWMemberBar)window.PWMemberBar();else if(n<25)setTimeout(()=>mb(n+1),200)})(0);   // the member side's bottom bar on a phone (shared/coachbar.js)
+  if(me.closed){closedPage(me.closed);return}
   if(!me.known){
     app.innerHTML=`<div class="gate">${title("We don't see you",'yet.')}<p class="lead">Nothing is on file under <b>${esc(me.email)}</b>. If you enrolled with a different e-mail, sign out and use that one. If your player came to us before the new system, text the front desk and we'll link your e-mail in a minute.</p>
       <div class="rowx"><a class="btn lime" href="sms:+15614030008?&body=${encodeURIComponent('Hi — please link my family portal to '+me.email)}">Text the front desk</a><a class="btn ghost" href="/enroll">Enroll a player</a><button class="btn ghost" id="out2">Sign out</button></div></div>${footer()}`;
@@ -1449,6 +1477,11 @@ function render(){
   const an=document.getElementById('accname');if(an)an.onsubmit=(e)=>{e.preventDefault();ACCED=null;accDo({action:'name',name:document.getElementById('ae-name').value},'Saved. The coaches see it too.')};
   const ap=document.getElementById('accphone');if(ap)ap.onsubmit=(e)=>{e.preventDefault();const t=ap.dataset.tail;ACCED=null;accDo({action:'phone-change',tail:t,phone:document.getElementById('ae-phone').value},'Saved. The new number gets one text to say so.')};
   app.querySelectorAll('[data-acc-add]').forEach(b=>b.onclick=()=>{ACCADD=true;const y=window.scrollY;render();window.scrollTo(0,y);const n=document.getElementById('ac-name');if(n)n.focus({preventScroll:true})});
+  app.querySelectorAll('[data-cls]').forEach(b=>b.onclick=async()=>{const what=b.dataset.cls;const mine=what?{what}:null;keepY(()=>{CLS=mine});if(!mine)return;try{mine.info=await api('close')}catch(x){mine.err=x.message}if(CLS===mine)keepY(()=>{})});
+  const clsDo=async(body)=>{if(busy)return;busy=true;try{await api('close',body);CLS=null;busy=false;window.scrollTo(0,0);await load();toast(body.what==='pause'?'Your account is paused. We sent you an e-mail.':'Your account will be deleted. We sent you an e-mail.')}catch(x){busy=false;toast(x.message,true)}};
+  app.querySelectorAll('[data-cls-paid]').forEach(b=>b.onclick=()=>twice(b,'',async()=>{try{await api('close/paid',{id:b.dataset.clsPaid});toast('Marked paid.');CLS={what:'delete',info:await api('close')}}catch(x){toast(x.message,true)}keepY(()=>{})}));
+  const cg=document.getElementById('clsgo');if(cg)cg.onclick=()=>clsDo({what:'pause'});
+  const cf=document.getElementById('clsform');if(cf)cf.onsubmit=(e)=>{e.preventDefault();clsDo({what:'delete',confirm:document.getElementById('cls-word').value})};
   const accf=document.getElementById('accadd');if(accf)accf.onsubmit=(e)=>{e.preventDefault();accDo({action:'add',name:document.getElementById('ac-name').value,email:document.getElementById('ac-email').value,phone:document.getElementById('ac-phone').value},'Added to your account.')};
   const twice=(b,label,go)=>{if(b.dataset.sure!=='1'){b.dataset.sure='1';const was=b.textContent;b.textContent='Tap again to confirm';setTimeout(()=>{if(b.isConnected&&b.dataset.sure==='1'){b.dataset.sure='';b.textContent=was}},4000);return}b.disabled=true;go()};
   app.querySelectorAll('[data-acc-xe]').forEach(b=>b.onclick=()=>twice(b,'',()=>accDo({action:'email-remove',email:b.dataset.accXe},'Removed. That e-mail can no longer sign in.')));

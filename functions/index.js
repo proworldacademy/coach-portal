@@ -88,10 +88,18 @@ const CLIENT = require('./lib/client');
 const ASSISTANT = require('./lib/assistant');
 const BRAIN = require('./lib/brain');
 const DICTATE = require('./lib/dictate');
+const CLOSING = require('./lib/closing');
 /* Who is told what, for the schedule (Nov 20, 2026). Owners: the staff records marked owner and the owner sign-ins. */
 async function ownerEmails(db) { const out = new Set(); try { (await db.collection('staff').where('owner', '==', true).get()).docs.forEach((d) => out.add(String(d.id).toLowerCase())); } catch (e) { /* the sign-ins below */ }
   try { const auth = require('firebase-admin/auth').getAuth(); for (const uid of ADMIN.OWNERS || []) { try { const u = await auth.getUser(uid); if (u.email) out.add(u.email.toLowerCase()); } catch (e) { /* next */ } } } catch (e) { /* none */ } return Array.from(out); }
 async function directorEmails(db) { const out = new Set(); try { (await db.collection('groups').get()).docs.forEach((d) => ((d.data() || {}).directors || []).forEach((e) => out.add(String(e).toLowerCase()))); } catch (e) { /* none */ } return Array.from(out); }
+/* Pause and Delete my account (lib/closing.js, Dec 30, 2026) */
+function closeDeps(db) { return {
+  isTeam: async (e) => (await db.collection('staff').doc(e).get()).exists || (await ownerEmails(db)).includes(e),
+  mail: (m) => MAIL.send(db, m), tellDesk: (text) => NOTIFY.slack(db, 'desk', '*Account*', [text]),
+  deleteFile: (path) => new (require('@google-cloud/storage').Storage)().bucket(require('./lib/clips').BUCKET).file(path).delete({ ignoreNotFound: true }),
+  removeLogin: async (email) => { const auth = require('firebase-admin/auth').getAuth(); let u = null; try { u = await auth.getUserByEmail(email); } catch (e) { if (!e || e.code !== 'auth/user-not-found') throw e; } if (u) await auth.deleteUser(u.uid); },
+  idsOf: (email) => { FAMILY.forgetParents(); return FAMILY.idsByParent(db, email); }, log: (t, n) => logger.info(t, n) }; }
 function schedDeps(db) { const many = async (emails, title, text, url) => { for (const e of emails) { try { await TEAM.direct(db, e, text); } catch (err) { /* next */ } } try { if (emails.length) await PUSH.send(db, emails, { title, body: text.slice(0, 180), url, tag: 'schedule' }); } catch (err) { /* no phone on */ } };
   return { tellCoach: (name, text) => LESSONS.tellCoach(db, name, text), tellDesk: (text) => NOTIFY.slack(db, 'desk', '*Schedule*', [text]),
     tellFamily: async (email, m) => { try { await PUSH.send(db, [email], m.push); } catch (e) { /* no phone on */ } try { await NOTICES.personal(db, email, m.push); } catch (e) { /* the bell misses one line */ } await MAIL.send(db, { to: email, subject: m.subject, text: await helloName(db, email, m.text) }); },
@@ -325,12 +333,25 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         if (!(o && (o.owner || o.viewFamilies === true))) return send(res, 200, { can: false, players: [] });
         const q = S.clean((req.body || {}).q, 40).toLowerCase(); if (q.length < 2) return send(res, 200, { can: true, readOnly: !o.owner, players: [] });
         const snap = await ctx.db.collection('players').get(); const out = [];
-        snap.docs.forEach((d) => { const x = d.data() || {}; if (x.status === 'finished') return; if (String(x.name || '').toLowerCase().includes(q)) out.push({ id: d.id, name: String(x.name || ''), group: String(x.group || '') }); });
+        snap.docs.forEach((d) => { const x = d.data() || {}; if (x.status === 'finished' && !o.owner) return; if (String(x.name || '').toLowerCase().includes(q)) out.push({ id: d.id, name: String(x.name || '') + (x.status === 'finished' ? ' (finished)' : ''), group: String(x.group || '') }); });
         out.sort((a, b) => (a.name < b.name ? -1 : 1));
         logger.info('family view search', { by: o.email, found: out.length });
         return send(res, 200, { can: true, readOnly: !o.owner, players: out.slice(0, 12) });
       }
       const who = acting ? { email: acting.email, name: acting.name } : await FAMILY.requireFamily(req);
+      /* Pause my account · Delete my account: the family's own choice, never an owner's from the view as the client. While it is closed
+         nothing else answers but the page that opens it again. */
+      const closed = await CLOSING.get(ctx.db, who.email);
+      if (/ \/family\/(close|reopen|close\/paid)$/.test(route)) {
+        /* an owner in the family's account: opens it again when the other parent calls, and marks a private paid at the desk. Never closes it. */
+        if (acting && route === 'POST /family/close') throw S.err(403, 'viewing', 'Only the family pauses or deletes its account.');
+        if (route === 'POST /family/close/paid') { if (!acting || acting.readOnly) throw S.err(403, 'owner', 'Owners only.'); const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const c = await CLOSING.check(ctx.db, stripe, who, players || [], closeDeps(ctx.db)); if (!c.blocks.some((x) => x.private && x.private === b.id)) throw S.err(404, 'private', 'That lesson is not open on this account.'); const out = await CLOSING.settlePrivate(ctx.db, b.id, acting.by); logger.info('private marked paid by hand', { by: acting.by, id: b.id }); return send(res, 200, out); }
+        if (route === 'POST /family/reopen') { const out = await CLOSING.reopen(ctx.db, who, closeDeps(ctx.db), acting ? acting.by : ''); FAMILY.forgetParents(); return send(res, 200, out); }
+        const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email);
+        if (route === 'GET /family/close') { const c = await CLOSING.check(ctx.db, stripe, who, players || [], closeDeps(ctx.db)); return send(res, 200, { blocks: c.blocks, kids: c.own.map((p) => p.name), shared: c.shared.map((p) => p.name), days: CLOSING.WAIT_DAYS, years: CLOSING.KEEP_YEARS }); }
+        if (route === 'POST /family/close') { const out = await CLOSING.close(ctx.db, stripe, who, b, players || [], closeDeps(ctx.db)); FAMILY.forgetParents(); logger.info('family closed its account', { state: out.closed.state }); return send(res, 200, out); }
+      }
+      if (closed) { if (route === 'GET /family/me') return send(res, 200, { mode: mode(key), known: true, viewing: !!acting, closed: CLOSING.shape(closed), email: who.email, name: closed.name || who.name || '', today: CAL.todayET(), players: [], people: [] }); throw S.err(409, 'closed', closed.state === 'paused' ? 'Your account is paused. Open it again first.' : 'Your account is being deleted.'); }
       if (route === 'GET /family/me') { const out = await FAMILY.me(ctx.db, stripe, who); const cl = await CLIENT.get(ctx.db, who.email);
         /* a profile without a child is known too; `member` says an academy family; `courtFree` says courts cost this family nothing (a membership setting, off by default), `people` are the adults on the account */
         return send(res, 200, Object.assign({ mode: mode(key) }, acting ? { viewing: true } : {}, out, { member: (out.players || []).some((p) => p.status !== 'finished'), known: out.known || !!cl, people: await (async () => { const ppl = await familyPeople(ctx.db, who.email, out.players); if (!ppl.length) return ppl; /* an adult's own privates, so they show on Home with Cancel (F-48, Dec 15, 2026) */ const pv = await COACHCAL.familyList(ctx.db, ppl.map((x) => x.id), CAL.todayET()); return ppl.map((x) => Object.assign({}, x, { privates: pv.filter((v) => v.pid === x.id).map((v) => ({ date: v.date, time: v.time, coach: v.coach, id: v.id, ref: v.ref || '', kind: v.kind || '', court: v.court || '' })).sort((m, n) => String(m.date).localeCompare(String(n.date))) })); })(), profile: cl ? { name: cl.name || '', phone: cl.phone || '', photo: cl.photo || '', quiet: cl.quiet === true } : null, name: (cl && cl.name) || out.name || '', courtCents: SCHED.RENT.hourCents, privatePrice: COACHCAL.priceOf(60), courtFree: await SCHED.rentFree(ctx.db, (out.players || []).some((p) => p.status !== 'finished'), cl), courts: await SCHED.rentMine(ctx.db, String(who.email || '').toLowerCase(), CAL.todayET()), ask: await ASSISTANT.ready(ctx.db), happy: acting ? { due: false } : await HAPPY.due(ctx.db, who.email, CAL.todayET(), (out.players || []).some((p) => p.status !== 'finished'), Date.now()).catch(() => ({ due: false })) })); }
@@ -1250,6 +1271,11 @@ exports.walkinCharges = onSchedule({ schedule: `0 ${WALKPAY.AUTO.charge_hour || 
   try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
   try { const key = STRIPE_SECRET_KEY.value(); const db = DB.get(); const out = await WALKPAY.chargeDue(db, walkDeps(db, S.stripeFor(key)), CAL.todayET()); logger.info('walk-in charges', { looked: out.looked, charged: out.charged, failed: out.failed, skipped: out.skipped, cents: out.cents, off: !!out.off }); }
   catch (e) { logger.error('walkinCharges failed', { message: e.message }); }
+});
+// 3:50 every night, before the backup: accounts a family asked to delete seven days ago, and pauses whose five years are over (Dec 30, 2026)
+exports.accountDeletions = onSchedule({ schedule: '50 3 * * *', timeZone: CAL.TZ, region: REGION, secrets: [STRIPE_SECRET_KEY], retryCount: 0, timeoutSeconds: 540, memory: '512MiB' }, async () => {
+  try { const db = DB.get(); const out = await CLOSING.tick(db, S.stripeFor(STRIPE_SECRET_KEY.value()), CAL.todayET(), closeDeps(db)); if (out.looked) logger.info('account deletions', { looked: out.looked, deleted: out.deleted, held: out.held }); if (out.errors.length) logger.error('account deletions failed', { errors: out.errors }); }
+  catch (e) { logger.error('accountDeletions failed', { message: e.message }); }
 });
 exports.nightlyBackup = onSchedule({ schedule: '40 4 * * *', timeZone: CAL.TZ, region: REGION, retryCount: 2, timeoutSeconds: 300, memory: '256MiB' }, async () => {
   try { await PRICEEDIT.load(DB.get()); } catch (e) { /* the catalog's own prices stand */ }
