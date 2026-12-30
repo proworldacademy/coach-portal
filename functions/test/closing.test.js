@@ -159,3 +159,73 @@ test('the other parent pays with their own payment account: their card and e-mai
   const db = fakeDb(seed({ 'enrollments/cs_2': { player: 'leo-example', customer: 'cus_sam', done: true } })); const d = deps(); const st = stripeOf({ customers: [{ id: 'cus_1', email: who.email }, { id: 'cus_sam', email: 'sam@example.test' }] });
   await C.close(db, st, who, { what: 'delete', confirm: 'DELETE' }, kids(db), d); assert.equal((await C.tick(db, st, '2027-02-17', d)).deleted, 1); assert.deepEqual(st.calls.filter((c) => c[0] === 'customer').map((c) => c[1]), ['cus_1']);
 });
+
+/* ── what the independent review found (Dec 30, 2026) ── */
+const CLOSE = { what: 'delete', confirm: 'DELETE' }; const DAY = '2027-02-17';
+const gone = (over) => Object.assign({ ids: new Map([['leo-example', 'removed-1']]), names: ['Leo Example', 'Pat Example'], email: 'ann@x.com' }, over);
+
+test('a child who became the other parent\'s, or trains again, is never erased with the account', async () => {
+  let db = fakeDb(full()); let d = deps(); const st = stripeOf(); await C.close(db, st, who, CLOSE, kids(db), d);
+  Object.assign(db._docs.get('players/leo-example/private/contact'), { email: 'sam@example.test', logins: [{ email: who.email }] });
+  assert.equal((await C.tick(db, st, DAY, d)).deleted, 1); assert.ok(db._docs.has('players/leo-example')); assert.ok(db._docs.has('weekNotes/w_leo-example')); assert.deepEqual(db._docs.get('players/leo-example/private/contact').logins, []); assert.ok(!db._docs.has('players/mia-example'));
+  db = fakeDb(seed()); d = deps(); await C.close(db, st, who, CLOSE, kids(db), d); db._docs.get('players/leo-example').status = 'active'; d.mails.length = 0;
+  assert.deepEqual((({ deleted, held }) => [deleted, held])(await C.tick(db, st, DAY, d)), [0, 1]); assert.ok(db._docs.has('players/leo-example')); assert.equal(d.mails.length, 1, 'the family is told why'); await C.tick(db, st, '2027-02-18', d); assert.equal(d.mails.length, 1, 'once');
+  assert.match(C.shape(db._docs.get('accountClosings/pat@example.test')).held, /roster again/);
+});
+
+test('an address or a name that only looks alike belongs to somebody else', () => {
+  assert.equal(C.nameless({ email: 'joann@x.com', a: 'joann@x.com', b: 'ann@x.com.br' }, gone()).hit, false);
+  assert.equal(C.nameless({ by: 'ann@x.com', t: 'Write to ann@x.com.' }, gone()).out.t, 'Write to .');
+  assert.equal(C.nameless({ player: 'zed', playerName: 'Leo Example', coach: 'Pat Example' }, gone()).hit, false, 'another child, or a coach, with the same name');
+  const r = C.nameless({ player: 'leo-example', playerName: 'Leo Example', coach: 'Pat Example', by: 'Pat Example', items: [{ pid: 'zed', name: 'Leo Example' }] }, gone()).out;
+  assert.deepEqual(r, { player: 'removed-1', playerName: 'Former player', coach: 'Pat Example', by: 'Former player', items: [{ pid: 'zed', name: 'Leo Example' }] });
+  assert.deepEqual(C.nameless({ players: ['leo-example', 'zed'] }, gone()).out.players, ['removed-1', 'zed'], 'the head count stays');
+});
+
+test('team chats and the Admin log: address, number and a name nobody else has are taken out', () => {
+  const out = C.scrubText({ text: 'Parent: Pat Example · (555) 555-0100 · ann@x.com · Leo Example', by: 'desk@x.com' }, { email: 'ann@x.com', phones: ['5555550100'], sole: ['Leo Example'] }).out;
+  assert.equal(out.text, 'Parent: Pat Example ·  ·  · Former player'); assert.equal(out.by, 'desk@x.com');
+});
+
+test('more ways to owe: a late cancel, a private for the other parent\'s child, a draft invoice, a semester, an away child in Play by Point, no main e-mail', async () => {
+  const of = async (more, st) => { const db = fakeDb(seed(more)); return (await C.check(db, stripeOf(st), who, kids(db), deps())).blocks; };
+  assert.equal((await of({ 'familyPrivates/x': { player: 'leo-example', date: '2027-02-08', status: 'canceled', bill: { state: 'owed', cents: 9000 } } }))[0].cents, 9000);
+  assert.equal((await of({ 'familyPrivates/x': { player: 'zed-other', email: who.email, date: '2027-02-08', status: 'confirmed', bill: { state: 'owed', cents: 9000 } } })).length, 1);
+  assert.equal((await of({}, { invoices: [{ id: 'i', customer: 'cus_1', status: 'draft', amount_due: 500, amount_remaining: 500 }] })).length, 1);
+  assert.equal((await of({ 'players/leo-example': { name: 'Leo Example', status: 'active', source: 'enroll', enroll: { kind: 'semester', endsOn: '2027-05-28' } } }))[0].k, 'training');
+  assert.equal((await of({ 'players/leo-example': { name: 'Leo Example', status: 'away', source: 'Play by Point' } }))[0].k, 'training');
+  assert.equal((await of({ 'players/leo-example/private/contact': { phone: '1' } }))[0].k, 'unclear');
+});
+
+test('a private paid at the desk: an owner marks it and the account can close', async () => {
+  const db = fakeDb(seed({ 'familyPrivates/x_1': { player: 'leo-example', date: '2027-02-08', status: 'confirmed', bill: { state: 'owed', cents: 9000, why: 'done' } } }));
+  const b = (await C.check(db, stripeOf(), who, kids(db), deps())).blocks; assert.equal(b[0].private, 'x_1'); await C.settlePrivate(db, 'x_1', 'owner@example.test');
+  const bill = db._docs.get('familyPrivates/x_1').bill; assert.deepEqual([bill.state, bill.cents, bill.by, bill.why], ['paid', 9000, 'owner@example.test', 'done']); assert.deepEqual((await C.check(db, stripeOf(), who, kids(db), deps())).blocks, []);
+  await assert.rejects(C.settlePrivate(db, 'a/b', 'o'), (e) => e.status === 400);
+});
+
+test('the lists the first version missed', async () => {
+  const db = fakeDb(Object.assign(full(), {
+    'smsLog/r1': { kind: 'reply', phone: '+15555550100', body: 'hello', players: ['leo-example'] }, 'smsLog/r2': { kind: 'reply', body: 'x', players: ['leo-example', 'zed-other'] },
+    'switchRoster/s': { player: 'Leo Example', guardian: 'Pat Example', email: who.email, phone: '5555550100' }, 'customPlans/c': { player: 'Leo Example', email: who.email }, 'discounts/d': { player: 'leo-example', playerName: 'Leo Example', percent: 10 },
+    'tryouts/pd_1': { name: 'Leo Example', parent: 'Pat Example', email: '' }, 'tryouts/pd_2': { name: 'Leo Example', parent: 'Someone Else', email: '' },
+    'teamChats/desk': { last: { text: 'Leo Example enrolled' } }, 'teamChats/desk/messages/m': { by: 'bot', text: 'Leo Example · 555-555-0100 · pat@example.test' }, 'adminLog/l': { target: 'Leo Example', what: 'x' },
+    'courtHolds/h': { ref: 'fp', player: 'Leo Example', by: 'pat@example.test', label: 'Kim · Leo Example' } }));
+  db._docs.get('players/leo-example').legacyRate = true;
+  const d = deps(); const st = stripeOf(); await C.close(db, st, who, CLOSE, kids(db), d); const t = await C.tick(db, st, DAY, d); assert.equal(t.deleted, 1, JSON.stringify(t)); const has = (p) => db._docs.has(p);
+  for (const p of ['smsLog/r1', 'switchRoster/s', 'customPlans/c', 'tryouts/pd_1']) assert.ok(!has(p), p); assert.ok(has('tryouts/pd_2')); assert.deepEqual(db._docs.get('smsLog/r2').players, ['zed-other']);
+  for (const p of ['discounts/d', 'teamChats/desk', 'teamChats/desk/messages/m', 'adminLog/l', 'courtHolds/h']) assert.ok(!/Leo Example|leo-example|pat@|555-0100/.test(JSON.stringify(db._docs.get(p))), p + JSON.stringify(db._docs.get(p)));
+  assert.match(db._docs.get('enrollments/cs_1').player, /^removed-l-/, 'the id can go to a new child: the old payment does not follow it'); assert.match(db._docs.get('familyPrivates/fp').player, /^removed-l-/, 'the coach keeps the old price'); assert.equal(db._docs.get('enrollments/cs_1').paidCents, 69500);
+});
+
+test('someone who joined the team keeps the sign-in; a grandparent who paid once keeps the card', async () => {
+  const db = fakeDb(seed({ 'enrollments/cs_3': { player: 'leo-example', customer: 'cus_gran', done: true } })); const d = deps(); const st = stripeOf({ customers: [{ id: 'cus_1', email: who.email }, { id: 'cus_gran', email: 'gran@example.test' }] });
+  await C.close(db, st, who, CLOSE, kids(db), d); assert.match(d.desk[0], /Someone else has also paid/);
+  d.isTeam = async () => true; assert.equal((await C.tick(db, st, DAY, d)).held, 1); assert.deepEqual(d.logins, []);
+  d.isTeam = async () => false; assert.equal((await C.tick(db, st, DAY, d)).deleted, 1); assert.deepEqual(st.calls.filter((c) => c[0] === 'customer').map((c) => c[1]), ['cus_1']);
+});
+
+test('a reopening that fails changes nothing and can be tried again', async () => {
+  const db = fakeDb(seed()); const d = deps(); await C.close(db, stripeOf(), who, { what: 'pause' }, kids(db), d); const run = db.runTransaction; db.runTransaction = async () => { throw new Error('busy'); };
+  await assert.rejects(C.reopen(db, who, d)); assert.ok(db._docs.has('accountClosings/pat@example.test')); db.runTransaction = run; await C.reopen(db, who, d, 'owner@example.test'); assert.equal(db._docs.get('players/mia-example').status, 'away'); assert.match(d.desk[d.desk.length - 1], /by an owner/);
+});
