@@ -22,6 +22,10 @@ const MIN_CHARGE_CENTS = 50;                       // Stripe refuses a card paym
 const MIN_CHARGE_LEAD = 49 * 3600;                   // closer than ~2 days to the 1st, the start month is on the house (no separate payment)
 const money = (c) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
 
+/* the version of /enroll/agreement the family accepted; it goes with the payment (Dec 30, 2026: photos and videos are part of it) */
+const TERMS = '2026-12-30';
+/* the page says which text it showed; a page left open from before showed the older one */
+const termsOf = (body) => (body && body.terms === TERMS ? TERMS : '2026-10-18');
 function validatePeople(body) {
   const pl = body.player || {}, pa = body.parent || {};
   const player = { first: S.clean(pl.first, 60), last: S.clean(pl.last, 60), dob: /^\d{4}-\d{2}-\d{2}$/.test(pl.dob || '') ? pl.dob : '' };
@@ -152,7 +156,7 @@ async function monthlyPrep(stripe, body, opts) {
   const firstIsToday = q.mode === 'charge';      // the start month is the first payment: a 'once' code is used up on it
   // A start month the sibling discount brings under 50 cents is on the house too (Stripe cannot charge it).
   if (q.mode === 'charge' && off(q.dueCents) < MIN_CHARGE_CENTS) { q.mode = 'anchor'; q.dueCents = 0; q.then = q.then.replace(/^Then /, 'First charge: '); q.lines = [{ label: `${q.startLabel.replace('Starts ', '')} to the end of the month: on us — nothing due today`, cents: 0 }]; }
-  const meta = { kind: 'program', program: prog.id, program_name: prog.name, plan: plan.id, plan_label: plan.label, days: sched.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', start: q.start, anchor: q.anchorUnix ? String(q.anchorUnix) : '', qbo_class: prog.qbo, source: 'proworld-backend', by: parent.by };
+  const meta = { kind: 'program', program: prog.id, program_name: prog.name, plan: plan.id, plan_label: plan.label, days: sched.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, terms: termsOf(body), sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', start: q.start, anchor: q.anchorUnix ? String(q.anchorUnix) : '', qbo_class: prog.qbo, source: 'proworld-backend', by: parent.by };
   Object.assign(meta, QB.forPlan(prog, plan, { start: q.start, child: playerName }));   // F-162: the QuickBooks fields, on the session, the subscription, the invoice and the payment
   if (sizeOf(body)) meta.size = sizeOf(body);
   if (sib) { meta.sibling = String(sib); meta.coupon = coupon; }
@@ -285,7 +289,7 @@ async function createCustomSession(stripe, body, who) {
   const customer = await S.findOrCreateCustomer(stripe, parent);
   const price = await stripe.prices.create({ currency: 'usd', unit_amount: Math.round(usd * 100), recurring: { interval: 'month' }, product: prog.product, nickname: `${prog.short} · ${label} · ${playerName}`.slice(0, 250),
     metadata: { kind: 'custom', program: prog.id, player: playerName, by: (who && who.email) || '', source: 'proworld-backend' } });
-  const meta = { kind: 'program', custom: 'yes', program: prog.id, program_name: prog.name, plan: 'custom', plan_label: label, monthly_usd: String(usd), days: days.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: 'no', start: today, anchor: String(anchor), qbo_class: prog.qbo, source: 'proworld-backend', by: 'staff:' + ((who && who.email) || ''), custom_note: note };
+  const meta = { kind: 'program', custom: 'yes', program: prog.id, program_name: prog.name, plan: 'custom', plan_label: label, monthly_usd: String(usd), days: days.join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, terms: TERMS, sms_opt_in: 'no', start: today, anchor: String(anchor), qbo_class: prog.qbo, source: 'proworld-backend', by: 'staff:' + ((who && who.email) || ''), custom_note: note };
   Object.assign(meta, QB.forPlan(prog, null, { label: label, start: today, child: playerName }));
   const description = `${prog.short} · ${label}${days.length ? ' · ' + days.join('/') : ''} · ${playerName}`;
   const money2 = '$' + usd.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(usd) ? 0 : 2 });
@@ -293,7 +297,7 @@ async function createCustomSession(stripe, body, who) {
     mode: 'subscription', customer: customer.id, customer_update: { name: 'auto', address: 'auto' }, payment_method_types: ['card'], billing_address_collection: 'auto',
     line_items: [{ price: price.id, quantity: 1 }],
     subscription_data: { billing_cycle_anchor: anchor, proration_behavior: 'create_prorations', description, metadata: meta },
-    custom_text: { submit: { message: `${prog.short}, ${label}: ${money2} a month. Today you pay the rest of this month by the day; then ${money2} on the 1st of every month on this card. Cancel from your account any time before the 1st.`.slice(0, 1190) } },
+    custom_text: { submit: { message: `${prog.short}, ${label}: ${money2} a month. Today you pay the rest of this month by the day; then ${money2} on the 1st of every month on this card. Cancel from your account any time before the 1st. By paying you accept the enrollment agreement, photos and videos in our marketing included: ${SITE}/enroll/agreement`.slice(0, 1190) } },
     success_url: `${SITE}/enroll/done?s={CHECKOUT_SESSION_ID}`, cancel_url: `${SITE}/enroll?p=${prog.id}`,
     metadata: Object.assign({ price: price.id, description }, meta)
   }, { idempotencyKey: body.idempotency ? 'custom_' + S.clean(body.idempotency, 60) : undefined });
@@ -432,7 +436,7 @@ async function createOneTimeSession(stripe, body, opts) {
     await stripe.customers.update(customer.id, { metadata: { last_trial: CAL.todayET() + ' · ' + playerName } });
     const trialLine = items.map((i) => CAT.oneTimeLines()[S.clean(i.lookup, 80)]).find((l) => l && l.kind === 'trial');
     return { url: `${SITE}/enroll/done?trial=1&p=${encodeURIComponent(playerName)}`, id: null, quote: { lines: [{ label: 'FREE Trial Session', cents: 0 }], dueCents: 0 },
-      trial: { player, parent, playerName, program: trialLine ? trialLine.program : 'soccer', customer: customer.id, by: parent.by } };
+      trial: { player, parent, playerName, program: trialLine ? trialLine.program : 'soccer', customer: customer.id, by: parent.by, terms: termsOf(body) } };
   }
   let semMeta = null, discounts = null, semOff = 0;
   if (sem) {
@@ -461,7 +465,7 @@ async function createOneTimeSession(stripe, body, opts) {
     }
   }
   const description = labels.join(' + ') + ' · ' + playerName + (campPick ? ' · ' + campPick.words : '') + (note ? ' · ' + note : '');
-  const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by };
+  const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, terms: termsOf(body), sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by };
   if (campPick) meta.camp_days = campPick.dates.join(',');
   Object.assign(meta, QB.forLines(qbLines, { when: (sem && sem.line ? CAT.SEMESTER.start : campPick ? campPick.dates[0] : CAL.todayET()), child: playerName }));
   if (semMeta) Object.assign(meta, semMeta, sizeOf(body) ? { size: sizeOf(body) } : {});
@@ -555,7 +559,7 @@ async function payOneTimeOnFile(stripe, body, card, opts) {
   if (!(total > 0)) throw S.err(400, 'items', 'Nothing to pay.');
   const note = S.clean(body.note, 200);
   const description = labels.join(' + ') + ' · ' + playerName + (campPick ? ' · ' + campPick.words : '') + (note ? ' · ' + note : '');
-  const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by, paid_with: 'card-on-file' };
+  const meta = { kind: [...kinds].join(','), player: playerName, player_dob: player.dob, parent: parent.name, parent_phone: parent.phone, terms: termsOf(body), sms_opt_in: body.smsOptIn === true ? 'yes' : 'no', items: items.map((i) => i.lookup + (i.qty > 1 ? 'x' + i.qty : '')).join(','), note, source: 'proworld-backend', by: parent.by, paid_with: 'card-on-file' };
   if (campPick) meta.camp_days = campPick.dates.join(',');
   Object.assign(meta, QB.forLines(qbLines, { when: campPick ? campPick.dates[0] : CAL.todayET(), child: playerName }));
   const promo = await promoFor(body, opts, total);

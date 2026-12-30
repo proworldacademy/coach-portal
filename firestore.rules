@@ -144,7 +144,7 @@ service cloud.firestore {
         allow read: if runs() || (doc != 'care' && (portal() || backend())) || (doc == 'care' && deskSide());
         // Dec 29, 2026: staff write the contact only, and only the front desk side changes one (the e-mail is what a family signs in with). The texting consent (sms) and the medical note (care) are the engine's, and a
         // change to the contact cannot take away what the engine keeps there, such as a family's request not to be texted (optOut).
-        // Dec 30, 2026: private/media is the parent's own yes or no to our marketing. Nobody on the team writes it, owners included.
+        // Dec 30, 2026: private/media holds a family's request not to be shown in our marketing. Only the engine writes it.
         allow create: if (runs() && doc != 'media') || (doc == 'contact' && backend() && request.resource.data.keys().hasOnly(contactKeys()));
         allow update: if (runs() && doc != 'media') || (doc == 'contact' && deskSide() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(contactKeys()));
         allow delete: if (runs() && doc != 'media');

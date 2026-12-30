@@ -1,45 +1,32 @@
 'use strict';
-/* May we show this player in our marketing? (Antonio, Dec 30, 2026: "yes, add it"; the privacy policy promises it.)
-   A separate yes or no from the parent before a player's name, photo or video is used on the website, on social media or in an ad.
-   It starts empty, it never blocks an enrollment, and the parent changes it any time in Your account. No answer counts as no.
-     players/<id>/private/media { answer: 'yes' | 'no', at, by, email, source: 'enrollment' | 'family', history: [the last 20] }   engine only
-     enrollMedia/<payment id>   the answer on the form, waiting for its player (like enrollCare)
-     familyPrefs/<e-mail>.mediaAskedAt   a family already here is asked once in the app; "Not now" is not asked again */
+/* Photos and videos in our marketing (Antonio, Dec 30, 2026, 3:05 PM: "If you sign up, you're part of it, and unless you don't want to,
+   then you have to send a request"). It is part of the enrollment agreement (/enroll/agreement, version 2026-12-30). A family that does
+   not want it sends a request, in Your account or to the office, and the player is marked. Only 'no' means anything: do not show.
+     players/<id>/private/media { answer: 'no' (or 'yes' = taken back), at, by, email, source: 'family' | 'owner', history: [the last 20] }   engine only */
 const S = require('./stripe');
 const answerOf = (v) => (v === true || v === 'yes' ? 'yes' : v === false || v === 'no' ? 'no' : '');
-const idOf = (id) => String(id || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 200);
 const refOf = (db, pid) => db.doc(`players/${pid}/private/media`);
 
 function put(t, ref, old, answer, who, source, at) {
   const line = { answer, at, by: S.clean(who && who.name, 80), email: S.clean(who && who.email, 120).toLowerCase(), source };
   t.set(ref, Object.assign({}, line, { history: [line].concat(old.history || []).slice(0, 20) }));
 }
-async function stash(db, sessionId, answer, who, now) {
-  const a = answerOf(answer); if (!db || !sessionId || !a) return false;
-  await db.doc('enrollMedia/' + idOf(sessionId)).set({ answer: a, by: S.clean(who && who.name, 80), email: S.clean(who && who.email, 120).toLowerCase(), at: now || Date.now() }); return true;
-}
-/* The form's answer, once the enrollment has its player. Anybody can fill in the form and a child is found by name, so for a child who was
-   here before, a "yes" from the form does not count: the app asks the family. A "no" always counts. A signed-in parent's own answer is
-   saved by the route itself (index.js, /family/enroll/pay). */
-async function claim(db, sessionId, playerId, opts) {
-  if (!db || !sessionId || !playerId) return false; const isNew = !!(opts && opts.created);
-  const ref = db.doc('enrollMedia/' + idOf(sessionId)); if (!(await ref.get()).exists) return false;
-  return db.runTransaction(async (t) => {
-    const w = await t.get(ref); if (!w.exists) return false; const x = w.data() || {}; const a = answerOf(x.answer); const s = await t.get(refOf(db, playerId)); const old = s.exists ? (s.data() || {}) : {};
-    const use = !!a && !(Number(old.at) > Number(x.at)) && (a === 'no' || (isNew && !old.answer));
-    if (use) put(t, refOf(db, playerId), old, a, { name: x.by, email: x.email }, 'enrollment', x.at || Date.now()); t.delete(ref); return use;
-  });
-}
-/* a form that was never paid: its waiting answer goes after a week */
-async function sweep(db, now) { const old = (now || Date.now()) - 7 * 86400000; let n = 0; for (const d of (await db.collection('enrollMedia').where('at', '<', old).get()).docs) { await d.ref.delete(); n++; } return n; }
 /* the parent's answer from the app. The caller has already checked that the player is this parent's. */
-async function save(db, playerId, answer, who, now) { const a = answerOf(answer); if (!a) throw S.err(400, 'answer', 'Yes or no?'); await db.runTransaction(async (t) => { const s = await t.get(refOf(db, playerId)); put(t, refOf(db, playerId), s.exists ? (s.data() || {}) : {}, a, who, 'family', now || Date.now()); }); return { ok: true, answer: a }; }
-async function later(db, email, now) { await db.doc('familyPrefs/' + String(email).toLowerCase()).set({ mediaAskedAt: now || Date.now() }, { merge: true }); return { ok: true }; }
-/* what the family page shows: each player's answer, and whether to ask */
-async function forFamily(db, email, players) {
-  const list = players || []; const answers = {}; const here = list.filter((p) => p.status !== 'finished').map((p) => p.id); if (!list.length) return { answers, ask: false };
-  await Promise.all(list.map(async (p) => { const s = await refOf(db, p.id).get(); const a = s.exists ? answerOf((s.data() || {}).answer) : ''; if (a || here.includes(p.id)) answers[p.id] = a; }));      // a player who left keeps the row once answered: a yes can always be taken back
-  const pr = await db.doc('familyPrefs/' + String(email).toLowerCase()).get();
-  return { answers, ask: here.some((id) => !answers[id]) && !(pr.exists && (pr.data() || {}).mediaAskedAt) };
+async function save(db, playerId, answer, who, now, source) { const a = answerOf(answer); if (!a) throw S.err(400, 'answer', 'Yes or no?'); await db.runTransaction(async (t) => { const s = await t.get(refOf(db, playerId)); put(t, refOf(db, playerId), s.exists ? (s.data() || {}) : {}, a, who, source || 'family', now || Date.now()); }); return { ok: true, answer: a }; }
+/* For one hour on Dec 30, 2026 the enrollment form asked yes or no. A "no" given there still counts: it waited under the payment's id
+   (enrollMedia) and goes on the player when the enrollment is recorded. These three can go once February 2027 is here. */
+const waiting = (db, id) => db.doc('enrollMedia/' + String(id || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 200));
+async function stash(db, sessionId, answer, who, now) {
+  if (!db || !sessionId || answerOf(answer) !== 'no') return false;
+  await waiting(db, sessionId).set({ answer: 'no', by: S.clean(who && who.name, 80), email: S.clean(who && who.email, 120).toLowerCase(), at: now || Date.now() }); return true;
 }
-module.exports = { answerOf, stash, claim, sweep, save, later, forFamily };
+async function claim(db, sessionId, playerId) {
+  if (!db || !sessionId || !playerId) return false; const ref = waiting(db, sessionId); const s = await ref.get(); if (!s.exists) return false; const x = s.data() || {};
+  if (answerOf(x.answer) === 'no') await save(db, playerId, 'no', { name: x.by, email: x.email }, x.at); await ref.delete(); return true;
+}
+async function sweep(db, now) { let n = 0; for (const d of (await db.collection('enrollMedia').where('at', '<', (now || Date.now()) - 7 * 86400000).get()).docs) { await d.ref.delete(); n++; } return n; }
+/* what the family page shows: the players who asked not to be shown */
+async function forFamily(db, players) {
+  const no = {}; await Promise.all((players || []).map(async (p) => { const s = await refOf(db, p.id).get(); if (s.exists && answerOf((s.data() || {}).answer) === 'no') no[p.id] = true; })); return { no };
+}
+module.exports = { answerOf, save, forFamily, stash, claim, sweep };
