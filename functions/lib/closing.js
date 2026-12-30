@@ -125,7 +125,7 @@ async function settlePrivate(db, id, by, deps) {
 /* ── the deletion ── */
 const BY_PLAYER = [['familyDays', 'player'], ['familyCredits', 'player'], ['weekNotes', 'player'], ['followUps', 'player'], ['chatMood', 'player'], ['eventSignups', 'player'], ['coachChanges', 'player'], ['dayChanges', 'player'], ['familyRequests', 'player'], ['coachless', 'player'], ['leavingNotes', 'player'], ['smsLog', 'player'], ['contacts', 'playerId'], ['contactCheck', 'playerId'], ['videos', 'playerId'], ['journal', 'playerId'], ['assessments', 'playerId'], ['coachThreads', 'playerId'], ['outbox', 'pid']];
 const BY_PLAYER_ID = ['goals', 'contactCheck', 'coachThreads', 'u10Checklist', 'coachless'];
-const BY_EMAIL = [['switchRoster', 'email'], ['customPlans', 'email'], ['familyRequests', 'email'], ['happiness', 'email'], ['eventSignups', 'email'], ['familyInvoiceLinks', 'email'], ['dayChanges', 'email'], ['pushSubs', 'email']];
+const BY_EMAIL = [['enrollMedia', 'email'], ['switchRoster', 'email'], ['customPlans', 'email'], ['familyRequests', 'email'], ['happiness', 'email'], ['eventSignups', 'email'], ['familyInvoiceLinks', 'email'], ['dayChanges', 'email'], ['pushSubs', 'email']];
 const BY_EMAIL_ID = ['familyPrefs', 'familyLogins', 'pushState', 'clients'];
 /* lists other people need (attendance, lessons, pay): the line stays, without the person */
 const NAMELESS = ['sheets', 'courtSheets', 'coachMarks', 'coachWalkins', 'familyPrivates', 'courtHolds', 'backend', 'familyNotices', 'callLog', 'coachInbox', 'payPeriods', 'payExtras', 'rosterAlerts', 'rainCalls', 'smsBatches', 'discounts'];
@@ -213,6 +213,7 @@ async function erase(db, stripe, email, r, deps) {
   }
   /* 3. a child that is another parent's: this e-mail only leaves it */
   for (const id of r.shared || []) { const pr = db.doc('players/' + id); const ps = await pr.get(); if (ps.exists && (ps.data() || {}).closedByFamily === true) await pr.set({ status: ps.data().status === 'finished' ? ((r.was || {})[id] || 'finished') : ps.data().status, closedByFamily: false, updatedAt: now }, { merge: true });      // closed with this account, the other parent's now: as it was before
+    { const mr = db.doc(`players/${id}/private/media`); const ms = await mr.get(); if (ms.exists) { const off = (x) => (low(x && x.email) === email ? Object.assign({}, x, { by: '', email: '' }) : x); const x = ms.data() || {}; await mr.set(Object.assign(off(x), { history: (x.history || []).map(off) })); } }      // the answer stays, without who gave it
     const ref = db.doc(`players/${id}/private/contact`); const s = await ref.get(); if (s.exists) await ref.set({ logins: ((s.data() || {}).logins || []).filter((l) => low(l && l.email) !== email), updatedAt: now }, { merge: true }); const m = db.doc('assistantMemory/' + sha('pw:' + email + '|' + id)); if ((await m.get()).exists) await del(m); }
   /* 4. everything under the e-mail */
   const kidNames = new Set(kids.map((p) => low(p.name))); const adult = new Set((r.names || []).map(low));
@@ -255,7 +256,7 @@ async function tick(db, stripe, today, deps) {
         if (go === false) continue; r = Object.assign({}, r, next);
       }
       const done = await erase(db, stripe, email, r, deps); await d.ref.delete(); out.deleted++; if (deps.log) deps.log('account deleted', done);
-      await mail(deps, email, 'Your ProWorld account is deleted', 'Hello,\n\nYour ProWorld account and the personal information in it are deleted. We keep only payment records and signed waivers. Backup copies expire within 12 months.\n\nThank you for the time you spent with us.');
+      await mail(deps, email, 'Your ProWorld account is deleted', 'Hello,\n\nYour ProWorld account and the personal information in it are deleted. We keep only payment records and signed waivers. Older safety copies are kept apart, only to recover from a system failure.\n\nThank you for the time you spent with us.');
       await desk(deps, 'An account was deleted at the family\'s request. Remove it by hand where the app cannot reach: Pipedrive, Play by Point, Monday, Slack, and the child\'s folder under Videos in the backup Drive.');
     } catch (e) { out.errors.push(String((e && e.message) || e).slice(0, 200)); try { if (!r.failedAt) { await d.ref.set({ failedAt: Date.now() }, { merge: true }); await desk(deps, `Account deletion did not finish: ${whoWords}. It is tried again tomorrow night. If this line is the last one about it in two days, tell the developer.`); } } catch (x) { /* logged above */ } }
   }

@@ -238,3 +238,9 @@ test('second review: the coach\'s price on a lesson marked paid, a child who mov
   assert.deepEqual([db._docs.get('players/mia-example').status, db._docs.get('players/mia-example').closedByFamily], ['away', false]);
   for (const p of ['smsBatches/b', 'payPeriods/p', 'backend/state']) assert.ok(!/Leo Example|555-0100/.test(JSON.stringify(db._docs.get(p))), p);
 });
+
+test('the marketing answer: a second parent who leaves takes the name off it, the answer stays; a waiting one goes', async () => {
+  const sam = { email: 'sam@example.test', name: 'Sam' }; const db = fakeDb(seed({ 'players/leo-example/private/media': { answer: 'no', by: 'Sam', email: sam.email, at: 1, history: [{ answer: 'no', by: 'Sam', email: sam.email }, { answer: 'yes', by: 'Pat', email: who.email }] }, 'enrollMedia/cs_9': { answer: 'yes', email: sam.email }, 'familyLogins/sam@example.test': { players: ['leo-example'] } })); const d = deps();
+  await C.close(db, stripeOf(), sam, CLOSE, [Object.assign({ id: 'leo-example' }, db._docs.get('players/leo-example'))], d); assert.equal((await C.tick(db, stripeOf(), DAY, d)).deleted, 1);
+  const m = db._docs.get('players/leo-example/private/media'); assert.equal(m.answer, 'no'); assert.ok(!/sam/i.test(JSON.stringify(m))); assert.equal(m.history[1].by, 'Pat'); assert.ok(!db._docs.has('enrollMedia/cs_9'));
+});

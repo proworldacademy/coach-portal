@@ -460,6 +460,16 @@ function dueC(){const inv=(me&&me.billing&&me.billing.openInvoices)||[];if(!inv.
   return`<a class="ch-mkm ch-due" href="#billing" aria-label="Payment due"><div><b>Payment due${whoW?' for '+esc(whoW):''}: ${esc(usd(c))}</b><span>${inv.length===1?'A payment did not go through.':inv.length+' payments did not go through.'} Pay it in Billing to keep the plan running.</span></div><i class="ch-btn line">Pay</i></a>`}
 /* R-051: the monthly check. One tap, 1 to 5; the comment is optional and can follow the tap. Shown from the 15th until answered. */
 let HP=null;
+/* may we show the player in our marketing (Dec 30, 2026): asked once on Home, changed any time in Your account */
+function mediaRow(p,ask){const a=((me.media||{}).answers||{})[p.id]||'';const n=esc(p.shortName||String(p.name||'').split(' ')[0]);
+  return `<li data-md-row="${esc(p.id)}"><span><b>${n}</b><small>${a==='yes'?'Yes, you may show them':a==='no'?'No, do not show them':ask?'':'Not answered. We do not show them.'}</small></span>${me.viewing?'':`<span class="ch-acb" role="group" aria-label="${n}">${['yes','no'].map(v=>`<button type="button" class="ch-sm" data-md="${v}" data-md-p="${esc(p.id)}" aria-pressed="${a===v}"${a===v?' style="background:#0A0A0A;color:#fff"':''}>${v==='yes'?'Yes':'No'}</button>`).join('')}</span>`}</li>`}
+function mediaC(){const m=me&&me.media;if(!m||!m.ask||me.viewing)return'';const list=me.players.filter(p=>p.status!=='finished'&&p.id in m.answers);
+  return `<section class="ch-card" id="mediaask" aria-label="Photos and videos"><div class="ch-h"><h2>Photos and videos</h2></div><p class="ch-s">May we show your player's name, photos or videos on our website, on social media and in our ads? It changes nothing in the program.</p><ul class="ch-acl">${list.map(p=>mediaRow(p,true)).join('')}</ul><button type="button" class="hp-x" data-md-later>${list.every(p=>m.answers[p.id])?'Done':'Not now'}</button></section>`}
+function mediaWire(){
+  app.querySelectorAll('[data-md]').forEach(b=>b.onclick=async()=>{if(busy)return;busy=true;try{const o=await api('media',{player:b.dataset.mdP,answer:b.dataset.md});me.media.answers[b.dataset.mdP]=o.answer;toast('Saved.')}catch(x){toast(x.message,true)}busy=false;const n=document.getElementById('hp-note');if(n&&HP)HP.note=n.value;
+    const pl=me.players.find(p=>p.id===b.dataset.mdP);app.querySelectorAll('li[data-md-row]').forEach(l=>{if(l.dataset.mdRow!==b.dataset.mdP||!pl)return;const t=document.createElement('ul');t.innerHTML=mediaRow(pl,!!l.closest('#mediaask'));l.replaceWith(t.firstElementChild)});const lt=app.querySelector('[data-md-later]');if(lt&&me.players.filter(p=>p.status!=='finished').every(p=>me.media.answers[p.id]))lt.textContent='Done';mediaWire()});
+  const l=app.querySelector('[data-md-later]');if(l)l.onclick=async()=>{const y=window.scrollY;const n=document.getElementById('hp-note');if(n&&HP)HP.note=n.value;me.media.ask=false;render();window.scrollTo(0,y);try{await api('media',{later:true})}catch(x){/* asked again next time */}};
+}
 function happyC(){const h=me&&me.happy;if(!h||(!h.due&&!HP))return'';
   if(HP&&HP.done)return`<section class="ch-card hp" aria-label="Monthly check"><div class="ch-h"><h2>Thank you</h2></div><p class="ch-s">Admin reads every answer.</p></section>`;
   const sc=HP?HP.score:0;
@@ -702,6 +712,7 @@ function accountC(){
     <div class="ch-acg"><h3>Phone numbers</h3><ul class="ch-acl">${ph}</ul></div>
     <div class="ch-acr">${form}</div>
     <div class="ch-acg"><h3>Card</h3><ul class="ch-acl"><li><span><b>${a.card?'A card is saved':'No card saved yet'}</b><small>Kept by Stripe, our payment company. The academy never sees the number.</small></span>${ro?'':`<span class="ch-acb"><button type="button" class="ch-sm" data-acc-card>${a.card?'Change card':'Save a card'}</button></span>`}</li></ul></div>
+    ${(()=>{const l=me.players.filter(p=>p.id in (((me.media||{}).answers)||{}));return l.length?`<div class="ch-acg"><h3>Photos and videos in our marketing</h3><ul class="ch-acl">${l.map(p=>mediaRow(p)).join('')}</ul></div>`:''})()}
     ${closeC()}
     <p class="ch-s">What you change here shows on your ${me.players.filter(p=>p.status!=='finished').length>1?"players' profiles":"player's profile"} right away, for the coaches too.</p></section>`;
 }
@@ -1361,7 +1372,7 @@ function homeC(first,active){
   const pcard=pcRows.length>1?`<section class="ch-card" id="pcard" aria-label="${nm}'s plan"><div class="ch-h"><h2>${nm}'s plan</h2></div><dl style="display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:0;font-size:15px">${pcRows.map(r=>`<dt style="color:#6B6B66">${esc(r[0])}</dt><dd style="margin:0;font-weight:600;text-align:right">${esc(r[1])}</dd>`).join('')}</dl>${pathC(p,en0)}${coachCards(p)}</section>`:'';
   /* a new family (owners, Dec 21, 2026): the start date is confirmed when the payment AND the signed waiver are in */
   const held=p.startHeld?`<section class="ch-card" id="held" role="status"><b style="display:block;font-size:17px;margin-bottom:4px">${nm}'s start date is not confirmed yet</b><p style="margin:0;font-size:15px;line-height:1.45">Your payment is in. We still need the signed waiver${en0.start?' to confirm '+esc(nice(en0.start)):''}. The front desk will help you with it.</p><button type="button" class="ch-btn line" style="margin-top:12px" data-desk-go>Ask the front desk</button></section>`:'';
-  return `<div class="ch">${top}${chips}${held}${dueC()}${newsC()}${campC(p)}${hero}${pcard}${adultPvC()}${courtsC()}${acts}${renew}${messagesC(active,p)}${progC(p)}${clipsC(p)}${timeC(p)}${att}${happyC()}${accountC()}</div>`;   // Nov 19: one of each — the report and billing live in their sections, reached from the tiles; the account is last
+  return `<div class="ch">${top}${chips}${held}${dueC()}${newsC()}${campC(p)}${hero}${pcard}${adultPvC()}${courtsC()}${acts}${renew}${messagesC(active,p)}${progC(p)}${clipsC(p)}${timeC(p)}${att}${mediaC()}${happyC()}${accountC()}</div>`;   // Nov 19: one of each — the report and billing live in their sections, reached from the tiles; the account is last
 }
 /* Your courts on the home screen (Dec 15, 2026): a reserved court shows where the parent lands, with the price and Cancel, not only inside the sheet. */
 function heldT(ms){try{return new Date(Number(ms)).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})}catch(e){return 'soon'}}
@@ -1444,7 +1455,7 @@ function render(){
   app.querySelectorAll('a[href="#schedule"]').forEach(a=>a.onclick=()=>{SCHEDIN=true;if(CALOPEN[SEL]!==true){CALOPEN[SEL]=true;render();const el=document.getElementById('schedule');if(el)el.scrollIntoView({behavior:'smooth'})}});
   app.querySelectorAll('[data-cal-open]').forEach(b=>b.onclick=()=>{CALOPEN[SEL]=CALOPEN[SEL]!==true;CALSEL='';MKMODE=false;const y=window.scrollY;render();window.scrollTo(0,y)});
   app.querySelectorAll('[data-ses]').forEach(b=>b.onclick=()=>{PICK=PICK||[];const id=b.dataset.ses;PICK=PICK.includes(id)?PICK.filter(x=>x!==id):PICK.concat(id);const y=window.scrollY;render();window.scrollTo(0,y)});
-  app.querySelectorAll('[data-care-open]').forEach(b=>b.onclick=()=>crOpen(SEL));happyWire();app.querySelectorAll('[data-att]').forEach(b=>b.onclick=()=>attGo(SEL,Number(b.dataset.att)));{const sp=(me.players||[]).find(x=>x.id===SEL);if(sp){facesAsk((sp.coaches||[]).map(c=>c.name));progAsk(sp.id)}}
+  app.querySelectorAll('[data-care-open]').forEach(b=>b.onclick=()=>crOpen(SEL));happyWire();mediaWire();app.querySelectorAll('[data-att]').forEach(b=>b.onclick=()=>attGo(SEL,Number(b.dataset.att)));{const sp=(me.players||[]).find(x=>x.id===SEL);if(sp){facesAsk((sp.coaches||[]).map(c=>c.name));progAsk(sp.id)}}
   app.querySelectorAll('[data-people-add]').forEach(b=>b.onclick=()=>{ADDP=true;const y=window.scrollY;render();window.scrollTo(0,y);const n=document.getElementById('ap-name');if(n)n.focus()});
   const peopleDo=async(body,ok)=>{if(busy)return;busy=true;const y=window.scrollY;try{await api('people',Object.assign({player:SEL},body));toast(ok);ADDP=false;me=await api('me')}catch(x){toast(x.message,true)}busy=false;render();window.scrollTo(0,y)};
   const addp=document.getElementById('addp');if(addp)addp.onsubmit=(e)=>{e.preventDefault();peopleDo({name:document.getElementById('ap-name').value,phone:document.getElementById('ap-phone').value},'Added. They get one text to say so.')};

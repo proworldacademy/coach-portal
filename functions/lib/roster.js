@@ -99,6 +99,7 @@ async function record(db, stripe, session, sub, opts) {
   if (!paid) return null;
   const ledger = db.doc('enrollments/' + session.id);
   const have = await ledger.get();
+  if (have.exists && have.data().done && !have.data().removed && have.data().player) { try { await require('./media').claim(db, session.id, have.data().player, { created: have.data().created === true }); } catch (e) { log(`marketing answer not moved for ${session.id}: ${e.message}`); } }   // a move that failed is tried again
   if (have.exists && have.data().done) return Object.assign({ fresh: false }, have.data());
 
   const m = session.metadata || {}; const now = Date.now(); const today = CAL.todayET();
@@ -169,6 +170,7 @@ async function record(db, stripe, session, sub, opts) {
       subscription: subId, customer: family.customer, parentName: family.name, paidCents, items: purchases.map((p) => p.lookup + (p.qty > 1 ? 'x' + p.qty : '')), at: now, by: m.by || 'enroll', done: true }, { merge: true });
     await batch.commit();
     log(`roster: ${created ? 'new player' : back ? 'back on the roster' : 'existing player'} ${pid} ← ${what} (${session.id})`);
+    try { await require('./media').claim(db, session.id, pid, { created }); } catch (e) { log(`marketing answer not moved for ${session.id}: ${e.message}`); }
     try { await require('./care').claim(db, session.id, pid); } catch (e) { log(`care note not moved for ${session.id}: ${e.message}`); }   // F-24: the emergency contact and note from the form, onto the player
   } else {
     await ledger.set({ session: session.id, kind: 'items', mode: opts.mode || 'test', player: null, playerName, created: false, what, items: purchases.map((p) => p.lookup + (p.qty > 1 ? 'x' + p.qty : '')), customer: family.customer, parentName: family.name, paidCents, at: now, by: m.by || 'enroll', done: true }, { merge: true });
