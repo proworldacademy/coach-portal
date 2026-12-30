@@ -126,6 +126,8 @@ const fs = require('fs');
   await T('nobody adds a player with purchases', assertFails(dee.doc('players/s5').set({ name: 'X', status: 'active', purchases: [] })));
   await T('the front desk writes a new contact', assertSucceeds(fay.doc('players/s3/private/contact').set({ guardian: 'Bo', email: 'bo@x.test', phone: '', source: 'backend', updatedAt: 1 }, { merge: true })));
   await T('the front desk corrects a phone and the opt-out stays', assertSucceeds(fay.doc('players/s1/private/contact').set({ phone: '+15615550102', updatedAt: 2 }, { merge: true })));
+  await T('a coach with the Admin page cannot change a family\'s e-mail', assertFails(kim.doc('players/s1/private/contact').set({ email: 'kim@x.test' }, { merge: true })));
+  await T('a coach with the Admin page can still add a new contact', assertSucceeds(kim.doc('players/s2/private/contact').set({ guardian: 'Di', email: 'di@x.test', phone: '', source: 'backend', updatedAt: 1 }, { merge: true })));
   await T('the front desk cannot write over the opt-out', assertFails(fay.doc('players/s1/private/contact').set({ guardian: 'Ana', phone: '+15615550101' })));
   await T('the front desk cannot clear the opt-out', assertFails(fay.doc('players/s1/private/contact').set({ optOut: false }, { merge: true })));
   await T('the front desk cannot replace the texting consent', assertFails(fay.doc('players/s1/private/sms').set({ source: 'staff' })));

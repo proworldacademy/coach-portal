@@ -142,10 +142,10 @@ service cloud.firestore {
       // read by owners, administrators and the front desk only (deskSide). A coach reads the contact documents, never this one.
       match /private/{doc} {
         allow read: if runs() || (doc != 'care' && (portal() || backend())) || (doc == 'care' && deskSide());
-        // Dec 29, 2026: staff write the contact only. The texting consent (sms) and the medical note (care) are the engine's, and a
+        // Dec 29, 2026: staff write the contact only, and only the front desk side changes one (the e-mail is what a family signs in with). The texting consent (sms) and the medical note (care) are the engine's, and a
         // change to the contact cannot take away what the engine keeps there, such as a family's request not to be texted (optOut).
         allow create: if runs() || (doc == 'contact' && backend() && request.resource.data.keys().hasOnly(contactKeys()));
-        allow update: if runs() || (doc == 'contact' && backend() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(contactKeys()));
+        allow update: if runs() || (doc == 'contact' && deskSide() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(contactKeys()));
         allow delete: if runs();
         function contactKeys() { return ['guardian', 'email', 'phone', 'dob', 'source', 'updatedAt', 'mondayId', 'syncedAt']; }
       }
