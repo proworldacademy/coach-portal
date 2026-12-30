@@ -255,7 +255,7 @@ async function tick(db, stripe, today, deps) {
         if (go === false) continue; r = Object.assign({}, r, next);
       }
       const done = await erase(db, stripe, email, r, deps); await d.ref.delete(); out.deleted++; if (deps.log) deps.log('account deleted', done);
-      await mail(deps, email, 'Your ProWorld account is deleted', 'Hello,\n\nYour ProWorld account and the personal information in it are deleted. We keep only payment records and signed waivers. Backup copies expire within 12 months.\n\nThank you for the time you spent with us.');
+      await mail(deps, email, 'Your ProWorld account is deleted', 'Hello,\n\nYour ProWorld account and the personal information in it are deleted. We keep only payment records and signed waivers. Older safety copies are kept apart, only to recover from a system failure.\n\nThank you for the time you spent with us.');
       await desk(deps, 'An account was deleted at the family\'s request. Remove it by hand where the app cannot reach: Pipedrive, Play by Point, Monday, Slack, and the child\'s folder under Videos in the backup Drive.');
     } catch (e) { out.errors.push(String((e && e.message) || e).slice(0, 200)); try { if (!r.failedAt) { await d.ref.set({ failedAt: Date.now() }, { merge: true }); await desk(deps, `Account deletion did not finish: ${whoWords}. It is tried again tomorrow night. If this line is the last one about it in two days, tell the developer.`); } } catch (x) { /* logged above */ } }
   }
