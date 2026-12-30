@@ -134,4 +134,11 @@ async function cardOnFile(stripe, email) {
   const pm = live.find((m) => m.id === def) || live[0]; if (!pm) return null; const br = String(pm.card.brand || 'card');
   return { customer: c.id, pm: pm.id, brand: br === 'amex' ? 'Amex' : br.charAt(0).toUpperCase() + br.slice(1), last4: pm.card.last4 };
 }
-module.exports = { sellableCamps, _campsReset, forget, planKey, cardOnFile, stripeFor, resolvePrices, oneTimeLine, monthlyPlanPrice, findOrCreateCustomer, portalUrl, portalConfiguration, clean, err, periodEnd, invoiceSubscription, customerId, API_VERSION };
+/* What a refused request may say. Our own refusals (they carry a status) are written for people and go out as they are. Stripe's own
+   words name ids and parameters: Admin keeps them, a family or a visitor gets a plain line (Dec 29, 2026). The log always has the original. */
+function publicError(e, path) {
+  const own = !e.type || !!e.status; const staff = /^\/api\/admin\//.test(String(path || ''));
+  if (own || staff) return { code: e.code || (e.type ? 'stripe' : 'error'), message: e.message };
+  return { code: 'stripe', message: 'That did not go through. Please try again, or call the front desk at (561) 403-0008.' };
+}
+module.exports = { publicError, sellableCamps, _campsReset, forget, planKey, cardOnFile, stripeFor, resolvePrices, oneTimeLine, monthlyPlanPrice, findOrCreateCustomer, portalUrl, portalConfiguration, clean, err, periodEnd, invoiceSubscription, customerId, API_VERSION };

@@ -151,7 +151,7 @@ function fail(res, e) {
   const status = e.status || (e.type === 'StripeInvalidRequestError' ? 400 : 500);
   if (status >= 500) logger.error('api error', { message: e.message, stack: e.stack });
   else logger.warn('api refused', { code: e.code, message: e.message });
-  send(res, status, { error: e.code || (e.type ? 'stripe' : 'error'), message: status >= 500 && !e.status ? 'Something went wrong on our side. Nothing was charged. Please try again or call the front desk at (561) 403-0008.' : e.message });
+  send(res, status, { error: S.publicError(e, res.req && res.req.path).code, message: status >= 500 && !e.status ? 'Something went wrong on our side. Nothing was charged. Please try again or call the front desk at (561) 403-0008.' : S.publicError(e, res.req && res.req.path).message });
 }
 function allowOrigin(req, res) {
   const o = String(req.headers.origin || '');

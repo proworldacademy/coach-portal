@@ -116,14 +116,23 @@ service cloud.firestore {
     // the Coach Portal, the front desk on the backend, and the billing engine (a family that enrolls online: it writes with the
     // admin SDK, outside these rules — see functions/lib/roster.js for exactly what it writes).
     match /players/{id} {
+      // A player added by hand (Coach Portal, front desk): who they are and which program, never a plan, a subscription or a payment.
+      function newPlayer(d) {
+        return d.keys().hasOnly(['name', 'shortName', 'group', 'tier', 'sex', 'coach', 'coach2', 'coach3', 'fitness', 'status', 'sport', 'source',
+                                 'addedBy', 'createdAt', 'updatedAt', 'createdBy', 'enroll'])
+          && (!('enroll' in d) || d.enroll.keys().hasOnly(['program', 'programShort', 'days', 'at', 'by']));
+      }
       // (the runs account is checked first everywhere, so its sign-in never has to pass the staff checks)
       allow read: if runs() || portal() || backend();
       allow create: if (runs()
         && request.resource.data.keys().hasOnly(['name', 'shortName', 'group', 'tier', 'coach', 'coach2', 'coach3', 'fitness', 'status', 'source',
-                                                 'mondayId', 'monday', 'createdAt', 'updatedAt', 'createdBy'])) || (!runs() && ((portal() && director()) || backend()));
+                                                 'mondayId', 'monday', 'createdAt', 'updatedAt', 'createdBy']))
+        || (!runs() && ((portal() && director()) || backend()) && newPlayer(request.resource.data));
       allow update: if (runs()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'shortName', 'status', 'coach', 'coach2', 'coach3', 'mondayId', 'monday', 'updatedAt']))
-        || (!runs() && portal() && director())   // a player's coach, group, tier, status: directors (Oct 24); coaches write assessments, not the record
+        || (!runs() && portal() && director()   // a player's coach, group, tier, status: directors (Oct 24); coaches write assessments, not the record
+          // Dec 29, 2026: the coaching fields and nothing else. The plan, the purchases and every billing field are the engine's.
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'shortName', 'group', 'tier', 'sex', 'coach', 'coach2', 'coach3', 'fitness', 'status', 'sport', 'updatedAt', 'updatedBy']))
         || (!runs() && backend() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['group', 'coach', 'coach2', 'coach3', 'status', 'sport', 'updatedAt']));
       allow delete: if portal() && admin();
       // Parent name, email and phone: from Monday (the sync), from the enrollment page (the engine) or typed at the front desk.
@@ -132,8 +141,12 @@ service cloud.firestore {
       // read by owners, administrators and the front desk only (deskSide). A coach reads the contact documents, never this one.
       match /private/{doc} {
         allow read: if runs() || (doc != 'care' && (portal() || backend())) || (doc == 'care' && deskSide());
-        allow write: if runs() || (backend()
-          && request.resource.data.keys().hasOnly(['guardian', 'email', 'phone', 'dob', 'source', 'updatedAt', 'mondayId', 'syncedAt']));
+        // Dec 29, 2026: staff write the contact only. The texting consent (sms) and the medical note (care) are the engine's, and a
+        // change to the contact cannot take away what the engine keeps there, such as a family's request not to be texted (optOut).
+        allow create: if runs() || (doc == 'contact' && backend() && request.resource.data.keys().hasOnly(contactKeys()));
+        allow update: if runs() || (doc == 'contact' && backend() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(contactKeys()));
+        allow delete: if runs();
+        function contactKeys() { return ['guardian', 'email', 'phone', 'dob', 'source', 'updatedAt', 'mondayId', 'syncedAt']; }
       }
     }
     // Changes made in the portal that Monday must get with the next morning sync: a coach-added player (it goes to the
