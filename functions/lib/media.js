@@ -10,28 +10,36 @@ const answerOf = (v) => (v === true || v === 'yes' ? 'yes' : v === false || v ==
 const idOf = (id) => String(id || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 200);
 const refOf = (db, pid) => db.doc(`players/${pid}/private/media`);
 
-async function write(db, pid, answer, who, source, now) {
-  const at = now || Date.now(); const line = { answer, at, by: S.clean(who && who.name, 80), email: S.clean(who && who.email, 120).toLowerCase(), source };
-  return db.runTransaction(async (t) => { const s = await t.get(refOf(db, pid)); const old = s.exists ? (s.data() || {}) : {}; if (source === 'enrollment' && old.at > at) return old.answer || ''; if (source === 'enrollment' && answer === 'yes' && old.answer === 'no' && old.email !== line.email) return 'no';   // a form filled in by somebody else never undoes a parent's no
-    t.set(refOf(db, pid), Object.assign({}, line, { history: [line].concat(old.history || []).slice(0, 20) })); return answer; });
+function put(t, ref, old, answer, who, source, at) {
+  const line = { answer, at, by: S.clean(who && who.name, 80), email: S.clean(who && who.email, 120).toLowerCase(), source };
+  t.set(ref, Object.assign({}, line, { history: [line].concat(old.history || []).slice(0, 20) }));
 }
 async function stash(db, sessionId, answer, who, now) {
   const a = answerOf(answer); if (!db || !sessionId || !a) return false;
-  await db.doc('enrollMedia/' + idOf(sessionId)).set({ answer: a, by: S.clean(who && who.name, 80), email: S.clean(who && who.email, 120), at: now || Date.now() }); return true;
+  await db.doc('enrollMedia/' + idOf(sessionId)).set({ answer: a, by: S.clean(who && who.name, 80), email: S.clean(who && who.email, 120).toLowerCase(), at: now || Date.now() }); return true;
 }
-async function claim(db, sessionId, playerId) {
-  if (!db || !sessionId || !playerId) return false;
-  const ref = db.doc('enrollMedia/' + idOf(sessionId)); const s = await ref.get(); if (!s.exists) return false; const x = s.data() || {}; const a = answerOf(x.answer);
-  if (a) await write(db, playerId, a, { name: x.by, email: x.email }, 'enrollment', x.at); await ref.delete(); return !!a;
+/* The form's answer, once the enrollment has its player. Anybody can fill in the form and a child is found by name, so for a child who was
+   here before, a "yes" from the form does not count: the app asks the family. A "no" always counts. A signed-in parent's own answer is
+   saved by the route itself (index.js, /family/enroll/pay). */
+async function claim(db, sessionId, playerId, opts) {
+  if (!db || !sessionId || !playerId) return false; const isNew = !!(opts && opts.created);
+  const ref = db.doc('enrollMedia/' + idOf(sessionId)); if (!(await ref.get()).exists) return false;
+  return db.runTransaction(async (t) => {
+    const w = await t.get(ref); if (!w.exists) return false; const x = w.data() || {}; const a = answerOf(x.answer); const s = await t.get(refOf(db, playerId)); const old = s.exists ? (s.data() || {}) : {};
+    const use = !!a && !(Number(old.at) > Number(x.at)) && (a === 'no' || (isNew && !old.answer));
+    if (use) put(t, refOf(db, playerId), old, a, { name: x.by, email: x.email }, 'enrollment', x.at || Date.now()); t.delete(ref); return use;
+  });
 }
+/* a form that was never paid: its waiting answer goes after a week */
+async function sweep(db, now) { const old = (now || Date.now()) - 7 * 86400000; let n = 0; for (const d of (await db.collection('enrollMedia').where('at', '<', old).get()).docs) { await d.ref.delete(); n++; } return n; }
 /* the parent's answer from the app. The caller has already checked that the player is this parent's. */
-async function save(db, playerId, answer, who, now) { const a = answerOf(answer); if (!a) throw S.err(400, 'answer', 'Yes or no?'); return { ok: true, answer: await write(db, playerId, a, who, 'family', now) }; }
+async function save(db, playerId, answer, who, now) { const a = answerOf(answer); if (!a) throw S.err(400, 'answer', 'Yes or no?'); await db.runTransaction(async (t) => { const s = await t.get(refOf(db, playerId)); put(t, refOf(db, playerId), s.exists ? (s.data() || {}) : {}, a, who, 'family', now || Date.now()); }); return { ok: true, answer: a }; }
 async function later(db, email, now) { await db.doc('familyPrefs/' + String(email).toLowerCase()).set({ mediaAskedAt: now || Date.now() }, { merge: true }); return { ok: true }; }
 /* what the family page shows: each player's answer, and whether to ask */
 async function forFamily(db, email, players) {
-  const list = (players || []).filter((p) => p.status !== 'finished'); const answers = {}; if (!list.length) return { answers, ask: false };
-  await Promise.all(list.map(async (p) => { const s = await refOf(db, p.id).get(); answers[p.id] = s.exists ? answerOf((s.data() || {}).answer) : ''; }));
+  const list = players || []; const answers = {}; const here = list.filter((p) => p.status !== 'finished').map((p) => p.id); if (!list.length) return { answers, ask: false };
+  await Promise.all(list.map(async (p) => { const s = await refOf(db, p.id).get(); const a = s.exists ? answerOf((s.data() || {}).answer) : ''; if (a || here.includes(p.id)) answers[p.id] = a; }));      // a player who left keeps the row once answered: a yes can always be taken back
   const pr = await db.doc('familyPrefs/' + String(email).toLowerCase()).get();
-  return { answers, ask: Object.values(answers).some((a) => !a) && !(pr.exists && (pr.data() || {}).mediaAskedAt) };
+  return { answers, ask: here.some((id) => !answers[id]) && !(pr.exists && (pr.data() || {}).mediaAskedAt) };
 }
-module.exports = { answerOf, stash, claim, save, later, forFamily };
+module.exports = { answerOf, stash, claim, sweep, save, later, forFamily };

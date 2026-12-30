@@ -125,7 +125,7 @@ async function settlePrivate(db, id, by, deps) {
 /* ── the deletion ── */
 const BY_PLAYER = [['familyDays', 'player'], ['familyCredits', 'player'], ['weekNotes', 'player'], ['followUps', 'player'], ['chatMood', 'player'], ['eventSignups', 'player'], ['coachChanges', 'player'], ['dayChanges', 'player'], ['familyRequests', 'player'], ['coachless', 'player'], ['leavingNotes', 'player'], ['smsLog', 'player'], ['contacts', 'playerId'], ['contactCheck', 'playerId'], ['videos', 'playerId'], ['journal', 'playerId'], ['assessments', 'playerId'], ['coachThreads', 'playerId'], ['outbox', 'pid']];
 const BY_PLAYER_ID = ['goals', 'contactCheck', 'coachThreads', 'u10Checklist', 'coachless'];
-const BY_EMAIL = [['switchRoster', 'email'], ['customPlans', 'email'], ['familyRequests', 'email'], ['happiness', 'email'], ['eventSignups', 'email'], ['familyInvoiceLinks', 'email'], ['dayChanges', 'email'], ['pushSubs', 'email']];
+const BY_EMAIL = [['enrollMedia', 'email'], ['switchRoster', 'email'], ['customPlans', 'email'], ['familyRequests', 'email'], ['happiness', 'email'], ['eventSignups', 'email'], ['familyInvoiceLinks', 'email'], ['dayChanges', 'email'], ['pushSubs', 'email']];
 const BY_EMAIL_ID = ['familyPrefs', 'familyLogins', 'pushState', 'clients'];
 /* lists other people need (attendance, lessons, pay): the line stays, without the person */
 const NAMELESS = ['sheets', 'courtSheets', 'coachMarks', 'coachWalkins', 'familyPrivates', 'courtHolds', 'backend', 'familyNotices', 'callLog', 'coachInbox', 'payPeriods', 'payExtras', 'rosterAlerts', 'rainCalls', 'smsBatches', 'discounts'];
@@ -213,6 +213,7 @@ async function erase(db, stripe, email, r, deps) {
   }
   /* 3. a child that is another parent's: this e-mail only leaves it */
   for (const id of r.shared || []) { const pr = db.doc('players/' + id); const ps = await pr.get(); if (ps.exists && (ps.data() || {}).closedByFamily === true) await pr.set({ status: ps.data().status === 'finished' ? ((r.was || {})[id] || 'finished') : ps.data().status, closedByFamily: false, updatedAt: now }, { merge: true });      // closed with this account, the other parent's now: as it was before
+    { const mr = db.doc(`players/${id}/private/media`); const ms = await mr.get(); if (ms.exists) { const off = (x) => (low(x && x.email) === email ? Object.assign({}, x, { by: '', email: '' }) : x); const x = ms.data() || {}; await mr.set(Object.assign(off(x), { history: (x.history || []).map(off) })); } }      // the answer stays, without who gave it
     const ref = db.doc(`players/${id}/private/contact`); const s = await ref.get(); if (s.exists) await ref.set({ logins: ((s.data() || {}).logins || []).filter((l) => low(l && l.email) !== email), updatedAt: now }, { merge: true }); const m = db.doc('assistantMemory/' + sha('pw:' + email + '|' + id)); if ((await m.get()).exists) await del(m); }
   /* 4. everything under the e-mail */
   const kidNames = new Set(kids.map((p) => low(p.name))); const adult = new Set((r.names || []).map(low));

@@ -364,13 +364,15 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
         const body = Object.assign({}, b, { parent: Object.assign({}, b.parent || {}, { email: who.email }) });
         if (body.kind !== 'monthly' && body.kind !== 'items') throw S.err(400, 'kind', 'This is paid on the secure payment page.');
         if (acting) throw S.err(403, 'viewing', 'Viewing as the client: a card is not charged from here.');
+        /* the children this parent already has, read before the payment files anything: only for these the form's yes or no is the parent's own (lib/media.js) */
+        let mineIds = []; if (MEDIA.answerOf(b.media)) { try { mineIds = ((await FAMILY.findPlayers(ctx.db, stripe, who.email)).players || []).map((p) => p.id); } catch (e) { mineIds = []; } }
         const card = await S.cardOnFile(stripe, who.email);
         const out = body.kind === 'items' ? await CHECKOUT.payOneTimeOnFile(stripe, body, card, { promo: promoOpts(ctx.db) }) : await CHECKOUT.payMonthlyOnFile(stripe, body, Object.assign({}, await siblingOpts(ctx.db), { promo: promoOpts(ctx.db) }), card);
         logger.info('enroll paid with the card on file', { id: out.id, program: S.clean(b.program, 40), by: who.email, cents: out.paid });
         const ans = { ok: true, status: 'complete', paid: out.paid, player: out.player, enrollment: out.enrollment || null, what: out.what || '', lines: body.kind === 'items' ? out.quote.lines : undefined, card: out.card, quote: out.quote };
         try { await MEDIA.stash(ctx.db, out.session.id, b.media, { name: (b.parent || {}).name, email: who.email }); } catch (e) { logger.error('marketing answer not kept', { id: out.id }); }
         try { await CARE.stash(ctx.db, out.session.id, b.care); } catch (e) { logger.error('care note not kept', { id: out.id }); }
-        try { const rec = await ROSTER.record(ctx.db, stripe, out.session, out.sub, { log, mode: ctx.mode }); if (rec) ans.roster = { player: rec.player || null, created: !!rec.created }; await SMS.consentFromSession(ctx.db, out.session, rec); }
+        try { const rec = await ROSTER.record(ctx.db, stripe, out.session, out.sub, { log, mode: ctx.mode }); if (rec) ans.roster = { player: rec.player || null, created: !!rec.created }; if (rec && rec.player && mineIds.includes(rec.player)) { try { await MEDIA.save(ctx.db, rec.player, b.media, { name: (b.parent || {}).name, email: who.email }); } catch (e) { logger.error('marketing answer not kept', { id: out.id }); } } await SMS.consentFromSession(ctx.db, out.session, rec); }
         catch (e) { ans.rosterError = e.message; logger.error('enroll on file: roster not filed', { id: out.id, message: e.message }); }
         return send(res, 200, ans);
       }
@@ -1284,6 +1286,7 @@ exports.walkinCharges = onSchedule({ schedule: `0 ${WALKPAY.AUTO.charge_hour || 
 });
 // 3:50 every night, before the backup: accounts a family asked to delete seven days ago, and pauses whose five years are over (Dec 30, 2026)
 exports.accountDeletions = onSchedule({ schedule: '50 3 * * *', timeZone: CAL.TZ, region: REGION, secrets: [STRIPE_SECRET_KEY], retryCount: 0, timeoutSeconds: 540, memory: '512MiB' }, async () => {
+  try { const n = await MEDIA.sweep(DB.get()); if (n) logger.info('marketing answers of unpaid forms removed', { n }); } catch (e) { logger.error('marketing answers sweep failed', { message: e.message }); }
   try { const db = DB.get(); const out = await CLOSING.tick(db, S.stripeFor(STRIPE_SECRET_KEY.value()), CAL.todayET(), closeDeps(db)); if (out.looked) logger.info('account deletions', { looked: out.looked, deleted: out.deleted, held: out.held }); if (out.errors.length) logger.error('account deletions failed', { errors: out.errors }); }
   catch (e) { logger.error('accountDeletions failed', { message: e.message }); }
 });

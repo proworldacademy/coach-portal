@@ -108,6 +108,9 @@ const fs = require('fs');
   await T('the front desk reads the medical note', assertSucceeds(fay.doc('players/p1/private/care').get()));
   await T('an owner reads the medical note', assertSucceeds(own.doc('players/p1/private/care').get()));
   await T('somebody outside the team cannot', assertFails(out.doc('players/p1/private/care').get()));
+  await T('nobody on the team writes the parent\'s marketing answer, an owner included', assertFails(own.doc('players/p1/private/media').set({ answer: 'yes' })));
+  await T('an owner still writes the other private notes', assertSucceeds(own.doc('players/p1/private/sms').set({ optIn: false })));
+  await T('a coach cannot write the marketing answer', assertFails(kim.doc('players/p1/private/media').set({ answer: 'yes' })));
   // Dec 29, 2026: what a person may change on a player's record from a page
   await env.withSecurityRulesDisabled(async (c) => { const d = c.firestore();
     await d.doc('players/s1').set({ name: 'Mila Testerson', group: 'u10', coach: 'Kim', status: 'active', enroll: { program: 'u10path', subscription: 'sub_x', monthly: 100 } });
