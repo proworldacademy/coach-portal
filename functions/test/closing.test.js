@@ -244,3 +244,8 @@ test('the marketing answer: a second parent who leaves takes the name off it, th
   await C.close(db, stripeOf(), sam, CLOSE, [Object.assign({ id: 'leo-example' }, db._docs.get('players/leo-example'))], d); assert.equal((await C.tick(db, stripeOf(), DAY, d)).deleted, 1);
   const m = db._docs.get('players/leo-example/private/media'); assert.equal(m.answer, 'no'); assert.ok(!/sam/i.test(JSON.stringify(m))); assert.equal(m.history[1].by, 'Pat'); assert.ok(!db._docs.has('enrollMedia/cs_9'));
 });
+
+test('the accepted agreement is kept like a signed waiver, without the e-mail', async () => {
+  const db = fakeDb(seed({ 'agreements/pat@example.test': { version: '2026-12-30', at: 7, name: 'Pat Example' } })); const d = deps(); await C.close(db, stripeOf(), who, CLOSE, kids(db), d); await C.tick(db, stripeOf(), DAY, d);
+  assert.ok(!db._docs.has('agreements/pat@example.test')); const k = [...db._docs.entries()].filter(([p]) => p.startsWith('signedWaivers/')).map(([, v]) => v); assert.deepEqual([k.length, k[0].version, k[0].signedAt, /@/.test(JSON.stringify(k))], [1, '2026-12-30', 7, false]);
+});

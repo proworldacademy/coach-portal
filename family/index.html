@@ -462,7 +462,7 @@ function dueC(){const inv=(me&&me.billing&&me.billing.openInvoices)||[];if(!inv.
 let HP=null;
 /* photos and videos are part of the enrollment agreement; a family that does not want it sends a request here (Dec 30, 2026) */
 function mediaC(){const l=me.players;if(!l.length)return'';
-  return `<div class="ch-acg"><h3>Photos and videos</h3><p class="ch-s">We show our players on our website, on social media and in our ads. If you do not want this for yours, send us a request here. <a href="/enroll/agreement" target="_blank" rel="noopener" style="text-decoration:underline">Read the enrollment agreement</a></p><ul class="ch-acl">${l.map(p=>{const no=((me.media||{}).no||{})[p.id];const n=esc(p.shortName||String(p.name||'').split(' ')[0]);return `<li><span><b>${n}</b>${no?'<small>Request received. We do not show them.</small>':''}</span><span class="ch-acb"><button type="button" class="ch-sm" data-md="${no?'yes':'no'}" data-md-p="${esc(p.id)}">${no?'Take back the request':'Do not show'}</button></span></li>`}).join('')}</ul></div>`}
+  return `<div class="ch-acg"><h3>Photos and videos</h3><p class="ch-s">We show our players on our website, on social media and in our ads. If you do not want this for yours, send us a request here. <a href="/enroll/agreement" target="_blank" rel="noopener" style="text-decoration:underline">Read the enrollment agreement</a>${me.terms?(me.terms.ok?`<br>Accepted ${esc(new Date(me.terms.at).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}))}${me.terms.name?' by '+esc(me.terms.name):''}.`:me.viewing?'<br><b>Not accepted yet.</b> The family is asked when they open the app.':''):''}</p><ul class="ch-acl">${l.map(p=>{const no=((me.media||{}).no||{})[p.id];const n=esc(p.shortName||String(p.name||'').split(' ')[0]);return `<li><span><b>${n}</b>${no?'<small>Request received. We do not show them.</small>':''}</span><span class="ch-acb"><button type="button" class="ch-sm" data-md="${no?'yes':'no'}" data-md-p="${esc(p.id)}">${no?'Take back the request':'Do not show'}</button></span></li>`}).join('')}</ul></div>`}
 function mediaWire(twice){
   app.querySelectorAll('[data-md]').forEach(b=>b.onclick=()=>twice(b,'',async()=>{if(busy)return;busy=true;const y=window.scrollY;try{const o=await api('media',{player:b.dataset.mdP,answer:b.dataset.md});me.media=me.media||{};me.media.no=me.media.no||{};if(o.answer==='no')me.media.no[b.dataset.mdP]=true;else delete me.media.no[b.dataset.mdP];toast(o.answer==='no'?'Request received. We will not show them.':'Saved. Thank you.')}catch(x){toast(x.message,true)}busy=false;const h=document.getElementById('hp-note');if(h&&HP)HP.note=h.value;render();window.scrollTo(0,y)}));
 }
@@ -725,6 +725,18 @@ function closeC(){
   if(me.viewing)return `<div class="ch-acg" id="close"><h3>Leaving</h3><p class="ch-s">Nothing is open. The family can pause or delete the account.</p><div class="ch-acr"><button type="button" class="ch-sm" data-cls="">Back</button></div></div>`;
   const kids=i.kids.map(n=>String(n).split(' ')[0]);const who=kids.length>1?kids.slice(0,-1).join(', ')+' and '+kids[kids.length-1]:kids[0]||'';
   return `<div class="ch-acg" id="close">${h}${del?`<ul class="ch-acl"><li><span>${who?`This removes your account and the profiles, reports, videos and messages of ${esc(who)}.`:'This removes your account and your personal information.'}${i.shared.length?' The players stay with the other parent on the account.':''}</span></li><li><span>We keep only payment records and signed waivers. Unused sessions and credits are lost.</span></li><li><span>Your account closes now and is deleted in ${i.days} days. Until then you can still change your mind.</span></li></ul><form class="ch-addp ch-edf" id="clsform"><input id="cls-word" placeholder="Type DELETE" maxlength="10" autocomplete="off" autocapitalize="characters" aria-label="Type DELETE to confirm" required><button class="ch-btn" type="submit"${CLS.busy?' disabled':''}>Delete</button>${back}</form>`:`<ul class="ch-acl"><li><span>We keep ${who?`the profile, history and reports of ${esc(who)}`:'everything'} for ${i.years} years. After that they are deleted.</span></li><li><span>You get no messages while it is paused. Sign in to open it again.</span></li></ul><div class="ch-acr" style="margin-top:10px;gap:8px"><button type="button" class="ch-btn" style="width:auto;padding:0 22px" id="clsgo"${CLS.busy?' disabled':''}>Pause my account</button> ${back}</div>`}</div>`;
+}
+/* the new agreement, accepted once before the app opens (Dec 31, 2026) */
+function termsPage(t){
+  app.innerHTML=`<div class="gate">${title('Our new','agreement.')}<p class="lead">We have a new app and an updated enrollment agreement. Please read it and accept it to continue.</p>
+    <ul class="ch-acl" style="margin-top:14px"><li><span><b>Attendance, make-ups and weather</b><small>How missed sessions and rain days work.</small></span></li><li><span><b>Payments</b><small>How your plan is charged and how to cancel.</small></span></li><li><span><b>Photos and videos</b><small>New: we may show players in our marketing. If you do not want this, send a request in Your account.</small></span></li></ul>
+    <p style="margin:14px 0"><a href="/enroll/agreement" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:700">Read the full agreement</a></p>
+    <form id="tm-form"><label style="display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.45"><input type="checkbox" id="tm-ok" style="width:22px;height:22px;flex:none;accent-color:#000;margin:0"><span>I have read the enrollment agreement and I accept it for myself and for the players on my account.</span></label>
+    <div class="rowx" style="margin-top:18px"><button class="btn" type="submit">Accept and continue</button><button class="btn ghost" type="button" id="tm-out">Sign out</button></div></form>
+    <p class="ch-s" style="margin-top:14px">Questions, or you do not want to accept? Call the front desk at <a href="tel:+15614030008" style="white-space:nowrap">(561) 403-0008</a>.</p></div>${footer()}`;
+  document.getElementById('tm-out').onclick=()=>auth.signOut();
+  document.getElementById('tm-form').onsubmit=async(e)=>{e.preventDefault();if(busy)return;if(!document.getElementById('tm-ok').checked){toast('Tick the box to accept the agreement.',true);return}
+    busy=true;try{const o=await api('terms',{agree:true,version:t.version});me.terms=o;busy=false;window.scrollTo(0,0);render();toast('Thank you.');wlMaybe()}catch(x){busy=false;toast(x.message,true)}};
 }
 /* the page of a closed account: one button opens it again */
 function closedPage(c){
@@ -1267,7 +1279,8 @@ function ntBell(){const n=NT?NT.unread:0;return `<button type="button" class="ch
    this week, how to book or cancel. Closed once, they do not come back on any phone (familyPrefs.welcomedAt). Staff looking at a
    family's page (view as) never see or close them. Profile has "See the welcome cards again". */
 let WL=null;
-function wlMaybe(){if(WL||VIEW||!NT||NT.welcomed!==false||!me)return;const act=(me.players||[]).filter(p=>p.status!=='finished');if(!act.length)return;WL={i:0};wlPaint()}
+function wlMaybe(){if(me&&me.terms&&me.terms.ok===false)return;   /* the agreement comes first */
+  if(WL||VIEW||!NT||NT.welcomed!==false||!me)return;const act=(me.players||[]).filter(p=>p.status!=='finished');if(!act.length)return;WL={i:0};wlPaint()}
 function wlDone(){const again=WL&&WL.again;WL=null;wlPaint();if(NT)NT.welcomed=true;if(!again&&!VIEW)api('notices/prefs',{welcomed:true}).catch(()=>{/* shown once more next time */})}
 function wlPaint(){let el=document.getElementById('wl');if(!WL){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='wl';el.className='wl';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Welcome to ProWorld');document.body.appendChild(el)}
@@ -1413,6 +1426,7 @@ function render(){
   if(!me.viewing)document.getElementById('signout').onclick=()=>auth.signOut();
   (function mb(n){if(window.PWMemberBar)window.PWMemberBar();else if(n<25)setTimeout(()=>mb(n+1),200)})(0);   // the member side's bottom bar on a phone (shared/coachbar.js)
   if(me.closed){closedPage(me.closed);return}
+  if(me.known&&!me.viewing&&me.terms&&me.terms.ok===false){termsPage(me.terms);return}
   if(!me.known){
     app.innerHTML=`<div class="gate">${title("We don't see you",'yet.')}<p class="lead">Nothing is on file under <b>${esc(me.email)}</b>. If you enrolled with a different e-mail, sign out and use that one. If your player came to us before the new system, text the front desk and we'll link your e-mail in a minute.</p>
       <div class="rowx"><a class="btn lime" href="sms:+15614030008?&body=${encodeURIComponent('Hi — please link my family portal to '+me.email)}">Text the front desk</a><a class="btn ghost" href="/enroll">Enroll a player</a><button class="btn ghost" id="out2">Sign out</button></div></div>${footer()}`;
