@@ -450,8 +450,8 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       /* the parent accepts the current agreement, once per version (lib/terms.js, Dec 31, 2026) */
       if (route === 'POST /family/terms') {
         if (acting) throw S.err(403, 'viewing', 'Only the family accepts the agreement.');
-        const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email); const name = who.name || ((await CLIENT.get(ctx.db, who.email)) || {}).name || '';
-        const out = await TERMS.accept(ctx.db, { email: who.email, name }, b, players || []); logger.info('agreement accepted', { version: out.version, players: (players || []).length }); return send(res, 200, out);
+        const { players } = await FAMILY.findPlayers(ctx.db, stripe, who.email);
+        const out = await TERMS.accept(ctx.db, who, b, players || []); logger.info('agreement accepted', { version: out.version, players: (players || []).length }); return send(res, 200, out);
       }
       /* "please do not show my child in your marketing" (lib/media.js, Dec 30, 2026): the family's request, or an owner's for a family that wrote or called */
       if (route === 'POST /family/media') {

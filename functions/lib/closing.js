@@ -208,6 +208,7 @@ async function erase(db, stripe, email, r, deps) {
     for (const col of BY_PLAYER_ID) { const s = await db.doc(col + '/' + p.id).get(); if (s.exists) await del(s.ref); }
     for (const e of logins) { const m = db.doc('assistantMemory/' + sha('pw:' + e + '|' + p.id)); if ((await m.get()).exists) await del(m); }
     for (const e of r.others || []) { const ref = db.doc('familyLogins/' + e); const s = await ref.get(); if (s.exists) await ref.set({ players: ((s.data() || {}).players || []).filter((x) => x !== p.id), updatedAt: now }, { merge: true }); }
+    for (const e of r.others || []) { const ref = db.doc('agreements/' + e); const s = await ref.get(); if (s.exists) { const x = s.data() || {}; const off = (l) => (l || []).filter((id) => id !== p.id); await ref.set({ players: off(x.players), history: (x.history || []).map((h) => Object.assign({}, h, { players: off(h.players) })) }, { merge: true }); } }
     for (const d of await rows(db.collection('players/' + p.id + '/private'))) await del(d.ref);
     const ps = await db.doc('players/' + p.id).get(); if (ps.exists) await del(ps.ref);
   }
@@ -220,7 +221,7 @@ async function erase(db, stripe, email, r, deps) {
   for (const d of (await rows(db.collection('tryouts'))).filter((d) => { const x = d.data() || {}; return low(x.email) === email || (!x.email && ((r.phones || []).includes(ten(x.phone)) || (kidNames.has(low(x.name)) && adult.has(low(x.parent))))); })) { const x = d.data() || {}; await keepWaiver(x.waiver, x.name); await del(d.ref); }
   for (const [col, f] of BY_EMAIL) for (const d of await rows(db.collection(col).where(f, '==', email))) await del(d.ref);
   for (const p of people) { const m = db.doc('assistantMemory/' + sha('pw:' + email + '|' + p.id)); if ((await m.get()).exists) await del(m); }
-  { const s = await db.doc('agreements/' + email).get(); if (s.exists) { const x = s.data() || {}; await db.doc('signedWaivers/' + sha('agreement:' + email)).set({ type: 'enrollment agreement', version: x.version || '', name: x.name || '', signedAt: x.at || 0, keptAt: now }); await del(s.ref); } }      // the accepted agreement is kept like a signed waiver, without the e-mail
+  { const s = await db.doc('agreements/' + email).get(); if (s.exists) { const x = s.data() || {}; await db.doc('signedWaivers/' + sha('agreement:' + email)).set({ type: 'enrollment agreement', version: x.version || '', name: x.name || '', signedAt: x.at || 0, history: (x.history || []).map((h) => ({ version: h.version || '', at: h.at || 0, name: h.name || '' })), keptAt: now }); await del(s.ref); } }      // the accepted agreement is kept like a signed waiver, without the e-mail
   { const s = await db.doc('signinCodes/' + sha('pw:' + email)).get(); if (s.exists) await del(s.ref); }
   for (const col of BY_EMAIL_ID) { const s = await db.doc(col + '/' + email).get(); if (s.exists) await del(s.ref); }
   /* 5. the payment account: cards and contact details off; Stripe keeps the invoices already made */

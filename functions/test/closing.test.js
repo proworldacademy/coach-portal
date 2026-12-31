@@ -246,6 +246,7 @@ test('the marketing answer: a second parent who leaves takes the name off it, th
 });
 
 test('the accepted agreement is kept like a signed waiver, without the e-mail', async () => {
-  const db = fakeDb(seed({ 'agreements/pat@example.test': { version: '2026-12-30', at: 7, name: 'Pat Example' } })); const d = deps(); await C.close(db, stripeOf(), who, CLOSE, kids(db), d); await C.tick(db, stripeOf(), DAY, d);
-  assert.ok(!db._docs.has('agreements/pat@example.test')); const k = [...db._docs.entries()].filter(([p]) => p.startsWith('signedWaivers/')).map(([, v]) => v); assert.deepEqual([k.length, k[0].version, k[0].signedAt, /@/.test(JSON.stringify(k))], [1, '2026-12-30', 7, false]);
+  const db = fakeDb(seed({ 'agreements/pat@example.test': { version: '2026-12-30', at: 7, name: 'Pat Example', history: [{ version: '2026-12-30', at: 7, name: 'Pat Example', players: ['leo-example'] }] }, 'agreements/sam@example.test': { version: '2026-12-30', players: ['leo-example', 'zed-other'], history: [{ version: '2026-12-30', players: ['leo-example'] }] } })); const d = deps(); await C.close(db, stripeOf(), who, CLOSE, kids(db), d); await C.tick(db, stripeOf(), DAY, d);
+  assert.ok(!db._docs.has('agreements/pat@example.test')); const k = [...db._docs.entries()].filter(([p]) => p.startsWith('signedWaivers/')).map(([, v]) => v); assert.deepEqual([k.length, k[0].version, k[0].signedAt, k[0].history.length, /@|leo-example/.test(JSON.stringify(k))], [1, '2026-12-30', 7, 1, false]);
+  assert.deepEqual(db._docs.get('agreements/sam@example.test'), { version: '2026-12-30', players: ['zed-other'], history: [{ version: '2026-12-30', players: [] }] }, 'the other parent keeps the acceptance, without the child');
 });
