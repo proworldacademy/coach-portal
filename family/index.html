@@ -381,7 +381,7 @@ async function load(){
   /* F-06: a long first load says what it is doing instead of one still line */
   [[2500,'Getting the schedule…'],[5500,'Getting sessions and billing…'],[9000,'Almost there…']].forEach(([ms,w])=>setTimeout(()=>{const e=document.getElementById('ld-w');if(e)e.textContent=w},ms));
   try{if(!VIEW&&localStorage.getItem('pw-team')!=='1')localStorage.setItem('pw-side','family')}catch(e){}   // not on a device the team signs in on (pw-team, set by shared/pwauth.js): its Dashboard stays the Dashboard
-  try{me=await api('me');render();courtReturn();ntLoad();blReturn()}catch(e){app.innerHTML=`<div class="gate">${title('One','moment.')}<p class="lead">${esc(e.message)}</p><div class="rowx"><button class="btn" id="retry">Try again</button><button class="btn ghost" id="out">Sign out</button></div></div>${footer()}`;document.getElementById('retry').onclick=load;document.getElementById('out').onclick=()=>auth.signOut()}
+  try{me=await api('me');if(TMFOR!==me.email){formsClear();TMFOR=me.email}render();courtReturn();ntLoad();blReturn()}catch(e){app.innerHTML=`<div class="gate">${title('One','moment.')}<p class="lead">${esc(e.message)}</p><div class="rowx"><button class="btn" id="retry">Try again</button><button class="btn ghost" id="out">Sign out</button></div></div>${footer()}`;document.getElementById('retry').onclick=load;document.getElementById('out').onclick=()=>auth.signOut()}
 }
 
 /* ── the page ── */
@@ -727,7 +727,8 @@ function closeC(){
   return `<div class="ch-acg" id="close">${h}${del?`<ul class="ch-acl"><li><span>${who?`This removes your account and the profiles, reports, videos and messages of ${esc(who)}.`:'This removes your account and your personal information.'}${i.shared.length?' The players stay with the other parent on the account.':''}</span></li><li><span>We keep only payment records and signed waivers. Unused sessions and credits are lost.</span></li><li><span>Your account closes now and is deleted in ${i.days} days. Until then you can still change your mind.</span></li></ul><form class="ch-addp ch-edf" id="clsform"><input id="cls-word" placeholder="Type DELETE" maxlength="10" autocomplete="off" autocapitalize="characters" aria-label="Type DELETE to confirm" required><button class="ch-btn" type="submit"${CLS.busy?' disabled':''}>Delete</button>${back}</form>`:`<ul class="ch-acl"><li><span>We keep ${who?`the profile, history and reports of ${esc(who)}`:'everything'} for ${i.years} years. After that they are deleted.</span></li><li><span>You get no messages while it is paused. Sign in to open it again.</span></li></ul><div class="ch-acr" style="margin-top:10px;gap:8px"><button type="button" class="ch-btn" style="width:auto;padding:0 22px" id="clsgo"${CLS.busy?' disabled':''}>Pause my account</button> ${back}</div>`}</div>`;
 }
 /* the enrollment agreement, accepted once per version before anything else opens (Dec 31, 2026). Leaving the academy never needs it. */
-let TM={name:null,ok:false,leave:false};
+let TM={name:null,ok:false,leave:false},TMFOR='';
+function formsClear(){TM={name:null,ok:false,leave:false};CLS=null}   // another person on the same phone never sees what the last one typed
 const gated=()=>!!(me&&me.known&&!me.closed&&!me.viewing&&me.terms&&me.terms.ok===false);
 function termsPage(t){
   {const b=document.querySelector('.pw-coachbar');if(b){b.remove();document.body.classList.remove('has-coachbar')}}
@@ -1541,7 +1542,7 @@ firebase.initializeApp(CFG);auth=firebase.auth();
     else{gate('ask');return}
   }
   try{await auth.getRedirectResult()}catch(x){gate('in',{err:cleanErr(x)});return}
-  auth.onAuthStateChanged(u=>{if(u)load();else{me=null;gate('in')}});
+  auth.onAuthStateChanged(u=>{if(u)load();else{me=null;formsClear();gate('in')}});
 })();
 })();
 </script>

@@ -14,3 +14,9 @@ test('a new version asks again and keeps the old acceptance in the history', asy
 test('the page asks before anything opens, never an owner in the family\'s view', () => {
   const p = fs.readFileSync(path.join(__dirname, '../../family/index.html'), 'utf8'); assert.match(p, /if\(gated\(\)\)\{termsPage/); for (const f of ['fcOpen(){', 'ntOpen(){', 'wlMaybe(){']) assert.ok(p.includes('function ' + f + 'if(gated())return;'), f + ' waits for the agreement'); assert.match(p, /Read the full agreement/); assert.match(p, /TM=\{name:null,ok:false/);
 });
+
+test('the next person on the same phone does not see what the last one typed on the agreement', () => {
+  const p = require('fs').readFileSync(require('path').join(__dirname, '../../family/index.html'), 'utf8');
+  assert.ok(p.includes("me=null;formsClear();gate('in')"));
+  assert.ok(p.includes("if(TMFOR!==me.email){formsClear();TMFOR=me.email}render()"));
+});
