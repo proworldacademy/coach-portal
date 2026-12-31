@@ -381,7 +381,7 @@ async function load(){
   /* F-06: a long first load says what it is doing instead of one still line */
   [[2500,'Getting the schedule…'],[5500,'Getting sessions and billing…'],[9000,'Almost there…']].forEach(([ms,w])=>setTimeout(()=>{const e=document.getElementById('ld-w');if(e)e.textContent=w},ms));
   try{if(!VIEW&&localStorage.getItem('pw-team')!=='1')localStorage.setItem('pw-side','family')}catch(e){}   // not on a device the team signs in on (pw-team, set by shared/pwauth.js): its Dashboard stays the Dashboard
-  try{me=await api('me');render();courtReturn();ntLoad();blReturn()}catch(e){app.innerHTML=`<div class="gate">${title('One','moment.')}<p class="lead">${esc(e.message)}</p><div class="rowx"><button class="btn" id="retry">Try again</button><button class="btn ghost" id="out">Sign out</button></div></div>${footer()}`;document.getElementById('retry').onclick=load;document.getElementById('out').onclick=()=>auth.signOut()}
+  try{me=await api('me');if(TMFOR!==me.email){formsClear();TMFOR=me.email}render();courtReturn();ntLoad();blReturn()}catch(e){app.innerHTML=`<div class="gate">${title('One','moment.')}<p class="lead">${esc(e.message)}</p><div class="rowx"><button class="btn" id="retry">Try again</button><button class="btn ghost" id="out">Sign out</button></div></div>${footer()}`;document.getElementById('retry').onclick=load;document.getElementById('out').onclick=()=>auth.signOut()}
 }
 
 /* ── the page ── */
@@ -462,7 +462,7 @@ function dueC(){const inv=(me&&me.billing&&me.billing.openInvoices)||[];if(!inv.
 let HP=null;
 /* photos and videos are part of the enrollment agreement; a family that does not want it sends a request here (Dec 30, 2026) */
 function mediaC(){const l=me.players;if(!l.length)return'';
-  return `<div class="ch-acg"><h3>Photos and videos</h3><p class="ch-s">We show our players on our website, on social media and in our ads. If you do not want this for yours, send us a request here. <a href="/enroll/agreement" target="_blank" rel="noopener" style="text-decoration:underline">Read the enrollment agreement</a></p><ul class="ch-acl">${l.map(p=>{const no=((me.media||{}).no||{})[p.id];const n=esc(p.shortName||String(p.name||'').split(' ')[0]);return `<li><span><b>${n}</b>${no?'<small>Request received. We do not show them.</small>':''}</span><span class="ch-acb"><button type="button" class="ch-sm" data-md="${no?'yes':'no'}" data-md-p="${esc(p.id)}">${no?'Take back the request':'Do not show'}</button></span></li>`}).join('')}</ul></div>`}
+  return `<div class="ch-acg"><h3>Photos and videos</h3><p class="ch-s">We show our players on our website, on social media and in our ads. If you do not want this for yours, send us a request here. <a href="/enroll/agreement" target="_blank" rel="noopener" style="text-decoration:underline">Read the enrollment agreement</a>${me.terms?(me.terms.ok?`<br>Accepted ${esc(new Date(me.terms.at).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}))}${me.terms.name?' by '+esc(me.terms.name):''}.`:me.viewing?'<br><b>Not accepted yet.</b> The family is asked when they open the app.':''):''}</p><ul class="ch-acl">${l.map(p=>{const no=((me.media||{}).no||{})[p.id];const n=esc(p.shortName||String(p.name||'').split(' ')[0]);return `<li><span><b>${n}</b>${no?'<small>Request received. We do not show them.</small>':''}</span><span class="ch-acb"><button type="button" class="ch-sm" data-md="${no?'yes':'no'}" data-md-p="${esc(p.id)}">${no?'Take back the request':'Do not show'}</button></span></li>`}).join('')}</ul></div>`}
 function mediaWire(twice){
   app.querySelectorAll('[data-md]').forEach(b=>b.onclick=()=>twice(b,'',async()=>{if(busy)return;busy=true;const y=window.scrollY;try{const o=await api('media',{player:b.dataset.mdP,answer:b.dataset.md});me.media=me.media||{};me.media.no=me.media.no||{};if(o.answer==='no')me.media.no[b.dataset.mdP]=true;else delete me.media.no[b.dataset.mdP];toast(o.answer==='no'?'Request received. We will not show them.':'Saved. Thank you.')}catch(x){toast(x.message,true)}busy=false;const h=document.getElementById('hp-note');if(h&&HP)HP.note=h.value;render();window.scrollTo(0,y)}));
 }
@@ -726,6 +726,36 @@ function closeC(){
   const kids=i.kids.map(n=>String(n).split(' ')[0]);const who=kids.length>1?kids.slice(0,-1).join(', ')+' and '+kids[kids.length-1]:kids[0]||'';
   return `<div class="ch-acg" id="close">${h}${del?`<ul class="ch-acl"><li><span>${who?`This removes your account and the profiles, reports, videos and messages of ${esc(who)}.`:'This removes your account and your personal information.'}${i.shared.length?' The players stay with the other parent on the account.':''}</span></li><li><span>We keep only payment records and signed waivers. Unused sessions and credits are lost.</span></li><li><span>Your account closes now and is deleted in ${i.days} days. Until then you can still change your mind.</span></li></ul><form class="ch-addp ch-edf" id="clsform"><input id="cls-word" placeholder="Type DELETE" maxlength="10" autocomplete="off" autocapitalize="characters" aria-label="Type DELETE to confirm" required><button class="ch-btn" type="submit"${CLS.busy?' disabled':''}>Delete</button>${back}</form>`:`<ul class="ch-acl"><li><span>We keep ${who?`the profile, history and reports of ${esc(who)}`:'everything'} for ${i.years} years. After that they are deleted.</span></li><li><span>You get no messages while it is paused. Sign in to open it again.</span></li></ul><div class="ch-acr" style="margin-top:10px;gap:8px"><button type="button" class="ch-btn" style="width:auto;padding:0 22px" id="clsgo"${CLS.busy?' disabled':''}>Pause my account</button> ${back}</div>`}</div>`;
 }
+/* the enrollment agreement, accepted once per version before anything else opens (Dec 31, 2026). Leaving the academy never needs it. */
+let TM={name:null,ok:false,leave:false},TMFOR='';
+function formsClear(){TM={name:null,ok:false,leave:false};CLS=null}   // another person on the same phone never sees what the last one typed
+const gated=()=>!!(me&&me.known&&!me.closed&&!me.viewing&&me.terms&&me.terms.ok===false);
+function termsPage(t){
+  {const b=document.querySelector('.pw-coachbar');if(b){b.remove();document.body.classList.remove('has-coachbar')}}
+  if(FC){FC=null;fcPaint()}if(NTOPEN){NTOPEN=false;ntPaint()}
+  if(TM.name===null)TM.name=/\s/.test(String(me.name||'').trim())?String(me.name).trim():'';
+  app.innerHTML=`<div class="gate">${title('Our enrollment','agreement.')}<p class="lead">Please read it and accept it to open the app.</p>
+    <ul class="ch-acl" style="margin-top:14px"><li><span><b>Attendance, make-ups and weather</b><small>How missed sessions and rain days work.</small></span></li><li><span><b>Payments</b><small>How your plan is charged and how to cancel.</small></span></li><li><span><b>Photos and videos</b><small>We may show players in our marketing. If you do not want this, send a request in Your account.</small></span></li></ul>
+    <p style="margin:14px 0"><a href="/enroll/agreement" target="_blank" rel="noopener" style="text-decoration:underline;font-weight:700">Read the full agreement</a></p>
+    <form id="tm-form"><label style="display:block;font-size:14px;margin-bottom:14px">Your full name<input id="tm-name" value="${esc(TM.name)}" maxlength="80" autocomplete="name" required style="display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:12px 14px;border:1px solid #C9CBC3;border-radius:12px;font:inherit;font-size:16px;background:#fff;color:#0A0A0A"></label>
+    <label style="display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.45"><input type="checkbox" id="tm-ok"${TM.ok?' checked':''} style="width:22px;height:22px;flex:none;accent-color:#000;margin:0"><span>I have read the enrollment agreement and I accept it for myself and for the players on my account.</span></label>
+    <div class="rowx" style="margin-top:18px"><button class="btn" type="submit">Accept and continue</button><button class="btn ghost" type="button" id="tm-out">Sign out</button></div></form>
+    <p class="ch-s" style="margin-top:14px">Questions? Call the front desk at <a href="tel:+15614030008" style="white-space:nowrap">(561) 403-0008</a>.</p>
+    ${TM.leave?closeC():'<button type="button" class="hp-x" id="tm-leave">I do not accept. Pause or delete my account</button>'}</div>${footer()}`;
+  const $=(i)=>document.getElementById(i);$('tm-out').onclick=()=>auth.signOut();$('tm-name').oninput=()=>{TM.name=$('tm-name').value};$('tm-ok').onchange=()=>{TM.ok=$('tm-ok').checked};
+  if($('tm-leave'))$('tm-leave').onclick=()=>{TM.leave=true;const y=window.scrollY;render();window.scrollTo(0,y)};
+  closeWire(()=>{});
+  $('tm-form').onsubmit=async(e)=>{e.preventDefault();if(busy)return;if(!/\S\s+\S/.test(TM.name)){toast('Write your first and last name.',true);return}if(!TM.ok){toast('Tick the box to accept the agreement.',true);return}
+    busy=true;try{const o=await api('terms',{agree:true,version:t.version,name:TM.name});me.terms=o;busy=false;TM={name:null,ok:false,leave:false};CLS=null;window.scrollTo(0,0);render();toast('Thank you.');if(location.hash==='#notices'){history.replaceState(null,'',location.pathname);ntOpen()}else wlMaybe()}catch(x){busy=false;toast(x.message,true);if(/has changed/.test(x.message)){TM.ok=false;load()}}};
+}
+function closeWire(twice){
+  const keepY=(f)=>{const y=window.scrollY;f();render();window.scrollTo(0,y)};
+  app.querySelectorAll('[data-cls]').forEach(b=>b.onclick=async()=>{const what=b.dataset.cls;const mine=what?{what}:null;keepY(()=>{CLS=mine});if(!mine)return;try{mine.info=await api('close')}catch(x){mine.err=x.message}if(CLS===mine)keepY(()=>{})});
+  const clsDo=async(body)=>{if(busy)return;busy=true;try{await api('close',body);CLS=null;busy=false;window.scrollTo(0,0);await load();toast(body.what==='pause'?'Your account is paused. We sent you an e-mail.':'Your account will be deleted. We sent you an e-mail.')}catch(x){busy=false;toast(x.message,true)}};
+  app.querySelectorAll('[data-cls-paid]').forEach(b=>b.onclick=()=>twice(b,'',async()=>{try{await api('close/paid',{id:b.dataset.clsPaid});toast('Marked paid.');CLS={what:'delete',info:await api('close')}}catch(x){toast(x.message,true)}keepY(()=>{})}));
+  const cg=document.getElementById('clsgo');if(cg)cg.onclick=()=>clsDo({what:'pause'});
+  const cf=document.getElementById('clsform');if(cf)cf.onsubmit=(e)=>{e.preventDefault();clsDo({what:'delete',confirm:document.getElementById('cls-word').value})};
+}
 /* the page of a closed account: one button opens it again */
 function closedPage(c){
   const p=c.state==='paused';const run=c.state==='running';
@@ -967,7 +997,7 @@ function fcIcs(items){const pad=(n)=>String(n).padStart(2,'0');const stamp=(iso,
     if(m){L.push('DTSTART;TZID=America/New_York:'+stamp(x.date,m[0]),'DTEND;TZID=America/New_York:'+stamp(x.date,m[1]!=null?m[1]:m[0]+(x.dur||60)))}else{L.push('DTSTART;VALUE=DATE:'+x.date.replace(/-/g,''))}
     L.push('SUMMARY:'+txt(x.name+' · '+x.title),'LOCATION:'+txt((x.where?x.where+', ':'')+'ProWorld Academy, 651 Egret Cir, Delray Beach, FL 33444'),'END:VEVENT')});
   L.push('END:VCALENDAR');return L.join('\r\n')}
-function fcOpen(){FC={who:'',view:'week',wk:0};fcPaint()}
+function fcOpen(){if(gated())return;FC={who:'',view:'week',wk:0};fcPaint()}
 function fcPaint(){let el=document.getElementById('fc');if(!FC){if(el)el.remove();return}if(!el){el=document.createElement('div');el.id='fc';el.className='nc';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Family calendar');document.body.appendChild(el)}
   const all=fcItems();const names=[];all.forEach(x=>{if(!names.some(n=>n.who===x.who))names.push({who:x.who,name:x.name})});const items=FC.who?all.filter(x=>x.who===FC.who):all;
   const dl=(d)=>new Date(d+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'});const tom=ymd(new Date(new Date(String(me.today)+'T12:00:00').getTime()+864e5));let last='';
@@ -1267,7 +1297,8 @@ function ntBell(){const n=NT?NT.unread:0;return `<button type="button" class="ch
    this week, how to book or cancel. Closed once, they do not come back on any phone (familyPrefs.welcomedAt). Staff looking at a
    family's page (view as) never see or close them. Profile has "See the welcome cards again". */
 let WL=null;
-function wlMaybe(){if(WL||VIEW||!NT||NT.welcomed!==false||!me)return;const act=(me.players||[]).filter(p=>p.status!=='finished');if(!act.length)return;WL={i:0};wlPaint()}
+function wlMaybe(){if(gated())return;   /* the agreement comes first */
+  if(WL||VIEW||!NT||NT.welcomed!==false||!me)return;const act=(me.players||[]).filter(p=>p.status!=='finished');if(!act.length)return;WL={i:0};wlPaint()}
 function wlDone(){const again=WL&&WL.again;WL=null;wlPaint();if(NT)NT.welcomed=true;if(!again&&!VIEW)api('notices/prefs',{welcomed:true}).catch(()=>{/* shown once more next time */})}
 function wlPaint(){let el=document.getElementById('wl');if(!WL){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='wl';el.className='wl';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Welcome to ProWorld');document.body.appendChild(el)}
@@ -1293,12 +1324,12 @@ async function vfMaybe(){let r=null;try{r=await api('view/find',{q:''})}catch(e)
     l.innerHTML=(o.players||[]).length?o.players.map(p=>`<button type="button" class="btn ghost" style="justify-content:flex-start" data-vf="${esc(p.id)}" data-nm="${esc(p.name)}">${esc(p.name)}</button>`).join(''):'<p class="n">No player with that name.</p>';
     l.querySelectorAll('[data-vf]').forEach(b=>b.onclick=()=>{try{localStorage.setItem('pw-view-as',JSON.stringify({kind:'client',pid:b.dataset.vf,name:b.dataset.nm,label:'Client',ro:!!r.readOnly,until:Date.now()+3600e3}))}catch(e){}location.reload()})},250)}}
 function ntBadge(){const b=document.getElementById('nt-bell');if(b)b.outerHTML=ntBell()}
-async function ntLoad(){try{NT=await api('notices');ntBadge();wlMaybe();if(NTOPEN)ntPaint();if(location.hash==='#notices'){history.replaceState(null,'',location.pathname);ntOpen()}}catch(e){/* the bell stays empty */}}
+async function ntLoad(){try{NT=await api('notices');ntBadge();wlMaybe();if(NTOPEN)ntPaint();if(location.hash==='#notices'&&!gated()){history.replaceState(null,'',location.pathname);ntOpen()}}catch(e){/* the bell stays empty */}}
 function ntAgo(ms){const m=Math.round((Date.now()-ms)/60000);if(m<2)return 'Now';if(m<60)return m+' min ago';const h=Math.round(m/60);if(h<24)return h+(h===1?' hour ago':' hours ago');const d=new Date(ms);return m<7*1440?d.toLocaleDateString('en-US',{weekday:'long'}):d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}
 /* the bell reads the list again each time it is opened (Dec 17, 2026): a notice sent since the page loaded was not shown */
 /* Dec 17, later: the panel waits for the fresh list (four seconds at most) and says so, instead of showing the old list first and swapping it a moment later */
 let NTBUSY=false;
-async function ntOpen(){NTOPEN=true;NTBUSY=true;ntPaint();try{NT=await Promise.race([api('notices'),new Promise((_,no)=>setTimeout(()=>no(new Error('slow')),4000))])}catch(e){/* the list as it was */}NTBUSY=false;if(NTOPEN)ntPaint();if(NT&&NT.unread){api('notices/read',{}).catch(()=>{});NT.unread=0;ntBadge()}}
+async function ntOpen(){if(gated())return;NTOPEN=true;NTBUSY=true;ntPaint();try{NT=await Promise.race([api('notices'),new Promise((_,no)=>setTimeout(()=>no(new Error('slow')),4000))])}catch(e){/* the list as it was */}NTBUSY=false;if(NTOPEN)ntPaint();if(NT&&NT.unread){api('notices/read',{}).catch(()=>{});NT.unread=0;ntBadge()}}
 setInterval(()=>{if(me&&!document.hidden&&!NTOPEN)ntLoad()},60000);
 function ntPaint(){let el=document.getElementById('nt');if(!NTOPEN){if(el)el.remove();return}if(!el){el=document.createElement('div');el.id='nt';el.className='ch-chat';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Notifications');document.body.appendChild(el)}
   const items=NT?NT.items:[];
@@ -1394,7 +1425,7 @@ function courtWords(v){if(!v||v.pending||!(v.paid>0))return 'Tap again to cancel
 /* F-47 (App Testing, Dec 17): the answer of a court cancel also stays written on the page for a minute, not only in the short message */
 let COURTSAID={msg:'',t:0};const courtSaid=()=>COURTSAID.msg&&Date.now()-COURTSAID.t<60000?`<div class="nc-o" role="status" style="margin:8px 0"><b>${esc(COURTSAID.msg)}</b></div>`:'';
 const courtMsg=(c)=>c.refunded?'Canceled. Your payment is going back to your card.':c.late?'Canceled. Less than 24 hours before, so it is not refunded. Write to Admin if something came up.':c.paid?'Canceled. The admin team will handle your refund.':'Canceled. The court is free again.';
-async function courtsLoad(){try{const o=await api('court/list',{});me.courts=o.list||[];const el=document.getElementById('mycourts');const h=courtsC();if(el)el.outerHTML=h||'<span id="mycourts" hidden></span>';else render();courtsWire()}catch(x){/* the sheet still lists them */}}
+async function courtsLoad(){try{const o=await api('court/list',{});me.courts=o.list||[];const el=document.getElementById('mycourts');const h=courtsC();if(el)el.outerHTML=h||'<span id="mycourts" hidden></span>';else if(!gated())render();courtsWire()}catch(x){/* the sheet still lists them */}}
 function courtsWire(){document.querySelectorAll('[data-court-x]').forEach(b=>b.onclick=()=>sureTap(b,'court:'+b.dataset.courtX,courtWords(((me&&me.courts)||[]).find(v=>v.id===b.dataset.courtX)),async()=>{try{const c=await api('court/cancel',{id:b.dataset.courtX});COURTSAID={msg:courtMsg(c),t:Date.now()};toast(COURTSAID.msg,false,8000);courtsLoad()}catch(x){b.disabled=false;toast(x.message,true);courtsLoad()}}))}
 /* Back (Nov 19, 2026 — Antonio: "a back button that is easier to find"): a floating button at the bottom left once the page is past the top; it goes back to the previous spot when the parent came by a tile, else to the top. */
 (function(){const b=document.createElement('button');b.type='button';b.className='ch-back';b.innerHTML='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>Back';document.body.appendChild(b);
@@ -1411,8 +1442,9 @@ function render(){
   const first=(me.name||me.email).split(/[\s@]/)[0];
   topline.innerHTML=me.viewing?'':`<span class="who"><a href="#account" aria-label="Your account" title="Your account" style="color:inherit;text-decoration:none;display:flex;align-items:center;gap:8px;min-width:0"><b class="who-i" aria-hidden="true">${esc(String(me.name||me.email||'').trim().split(/[\s@.]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase())}</b><span>${esc(me.email)}</span></a><button id="signout" type="button">Sign out</button></span>`;
   if(!me.viewing)document.getElementById('signout').onclick=()=>auth.signOut();
-  (function mb(n){if(window.PWMemberBar)window.PWMemberBar();else if(n<25)setTimeout(()=>mb(n+1),200)})(0);   // the member side's bottom bar on a phone (shared/coachbar.js)
+  if(!gated())(function mb(n){if(gated())return;if(window.PWMemberBar)window.PWMemberBar();else if(n<25)setTimeout(()=>mb(n+1),200)})(0);   // the member side's bottom bar on a phone (shared/coachbar.js)
   if(me.closed){closedPage(me.closed);return}
+  if(gated()){termsPage(me.terms);return}
   if(!me.known){
     app.innerHTML=`<div class="gate">${title("We don't see you",'yet.')}<p class="lead">Nothing is on file under <b>${esc(me.email)}</b>. If you enrolled with a different e-mail, sign out and use that one. If your player came to us before the new system, text the front desk and we'll link your e-mail in a minute.</p>
       <div class="rowx"><a class="btn lime" href="sms:+15614030008?&body=${encodeURIComponent('Hi — please link my family portal to '+me.email)}">Text the front desk</a><a class="btn ghost" href="/enroll">Enroll a player</a><button class="btn ghost" id="out2">Sign out</button></div></div>${footer()}`;
@@ -1484,14 +1516,10 @@ function render(){
   const an=document.getElementById('accname');if(an)an.onsubmit=(e)=>{e.preventDefault();ACCED=null;accDo({action:'name',name:document.getElementById('ae-name').value},'Saved. The coaches see it too.')};
   const ap=document.getElementById('accphone');if(ap)ap.onsubmit=(e)=>{e.preventDefault();const t=ap.dataset.tail;ACCED=null;accDo({action:'phone-change',tail:t,phone:document.getElementById('ae-phone').value},'Saved. The new number gets one text to say so.')};
   app.querySelectorAll('[data-acc-add]').forEach(b=>b.onclick=()=>{ACCADD=true;const y=window.scrollY;render();window.scrollTo(0,y);const n=document.getElementById('ac-name');if(n)n.focus({preventScroll:true})});
-  app.querySelectorAll('[data-cls]').forEach(b=>b.onclick=async()=>{const what=b.dataset.cls;const mine=what?{what}:null;keepY(()=>{CLS=mine});if(!mine)return;try{mine.info=await api('close')}catch(x){mine.err=x.message}if(CLS===mine)keepY(()=>{})});
-  const clsDo=async(body)=>{if(busy)return;busy=true;try{await api('close',body);CLS=null;busy=false;window.scrollTo(0,0);await load();toast(body.what==='pause'?'Your account is paused. We sent you an e-mail.':'Your account will be deleted. We sent you an e-mail.')}catch(x){busy=false;toast(x.message,true)}};
-  app.querySelectorAll('[data-cls-paid]').forEach(b=>b.onclick=()=>twice(b,'',async()=>{try{await api('close/paid',{id:b.dataset.clsPaid});toast('Marked paid.');CLS={what:'delete',info:await api('close')}}catch(x){toast(x.message,true)}keepY(()=>{})}));
-  const cg=document.getElementById('clsgo');if(cg)cg.onclick=()=>clsDo({what:'pause'});
-  const cf=document.getElementById('clsform');if(cf)cf.onsubmit=(e)=>{e.preventDefault();clsDo({what:'delete',confirm:document.getElementById('cls-word').value})};
   const accf=document.getElementById('accadd');if(accf)accf.onsubmit=(e)=>{e.preventDefault();accDo({action:'add',name:document.getElementById('ac-name').value,email:document.getElementById('ac-email').value,phone:document.getElementById('ac-phone').value},'Added to your account.')};
   const twice=(b,label,go)=>{if(b.dataset.sure!=='1'){b.dataset.sure='1';const was=b.textContent;b.textContent='Tap again to confirm';setTimeout(()=>{if(b.isConnected&&b.dataset.sure==='1'){b.dataset.sure='';b.textContent=was}},4000);return}b.disabled=true;go()};
   mediaWire(twice);
+  closeWire(twice);
   app.querySelectorAll('[data-acc-xe]').forEach(b=>b.onclick=()=>twice(b,'',()=>accDo({action:'email-remove',email:b.dataset.accXe},'Removed. That e-mail can no longer sign in.')));
   app.querySelectorAll('[data-acc-xp]').forEach(b=>b.onclick=()=>twice(b,'',()=>accDo({action:'phone-remove',tail:b.dataset.accXp},'Removed.')));
   app.querySelectorAll('[data-acc-main]').forEach(b=>b.onclick=()=>twice(b,'',()=>accDo({action:'email-main',email:b.dataset.accMain},'Done. The academy writes to that e-mail now.')));
@@ -1514,7 +1542,7 @@ firebase.initializeApp(CFG);auth=firebase.auth();
     else{gate('ask');return}
   }
   try{await auth.getRedirectResult()}catch(x){gate('in',{err:cleanErr(x)});return}
-  auth.onAuthStateChanged(u=>{if(u)load();else{me=null;gate('in')}});
+  auth.onAuthStateChanged(u=>{if(u)load();else{me=null;formsClear();gate('in')}});
 })();
 })();
 </script>
