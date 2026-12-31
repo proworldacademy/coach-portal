@@ -28,3 +28,24 @@ test('a one-time purchase needs only the agreement box', () => {
 test('the page has the mark, and a tick removes it at once', () => {
   assert.match(PAGE, /\.check\.err\{/); assert.match(PAGE, /if\(l&&i\.checked\)l\.classList\.remove\('err'\)/);
 });
+
+/* Dec 30, 2026 (App Testing, Changelog row 598): on a phone the message sat on the texting line under the three boxes. The page now
+   moves so the whole group of boxes ends above the message, as long as the first unticked box stays in view. */
+const SHIFT = PAGE.slice(PAGE.indexOf('function shiftFor('), PAGE.indexOf('function validate(){'));
+const shiftFor = () => new Function(SHIFT + '\nreturn shiftFor;')();
+test('the page moves just enough for the last box to end above the message', () => {
+  const f = shiftFor();
+  assert.equal(f(373, 696, 660), 48);            // the phone case the tester saw: the texting line ended 36 under the top of the message
+  assert.equal(f(381, 549, 735), 0);             // desktop: the boxes are already clear, the page stays where it is
+  assert.equal(f(100, 500, 300), 12);            // a short screen: never so far that the first unticked box goes under the header
+  assert.equal(f(-240, 83, 660), -328);          // the first unticked box is above the screen: it is brought back under the header
+  assert.equal(f(1200, 1523, 660), 875);         // the boxes are below the screen: they come up to sit above the message
+});
+test('validate says the message first, then moves the page by that much', () => {
+  assert.match(SHIFT, /function boxShift\(/);
+  const e = filled({ kind: 'monthly', agree: false, authorize: false, sameMonth: false }); const said = []; const order = []; let moved = null;
+  const lab = { classList: { toggle() {} }, scrollIntoView() { order.push('center'); } };
+  const app = { querySelector(q) { return /^input\[data-f=/.test(q) ? { closest: () => lab } : { classList: { toggle() {} } }; } };
+  const validate = new Function('e', '$', 'toast', 'CAT', 'boxShift', 'window', SRC + '\nreturn validate;')(e, () => app, (t) => { said.push(t); order.push('say'); }, { camps: [] }, () => { order.push('measure'); return 48; }, { scrollBy(o) { moved = o.top; order.push('move'); } });
+  assert.equal(validate(), false); assert.deepEqual(order, ['say', 'measure', 'move']); assert.equal(moved, 48); assert.equal(said.length, 1);
+});
