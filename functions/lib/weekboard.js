@@ -1,15 +1,16 @@
 'use strict';
 /* THE WEEK BOARD, ON ITS OWN PAGE (/week; owners, Jan 1, 2027: "a whole separate link in our app, just with this feature alone, so we
    test this feature only"). A test next to the attendance that is in use: nothing here marks, bills, texts, posts or tells anybody.
-   Two kinds of player in a session:
-     - signed up: paid, waiver in, and it is one of the training days. They are in the session by themselves, as on the roster.
-     - on the week board: the players a director sets by hand each week. Their days start empty; only the days put on the board count.
-   For each player on the board the director keeps where the talk stands: to (not texted), wait (texted, no answer yet), part (some days
-   are still open, ask again on a day), done (the week is set). Set by hand for now.
-     weekBoards/group      { players: { <id>: { h: '9:30', gr: 'Girls', g: true for a guest, n: a guest's name } }, names: [{ n: 'Girls', h: '9:30' }] }        who is on the board, every week
-     weekBoards/<Monday>   { p: { <id>: { st, a, d: [7 x { s: ['9:30'], m: '' | '?' | 'x' }] } },               the week of each of them
-                             y: { '<day 0-6>_<session>': { c: { '8': [ids] }, g: { '8': 0 }, s: [{ g, k }], x: [ids], n: [ids], f: { at, by } } } }   the courts of a session
-   Directors, administrators and owners only. */
+   THE MASTER BOARD decides who is in the schedule (Antonio, Jan 1, 2027, 5:25 PM: "whatever is there represents in the schedule"): the groups,
+   their coaches and their players. A player in no group is in no session. For a group marked `a` the days come from the sign-ups (paid, waiver
+   in, training day) until somebody changes that player's week; for the others (ITF Pro) every week starts empty and is filled by hand.
+   Where the talk with a player stands: to (not texted), wait (no answer yet), part (some days open, ask again on a day), done (the week is set).
+     weekBoards/master       { players: { <id>: { gr: 'Girls ITF Pro', co: 'Lorenzo', g: true for a guest, n: a guest's name } },
+                               names: [{ n: the group, h: the usual time, c: [coaches], a: days from the sign-ups }] }
+     weekBoards/m<Monday>    { p: { <id>: { st, a, d: [7 x { s: ['9:30', '2:00'], m: '' | '?' | 'x' }] } },     only the weeks set by hand
+                               y: { '<day 0-6>_<session>': { c: { '8': [ids] }, g: { '8': 0 }, s: [{ g, k }], x: [ids], n: [ids], f: { at, by } } } }
+   The first try of the board (weekBoards/group, weekBoards/<Monday>) is kept as it was and not read any more: everything was started again.
+   For everybody who holds the Coach Portal. */
 const S = require('./stripe');
 const CAL = require('./calendar');
 const CC = require('./coachcal');
@@ -22,11 +23,12 @@ const COURTS = ['S'].concat(Array.from({ length: 15 }, (_, i) => String(i + 1)))
 const STATES = ['to', 'wait', 'part', 'done', 'g'];
 const PER_COURT = 6;
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
-const may = (who) => { if (!(who && (who.owner || who.admin || who.director))) throw S.err(403, 'director', 'The week board is for directors and owners.'); };
+const may = (who) => { if (!(who && who.email)) throw S.err(403, 'team', 'The week board is for the coaches.'); };   // the route already asks for the Coach Portal
+const GROUPS = [{ n: 'Girls ITF Pro', h: '9:30', c: [], a: false }, { n: 'Boys ITF Pro', h: '7:45', c: [], a: false }, { n: 'Under 14', h: '4:00', c: [], a: true }, { n: 'After School', h: '4:00', c: [], a: true }, { n: '10 & Under', h: '4:00', c: [], a: true }];
 const mondayOf = (date) => CAL.addDays(date, -((CAL.dow(date) + 6) % 7));
 function weekOf(body) { const w = String((body && body.week) || ''); if (!w) return mondayOf(CAL.todayET()); if (!isDate(w) || CAL.dow(w) !== 1) throw S.err(400, 'week', 'A week starts on a Monday.'); return w; }
 const slotOf = (start) => start < 8.75 ? '7:45' : start < 12 ? '9:30' : start < 15.5 ? '2:00' : '4:00';
-function groupOf(p) { const t = `${PG.labelOf(p)} ${((p.enroll || {}).programName) || ''}`; if (/\b(u4|u8|u10|10u)\b|10\s*(&|and)\s*u|under\s*10|tots|(red|orange|green) ball/i.test(t)) return '10 & Under'; if (/after\s*school|u14/i.test(t)) return 'Afterschool'; if (/full\s*time|itf/i.test(t)) return 'Full Time'; return p.group === 'u10' ? '10 & Under' : p.group === 'as' ? 'Afterschool' : 'Full Time'; }
+function groupOf(p) { const t = `${PG.labelOf(p)} ${((p.enroll || {}).programName) || ''}`; if (/\b(u4|u8|u10|10u)\b|10\s*(&|and)\s*u|under\s*10|tots|(red|orange|green) ball/i.test(t)) return '10 & Under'; if (/u14|under\s*14/i.test(t)) return 'Under 14'; if (/after\s*school/i.test(t)) return 'After School'; if (/full\s*time|itf/i.test(t)) return 'Full Time'; return p.group === 'u10' ? '10 & Under' : p.group === 'as' ? 'After School' : 'Full Time'; }
 const otherSport = (p) => /soccer|fitness|mental/i.test(String((p.enroll || {}).programName || (p.enroll || {}).program || ''));
 /* "Emma S", and as many more letters of the last name as it takes to tell two players apart */
 function shortNames(list) {
@@ -54,30 +56,30 @@ async function signedUp(db, monday) {
 }
 async function get(db, who, body) {
   may(who); const week = weekOf(body); const roster = (await CC.roster(db)).filter((p) => p.name && !otherSport(p)); const short = shortNames(roster);
-  const [days, group, now, last, coaches] = [await signedUp(db, week), await read(db, 'group'), await read(db, week), await read(db, CAL.addDays(week, -7)), await coachNames(db)];
+  const [days, group, now, last, coaches] = [await signedUp(db, week), await read(db, 'master'), await read(db, 'm' + week), await read(db, 'm' + CAL.addDays(week, -7)), await coachNames(db)];
   return { week, thisWeek: mondayOf(CAL.todayET()), today: CAL.todayET(), days, coaches,
-    roster: roster.map((p) => Object.assign({ id: p.id, name: p.name, short: short.get(p.id), group: groupOf(p) }, Number(p.utr) > 0 ? { utr: Number(p.utr) } : {}, COMP.labelOf(p) ? { free: COMP.labelOf(p).toLowerCase() } : {})).sort((a, b) => a.name.localeCompare(b.name)),
-    group: group.players || {}, names: Array.isArray(group.names) ? group.names : null, p: now.p || {}, y: now.y || {}, last: last.p || {}, rev: `${Number(group.rev) || 0}.${Number(now.rev) || 0}`, byName: now.byName || '' };
+    roster: roster.map((p) => Object.assign({ id: p.id, name: p.name, short: short.get(p.id), group: groupOf(p) }, p.coach ? { coach: S.clean(p.coach, 40) } : {}, Number(p.utr) > 0 ? { utr: Number(p.utr) } : {}, COMP.labelOf(p) ? { free: COMP.labelOf(p).toLowerCase() } : {})).sort((a, b) => a.name.localeCompare(b.name)),
+    group: group.players || {}, names: Array.isArray(group.names) ? group.names : GROUPS, p: now.p || {}, y: now.y || {}, last: last.p || {}, rev: `${Number(group.rev) || 0}.${Number(now.rev) || 0}`, byName: now.byName || '' };
 }
-async function rev(db, who, body) { may(who); const week = weekOf(body); const [g, w] = [await read(db, 'group'), await read(db, week)]; return { rev: `${Number(g.rev) || 0}.${Number(w.rev) || 0}` }; }
+async function rev(db, who, body) { may(who); const week = weekOf(body); const [g, w] = [await read(db, 'master'), await read(db, 'm' + week)]; return { rev: `${Number(g.rev) || 0}.${Number(w.rev) || 0}` }; }
 
 /* Save only what changed, so two directors can work on the same week: one entry per player, one per session of a day. */
 async function save(db, who, body) {
   may(who); const week = weekOf(body); const now = mondayOf(CAL.todayET()); if (week < CAL.addDays(now, -7) || week > CAL.addDays(now, 28)) throw S.err(400, 'week', 'Only this week and the next ones can be changed.');
   const known = new Set((await CC.roster(db)).map((p) => p.id)); const ok = (id) => known.has(id) || /^g:[^/]{1,60}$/.test(id); const names = await coachNames(db); const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
-  const group = {}; for (const [id, v] of Object.entries(obj(body.group)).slice(0, 300)) { if (!ok(id)) continue; group[id] = v ? Object.assign({ h: SESSIONS.includes(v.h) ? v.h : '9:30' }, v.gr ? { gr: S.clean(v.gr, 30) } : {}, v.g || id.startsWith('g:') ? { g: true } : {}, id.startsWith('g:') ? { n: S.clean(v.n || id.slice(2), 60) } : {}) : null; }
-  const p = {}; for (const [id, v] of Object.entries(obj(body.p)).slice(0, 300)) { if (!ok(id) || !v) continue; const d = Array.isArray(v.d) ? v.d : [];
+  const group = {}; for (const [id, v] of Object.entries(obj(body.group)).slice(0, 400)) { if (!ok(id)) continue; group[id] = v ? Object.assign({ gr: S.clean(v.gr, 30) }, v.co && names.includes(v.co) ? { co: v.co } : {}, id.startsWith('g:') ? { g: true, n: S.clean(v.n || id.slice(2), 60) } : {}) : null; }
+  const p = {}; for (const [id, v] of Object.entries(obj(body.p)).slice(0, 400)) { if (!v && /^[^/]{1,90}$/.test(id)) { p[id] = null; continue; } if (!ok(id) || !v) continue; const d = Array.isArray(v.d) ? v.d : [];
     p[id] = { st: STATES.includes(v.st) ? v.st : 'to', a: Number.isInteger(v.a) && v.a >= 0 && v.a < 7 ? v.a : null, d: Array.from({ length: 7 }, (_, i) => { const x = obj(d[i]); const m = ['?', 'x'].includes(x.m) ? x.m : ''; return { s: m ? [] : SESSIONS.filter((s) => Array.isArray(x.s) && x.s.includes(s)), m }; }), by: who.name || who.email || '', at: Date.now() }; }
   const y = {}; for (const [k, v] of Object.entries(obj(body.y)).slice(0, 28)) { const m = /^([0-6])_(\d{1,2}:\d{2})$/.exec(k); if (!m || !SESSIONS.includes(m[2])) continue; if (!v) { y[k] = null; continue; }   /* back to filling by itself */ const seen = new Set(); const c = {}, g = {}; const segs = (Array.isArray(obj(v).s) ? v.s : []).slice(0, 20).map((s) => ({ g: S.clean(obj(s).g, 30), k: (Array.isArray(obj(s).k) ? s.k : []).filter((n) => names.includes(n)).slice(0, 8) }));
     COURTS.forEach((n) => { const l = (Array.isArray(obj(obj(v).c)[n]) ? v.c[n] : []).map(String).filter((id) => { if (!ok(id) || seen.has(id)) return false; seen.add(id); return true; }).slice(0, PER_COURT); if (l.length) c[n] = l; const i = obj(obj(v).g)[n]; if (Number.isInteger(i) && segs[i]) g[n] = i; });
     y[k] = { c, g, s: segs, x: (Array.isArray(obj(v).x) ? v.x : []).map(String).filter(ok).slice(0, 60), by: who.name || who.email || '', at: Date.now() };
     if (Array.isArray(obj(v).n)) y[k].n = v.n.map(String).filter(ok).slice(0, 120); if (obj(v).f) y[k].f = { at: Date.now(), by: who.name || who.email || '' }; }   /* n: did not come; f: the final list was saved (a test, nobody is told) */
-  const nm = obj(body.m).names; const list = Array.isArray(nm) ? nm.slice(0, 20).map((x) => ({ n: S.clean(obj(x).n, 30), h: SESSIONS.includes(obj(x).h) ? x.h : '9:30' })).filter((x) => x.n) : null;   // the groups the directors made: Girls, Boys...
-  const gref = db.doc('weekBoards/group'), wref = db.doc('weekBoards/' + week); let out = '';
+  const nm = obj(body.m).names; const list = Array.isArray(nm) ? nm.slice(0, 20).map((x) => ({ n: S.clean(obj(x).n, 30), h: SESSIONS.includes(obj(x).h) ? x.h : '9:30', c: (Array.isArray(obj(x).c) ? x.c : []).filter((c) => names.includes(c)).slice(0, 10), a: obj(x).a === true })).filter((x) => x.n) : null;   // the groups the directors made: Girls, Boys...
+  const gref = db.doc('weekBoards/master'), wref = db.doc('weekBoards/m' + week); let out = '';
   await db.runTransaction(async (t) => {
     const gs = await t.get(gref), ws = await t.get(wref); const G = gs.exists ? gs.data() || {} : {}, W = ws.exists ? ws.data() || {} : {}; let gr = Number(G.rev) || 0, wr = Number(W.rev) || 0;
     if (Object.keys(group).length || list) { const pl = Object.assign({}, G.players || {}, group); Object.keys(pl).forEach((id) => { if (!pl[id]) delete pl[id]; }); gr++; t.set(gref, { players: pl, ...(list || G.names ? { names: list || G.names } : {}), rev: gr, at: Date.now(), byName: who.name || who.email || '' }); }
-    if (Object.keys(p).length || Object.keys(y).length) { wr++; Object.keys(y).forEach((k) => { const was = ((W.y || {})[k] || {}).f; if (y[k] && y[k].f && was) y[k].f = was; }); const ny = Object.assign({}, W.y || {}, y); Object.keys(ny).forEach((k) => { if (!ny[k]) delete ny[k]; }); t.set(wref, { week, p: Object.assign({}, W.p || {}, p), y: ny, rev: wr, at: Date.now(), by: who.email || '', byName: who.name || who.email || '' }); }
+    if (Object.keys(p).length || Object.keys(y).length) { wr++; Object.keys(y).forEach((k) => { const was = ((W.y || {})[k] || {}).f; if (y[k] && y[k].f && was) y[k].f = was; }); const ny = Object.assign({}, W.y || {}, y); Object.keys(ny).forEach((k) => { if (!ny[k]) delete ny[k]; }); const np = Object.assign({}, W.p || {}, p); Object.keys(np).forEach((k) => { if (!np[k]) delete np[k]; }); t.set(wref, { week, p: np, y: ny, rev: wr, at: Date.now(), by: who.email || '', byName: who.name || who.email || '' }); }
     out = `${gr}.${wr}`;
   });
   return { ok: true, rev: out };

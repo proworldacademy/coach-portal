@@ -649,7 +649,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/sheet/copy') { const out = await COURTSHEET.copy(ctx.db, who, b); logger.info('court sheet copied', { by: who.email, from: out.from, kept: out.kept }); return send(res, 200, out); }
       if (route === 'POST /coach/sheet/post') { const out = await COURTSHEET.post(ctx.db, who, b); logger.info('court sheet posted', { by: who.email, coaches: out.coaches.length, placed: out.placed }); return send(res, 200, out); }
       if (route === 'POST /coach/sheet/utr') return send(res, 200, await COURTSHEET.utr(ctx.db, who, b));
-      // the week board on its own page, /week (test, Jan 1, 2027): directors and owners; writes only weekBoards/*
+      // the week board on its own page, /week (test, Jan 1, 2027): for the coaches; writes only weekBoards/*
       if (route === 'POST /coach/week') return send(res, 200, await WEEKBOARD.get(ctx.db, who, b));
       if (route === 'POST /coach/week/rev') return send(res, 200, await WEEKBOARD.rev(ctx.db, who, b));
       if (route === 'POST /coach/week/save') return send(res, 200, await WEEKBOARD.save(ctx.db, who, b));
