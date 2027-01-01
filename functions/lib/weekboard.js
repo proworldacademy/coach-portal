@@ -8,7 +8,7 @@
    are still open, ask again on a day), done (the week is set). Set by hand for now.
      weekBoards/group      { players: { <id>: { h: '9:30', g: true for a guest, n: a guest's name } } }        who is on the board, every week
      weekBoards/<Monday>   { p: { <id>: { st, a, d: [7 x { s: ['9:30'], m: '' | '?' | 'x' }] } },               the week of each of them
-                             y: { '<day 0-6>_<session>': { c: { '8': [ids] }, g: { '8': 0 }, s: [{ g, k }], x: [ids] } } }   the courts of a session
+                             y: { '<day 0-6>_<session>': { c: { '8': [ids] }, g: { '8': 0 }, s: [{ g, k }], x: [ids], n: [ids], f: { at, by } } } }   the courts of a session
    Directors, administrators and owners only. */
 const S = require('./stripe');
 const CAL = require('./calendar');
@@ -45,9 +45,9 @@ async function signedUp(db, monday) {
   let fam = []; try { fam = (await db.collection('familyDays').where('date', '>=', dates[0]).where('date', '<=', dates[6]).get()).docs.map((d) => d.data() || {}); } catch (e) { fam = []; }
   const days = [];
   for (const date of dates) {
-    const row = { date, closed: '', in: {}, off: [] }; SESSIONS.forEach((s) => { row.in[s] = []; }); const off = SCHED.dayOff(date); if (off) row.closed = off.label;
+    const row = { date, closed: '', in: {}, off: [], start: {} }; SESSIONS.forEach((s) => { row.in[s] = []; }); const off = SCHED.dayOff(date); if (off) row.closed = off.label;
     const mine = fam.filter((f) => f.date === date); const booked = new Set(mine.filter((f) => f.kind === 'book').map((f) => f.player)); row.off = [...new Set(mine.filter((f) => f.kind === 'away').map((f) => f.player))];
-    for (const s of (await SCHED.rainSessions(db, date))._full) for (const q of s.players) { const p = byId.get(q.id); if (p && PG.bySession(p) && !booked.has(p.id)) continue; const l = row.in[slotOf(s.start)]; if (!l.includes(q.id)) l.push(q.id); }
+    for (const s of (await SCHED.rainSessions(db, date))._full) for (const q of s.players) { const p = byId.get(q.id); if (p && PG.bySession(p) && !booked.has(p.id)) continue; const k = slotOf(s.start), l = row.in[k]; if (!l.includes(q.id)) l.push(q.id); if (!row.start[k]) row.start[k] = s.from; }   /* sessions come sorted by their hour: the first one names it (Saturday starts at 9:00) */
     for (const f of mine.filter((x) => x.kind === 'makeup' || x.kind === 'book')) { const p = byId.get(f.player); if (!p || otherSport(p)) continue; const en = p.enroll || {}; const r = CC.rangesOn(en, ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][CAL.dow(date)]); if (!r.length) continue; const l = row.in[slotOf(r[0][0])]; if (!l.includes(p.id)) l.push(p.id); }
     days.push(row);
   }
@@ -71,12 +71,13 @@ async function save(db, who, body) {
     p[id] = { st: STATES.includes(v.st) ? v.st : 'to', a: Number.isInteger(v.a) && v.a >= 0 && v.a < 7 ? v.a : null, d: Array.from({ length: 7 }, (_, i) => { const x = obj(d[i]); const m = ['?', 'x'].includes(x.m) ? x.m : ''; return { s: m ? [] : SESSIONS.filter((s) => Array.isArray(x.s) && x.s.includes(s)), m }; }), by: who.name || who.email || '', at: Date.now() }; }
   const y = {}; for (const [k, v] of Object.entries(obj(body.y)).slice(0, 28)) { const m = /^([0-6])_(\d{1,2}:\d{2})$/.exec(k); if (!m || !SESSIONS.includes(m[2])) continue; if (!v) { y[k] = null; continue; }   /* back to filling by itself */ const seen = new Set(); const c = {}, g = {}; const segs = (Array.isArray(obj(v).s) ? v.s : []).slice(0, 20).map((s) => ({ g: GROUPS.includes(obj(s).g) ? s.g : '', k: (Array.isArray(obj(s).k) ? s.k : []).filter((n) => names.includes(n)).slice(0, 8) }));
     COURTS.forEach((n) => { const l = (Array.isArray(obj(obj(v).c)[n]) ? v.c[n] : []).map(String).filter((id) => { if (!ok(id) || seen.has(id)) return false; seen.add(id); return true; }).slice(0, PER_COURT); if (l.length) c[n] = l; const i = obj(obj(v).g)[n]; if (Number.isInteger(i) && segs[i]) g[n] = i; });
-    y[k] = { c, g, s: segs, x: (Array.isArray(obj(v).x) ? v.x : []).map(String).filter(ok).slice(0, 60), by: who.name || who.email || '', at: Date.now() }; }
+    y[k] = { c, g, s: segs, x: (Array.isArray(obj(v).x) ? v.x : []).map(String).filter(ok).slice(0, 60), by: who.name || who.email || '', at: Date.now() };
+    if (Array.isArray(obj(v).n)) y[k].n = v.n.map(String).filter(ok).slice(0, 120); if (obj(v).f) y[k].f = { at: Date.now(), by: who.name || who.email || '' }; }   /* n: did not come; f: the final list was saved (a test, nobody is told) */
   const gref = db.doc('weekBoards/group'), wref = db.doc('weekBoards/' + week); let out = '';
   await db.runTransaction(async (t) => {
     const gs = await t.get(gref), ws = await t.get(wref); const G = gs.exists ? gs.data() || {} : {}, W = ws.exists ? ws.data() || {} : {}; let gr = Number(G.rev) || 0, wr = Number(W.rev) || 0;
     if (Object.keys(group).length) { const pl = Object.assign({}, G.players || {}, group); Object.keys(pl).forEach((id) => { if (!pl[id]) delete pl[id]; }); gr++; t.set(gref, { players: pl, rev: gr, at: Date.now(), byName: who.name || who.email || '' }); }
-    if (Object.keys(p).length || Object.keys(y).length) { wr++; const ny = Object.assign({}, W.y || {}, y); Object.keys(ny).forEach((k) => { if (!ny[k]) delete ny[k]; }); t.set(wref, { week, p: Object.assign({}, W.p || {}, p), y: ny, rev: wr, at: Date.now(), by: who.email || '', byName: who.name || who.email || '' }); }
+    if (Object.keys(p).length || Object.keys(y).length) { wr++; Object.keys(y).forEach((k) => { const was = ((W.y || {})[k] || {}).f; if (y[k] && y[k].f && was) y[k].f = was; }); const ny = Object.assign({}, W.y || {}, y); Object.keys(ny).forEach((k) => { if (!ny[k]) delete ny[k]; }); t.set(wref, { week, p: Object.assign({}, W.p || {}, p), y: ny, rev: wr, at: Date.now(), by: who.email || '', byName: who.name || who.email || '' }); }
     out = `${gr}.${wr}`;
   });
   return { ok: true, rev: out };
