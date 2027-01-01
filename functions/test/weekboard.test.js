@@ -1,0 +1,33 @@
+'use strict';
+const test = require('node:test'); const assert = require('node:assert/strict');
+const { fakeDb } = require('./fake-db'); const WB = require('../lib/weekboard'); const CAL = require('../lib/calendar');
+const own = { owner: true, email: 'owner@x.com', name: 'Olive Owner', keys: [] };
+const kid = (name, programName, time, days, more) => Object.assign({ name, status: 'active', enroll: { programName, time, days } }, more || {});
+const ALL5 = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+function seed() { return { 'players/a': kid('Ana Rivers', 'Full Time', '7:45 AM - 9:45 AM', ALL5, { utr: 9.1 }), 'players/b': kid('Ana Rosen', 'Full Time', '9:30 AM - 11:30 AM', ALL5), 'players/c': kid('Cleo Umber', 'Afterschool', '4:00 PM - 7:00 PM', ['Tue']),
+  'players/d': kid('Dan Vale', '10 & Under Advanced', '4:30 PM - 6:30 PM', ['Mon'], { coach: 'Quinn' }), 'players/e': kid('Eve West', 'Full Time', '7:45 AM - 9:45 AM', ALL5, { startHeld: true }), 'players/s': kid('Sol Kick', 'Soccer', '5:00 PM - 6:30 PM', ['Tue']), 'familyDays/x': { player: 'a', date: '2027-01-12', kind: 'away' } }; }
+function at(t, day) { const real = CAL.todayET; CAL.todayET = () => day; require('../lib/coachcal')._reset(); t.after(() => { CAL.todayET = real; require('../lib/coachcal')._reset(); }); }
+
+test('week board: sign-ups fill the week by themselves, held and soccer players are left out', async (t) => {
+  at(t, '2027-01-12'); const r = await WB.get(fakeDb(seed()), own, {}); assert.equal(r.week, '2027-01-11');
+  assert.deepEqual(r.days[0].in, { '7:45': ['a'], '9:30': ['b'], '2:00': [], '4:00': ['d'] }); assert.deepEqual(r.days[1].in['4:00'], ['c']); assert.deepEqual(r.days[1].off, ['a']); assert.deepEqual(r.days[6].in['7:45'], []);
+  assert.deepEqual(r.roster.map((p) => p.id), ['a', 'b', 'c', 'd']); assert.deepEqual(r.roster.map((p) => p.short), ['Ana Ri', 'Ana Ro', 'Cleo U', 'Dan V']); assert.equal(r.roster[3].group, '10 & Under'); assert.equal(r.roster[2].group, 'Afterschool'); assert.equal(r.roster[0].utr, 9.1);
+});
+test('week board: only what changed is saved, two people do not undo each other, bad input is dropped', async (t) => {
+  at(t, '2027-01-12'); const db = fakeDb(seed()); const week = '2027-01-11';
+  await WB.save(db, own, { week, group: { b: { h: '9:30' }, 'g:Rosa': { h: '9:30', n: 'Rosa' }, zzz: { h: '9:30' } }, p: { b: { st: 'part', a: 2, d: [{ s: ['9:30', '2:00', '11:11'] }, { m: '?', s: ['9:30'] }] } } });
+  await WB.save(db, own, { week, y: { '0_9:30': { c: { 1: ['b', 'nobody', 'b'], 2: ['b', 'g:Rosa'], 99: ['a'] }, g: { 1: 0, 2: 7 }, s: [{ g: 'Full Time', k: ['Quinn', 'Stranger'] }], x: ['g:Rosa'] }, '9_9:30': {}, '0_5:00': {} } });
+  const r = await WB.get(db, own, { week }); assert.deepEqual(Object.keys(r.group).sort(), ['b', 'g:Rosa']); assert.equal(r.group['g:Rosa'].g, true);
+  assert.equal(r.p.b.st, 'part'); assert.deepEqual(r.p.b.d[0], { s: ['9:30', '2:00'], m: '' }); assert.deepEqual(r.p.b.d[1], { s: [], m: '?' }); assert.equal(r.p.b.d.length, 7);
+  assert.deepEqual(Object.keys(r.y), ['0_9:30']); assert.deepEqual(r.y['0_9:30'].c, { 1: ['b'], 2: ['g:Rosa'] }); assert.deepEqual(r.y['0_9:30'].g, { 1: 0 }); assert.deepEqual(r.y['0_9:30'].s[0].k, ['Quinn']);
+  assert.equal(r.rev, '1.2'); assert.equal((await WB.rev(db, own, { week })).rev, '1.2');
+  await WB.save(db, own, { week, y: { '0_9:30': null } }); assert.deepEqual((await WB.get(db, own, { week })).y, {}, 'undone: the session fills by itself again');
+  await WB.save(db, own, { week, group: { b: null } }); assert.deepEqual(Object.keys((await WB.get(db, own, { week })).group), ['g:Rosa']);
+  assert.ok(db._writes.every((w) => w.path.startsWith('weekBoards/')), 'nothing outside the week board is written');
+  const next = await WB.get(db, own, { week: '2027-01-18' }); assert.deepEqual(next.p, {}, 'a new week starts empty'); assert.equal(next.last.b.st, 'part');
+});
+test('week board: directors and owners only, a week starts on a Monday, old weeks are closed', async (t) => {
+  at(t, '2027-01-12'); const db = fakeDb(seed()); const coach = { email: 'c@x.com', name: 'Coach', keys: [] };
+  for (const f of [WB.get, WB.save, WB.rev]) await assert.rejects(() => f(db, coach, {}), /directors and owners/);
+  await assert.doesNotReject(() => WB.get(db, Object.assign({ director: true }, coach), {})); await assert.rejects(() => WB.get(db, own, { week: '2027-01-12' }), /Monday/); await assert.rejects(() => WB.save(db, own, { week: '2026-12-07' }), /this week/);
+});
