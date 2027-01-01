@@ -23,7 +23,8 @@ test('week board: only what changed is saved, two people do not undo each other,
   assert.equal(r.days[0].start['7:45'], '7:45 AM'); assert.equal(r.rev, '1.2'); assert.equal((await WB.rev(db, own, { week })).rev, '1.2');
   await WB.save(db, own, { week, y: { '0_9:30': { c: { 1: ['b'] }, n: ['b', 'nobody'], f: 1 } } }); const fin = (await WB.get(db, own, { week })).y['0_9:30']; assert.deepEqual(fin.n, ['b']); assert.equal(fin.f.by, 'Olive Owner');
   await WB.save(db, own, { week, y: { '0_9:30': null } }); assert.deepEqual((await WB.get(db, own, { week })).y, {}, 'undone: the session fills by itself again');
-  await WB.save(db, own, { week, group: { b: null } }); assert.deepEqual(Object.keys((await WB.get(db, own, { week })).group), ['g:Rosa']);
+  await WB.save(db, own, { week, group: { b: { h: '9:30', gr: 'Girls' } }, m: { names: [{ n: 'Girls', h: '9:30' }, { n: '', h: 'x' }] } }); const gs = await WB.get(db, own, { week }); assert.deepEqual(gs.names, [{ n: 'Girls', h: '9:30' }]); assert.equal(gs.group.b.gr, 'Girls');
+  await WB.save(db, own, { week, group: { b: null } }); assert.equal((await WB.get(db, own, { week })).names.length, 1); assert.deepEqual(Object.keys((await WB.get(db, own, { week })).group), ['g:Rosa']);
   assert.ok(db._writes.every((w) => w.path.startsWith('weekBoards/')), 'nothing outside the week board is written');
   const next = await WB.get(db, own, { week: '2027-01-18' }); assert.deepEqual(next.p, {}, 'a new week starts empty'); assert.equal(next.last.b.st, 'part');
 });
