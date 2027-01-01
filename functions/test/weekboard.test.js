@@ -21,10 +21,10 @@ test('week board: only what changed is saved, two people do not undo each other,
   assert.equal(r.p.b.st, 'part'); assert.deepEqual(r.p.b.d[0], { s: ['9:30', '2:00'], m: '' }); assert.deepEqual(r.p.b.d[1], { s: [], m: '?' }); assert.equal(r.p.b.d.length, 7);
   assert.deepEqual(Object.keys(r.y), ['0_9:30']); assert.deepEqual(r.y['0_9:30'].c, { 1: ['b'], 2: ['g:Rosa'] }); assert.deepEqual(r.y['0_9:30'].g, { 1: 0 }); assert.deepEqual(r.y['0_9:30'].s[0].k, ['Quinn']);
   assert.equal(r.days[0].start['7:45'], '7:45 AM'); assert.equal(r.rev, '1.2'); assert.equal((await WB.rev(db, own, { week })).rev, '1.2');
-  await WB.save(db, own, { week, y: { '0_9:30': { c: { 1: ['b'] }, n: ['b', 'nobody'], f: 1 } } }); const fin = (await WB.get(db, own, { week })).y['0_9:30']; assert.deepEqual(fin.n, ['b']); assert.equal(fin.f.by, 'Olive Owner');
+  await WB.save(db, own, { week, y: { '0_9:30': { c: { 1: ['b'] }, n: ['b', 'nobody'], w: ['a', 'b'], f: 1 } } }); const fin = (await WB.get(db, own, { week })).y['0_9:30']; assert.deepEqual(fin.n, ['b']); assert.deepEqual(fin.w, ['a'], 'who came without a court stays on the final list'); assert.equal(fin.f.by, 'Olive Owner');
   await WB.save(db, own, { week, y: { '0_9:30': null } }); assert.deepEqual((await WB.get(db, own, { week })).y, {}, 'undone: the session fills by itself again');
-  await WB.save(db, own, { week, group: { b: { gr: 'Girls' } }, m: { names: [{ n: 'Girls', h: '9:30', c: ['Quinn', 'Nobody'], a: true }, { n: '', h: 'x' }] } }); const gs = await WB.get(db, own, { week }); assert.deepEqual(gs.names, [{ n: 'Girls', h: '9:30', c: ['Quinn'], a: true }]); assert.equal(gs.group.b.gr, 'Girls');
-  await WB.save(db, own, { week, group: { b: null } }); assert.equal((await WB.get(db, own, { week })).names.length, 1); assert.deepEqual(Object.keys((await WB.get(db, own, { week })).group), ['g:Rosa']);
+  await WB.save(db, own, { week, group: { b: { gr: 'Girls' } }, m: { Girls: { h: '9:30', c: ['Quinn', 'Nobody'], a: true, i: 0 }, 'Under 14': null } }); const gs = await WB.get(db, own, { week }); assert.deepEqual(gs.names.find((x) => x.n === 'Girls'), { n: 'Girls', h: '9:30', c: ['Quinn'], a: true }); assert.equal(gs.names.length, 5); assert.ok(!gs.names.some((x) => x.n === 'Under 14')); assert.equal(gs.group.b.gr, 'Girls');
+  await WB.save(db, own, { week, group: { b: null } }); assert.equal((await WB.get(db, own, { week })).names.length, 5); assert.deepEqual(Object.keys((await WB.get(db, own, { week })).group), ['g:Rosa']);
   assert.ok(db._writes.every((w) => w.path.startsWith('weekBoards/')), 'nothing outside the week board is written');
   await WB.save(db, own, { week, p: { a: { st: 'done', d: [] } } }); await WB.save(db, own, { week, p: { a: null } }); assert.equal((await WB.get(db, own, { week })).p.a, undefined, 'back to the sign-ups');
   const next = await WB.get(db, own, { week: '2027-01-18' }); assert.deepEqual(next.p, {}, 'a new week starts empty'); assert.equal(next.last.b.st, 'part');
@@ -32,4 +32,10 @@ test('week board: only what changed is saved, two people do not undo each other,
 test('week board: for the coaches, a week starts on a Monday, old weeks are closed', async (t) => {
   at(t, '2027-01-12'); const db = fakeDb(seed()); const coach = { email: 'c@x.com', name: 'Coach', keys: [] };
   for (const f of [WB.get, WB.save, WB.rev]) { await assert.rejects(() => f(db, null, {}), /for the coaches/); await assert.doesNotReject(() => f(db, coach, {})); } await assert.rejects(() => WB.get(db, own, { week: '2027-01-12' }), /Monday/); await assert.rejects(() => WB.save(db, own, { week: '2026-12-07' }), /this week/);
+});
+test('week board: a save on an older copy is refused, a new group name reaches the other weeks', async (t) => {
+  at(t, '2027-01-12'); const db = fakeDb(seed()); const week = '2027-01-11'; const one = await WB.save(db, own, { week, rev: '0.0', group: { 'g:A/B': { gr: 'Under 14' } } }); assert.equal(one.rev, '1.0');
+  await assert.rejects(() => WB.save(db, own, { week, rev: '0.0', group: { b: { gr: 'Under 14' } } }), (e) => e.status === 409); assert.deepEqual(Object.keys((await WB.get(db, own, { week })).group), ['g:A/B']);
+  await WB.save(db, own, { week: '2027-01-18', y: { '0_4:00': { c: { 1: ['b'] }, g: { 1: 0 }, s: [{ g: 'Under 14', k: [] }], t: 'Bring new balls' } } });
+  await WB.save(db, own, { week, m: { 'Under 14': null, U14: { h: '4:00', c: [], a: true, i: 2 } }, rename: [{ from: 'Under 14', to: 'U14' }] }); const n = (await WB.get(db, own, { week: '2027-01-18' })); assert.equal(n.y['0_4:00'].s[0].g, 'U14'); assert.equal(n.y['0_4:00'].t, 'Bring new balls'); assert.equal(n.names[2].n, 'U14');
 });
