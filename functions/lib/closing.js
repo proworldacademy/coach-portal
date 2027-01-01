@@ -128,7 +128,7 @@ const BY_PLAYER_ID = ['goals', 'contactCheck', 'coachThreads', 'u10Checklist', '
 const BY_EMAIL = [['enrollMedia', 'email'], ['switchRoster', 'email'], ['customPlans', 'email'], ['familyRequests', 'email'], ['happiness', 'email'], ['eventSignups', 'email'], ['familyInvoiceLinks', 'email'], ['dayChanges', 'email'], ['pushSubs', 'email']];
 const BY_EMAIL_ID = ['familyPrefs', 'familyLogins', 'pushState', 'clients'];
 /* lists other people need (attendance, lessons, pay): the line stays, without the person */
-const NAMELESS = ['sheets', 'courtSheets', 'coachMarks', 'coachWalkins', 'familyPrivates', 'courtHolds', 'backend', 'familyNotices', 'callLog', 'coachInbox', 'payPeriods', 'payExtras', 'rosterAlerts', 'rainCalls', 'smsBatches', 'discounts'];
+const NAMELESS = ['sheets', 'courtSheets', 'weekBoards', 'coachMarks', 'coachWalkins', 'familyPrivates', 'courtHolds', 'backend', 'familyNotices', 'callLog', 'coachInbox', 'payPeriods', 'payExtras', 'rosterAlerts', 'rainCalls', 'smsBatches', 'discounts'];
 const WIPE = /^(email|phone|phone2|phones|number|note|notes|text|body|parent|guardian|dob|photo|contact|address)$/i, NAMES = /^(name|playerName|kid|child|guest|shortName)$/i, COACH = /^(coach|coach2|coach3|key|coachName|coaches|staff)$/i;
 const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const ten = (v) => { const d = String(v || '').replace(/\D/g, '').slice(-10); return d.length === 10 ? d : ''; };

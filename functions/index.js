@@ -84,6 +84,7 @@ const PAYPROFILE = require('./lib/payprofile');
 const PAYROLL2 = require('./lib/payroll2');
 const TIMESHEET = require('./lib/timesheet');
 const COURTSHEET = require('./lib/courtsheet');
+const WEEKBOARD = require('./lib/weekboard');
 const CLIENT = require('./lib/client');
 const ASSISTANT = require('./lib/assistant');
 const BRAIN = require('./lib/brain');
@@ -648,6 +649,10 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       if (route === 'POST /coach/sheet/copy') { const out = await COURTSHEET.copy(ctx.db, who, b); logger.info('court sheet copied', { by: who.email, from: out.from, kept: out.kept }); return send(res, 200, out); }
       if (route === 'POST /coach/sheet/post') { const out = await COURTSHEET.post(ctx.db, who, b); logger.info('court sheet posted', { by: who.email, coaches: out.coaches.length, placed: out.placed }); return send(res, 200, out); }
       if (route === 'POST /coach/sheet/utr') return send(res, 200, await COURTSHEET.utr(ctx.db, who, b));
+      // the week board on its own page, /week (test, Jan 1, 2027): directors and owners; writes only weekBoards/*
+      if (route === 'POST /coach/week') return send(res, 200, await WEEKBOARD.get(ctx.db, who, b));
+      if (route === 'POST /coach/week/rev') return send(res, 200, await WEEKBOARD.rev(ctx.db, who, b));
+      if (route === 'POST /coach/week/save') return send(res, 200, await WEEKBOARD.save(ctx.db, who, b));
       if (route === 'POST /coach/roster/mark') { const out = await ATTEND.mark(ctx.db, who, b); logger.info('roster mark', { by: who.email, player: out.player, mark: out.mark || 'cleared' }); return send(res, 200, out); }
       if (route === 'POST /coach/rain/sessions') { const r = await SCHED.rainSessions(ctx.db, S.clean(b.date, 12)); return send(res, 200, { date: r.date, sessions: r.sessions, outcomes: SCHED.RAIN_OUT }); }
       if (route === 'POST /coach/rain/call') { const out = await SCHED.rainCall(ctx.db, who, b, schedDeps(ctx.db)); logger.info('rain call', { by: who.email, key: S.clean(b.key, 80), outcome: out.outcome, credits: out.credits, told: out.told }); return send(res, 200, out); }
