@@ -12,7 +12,7 @@ test('Olivia on the week board: only moves and values the board knows come back'
 test('Olivia on the week board: signed-in coaches only, words around the answer do not matter, a bad answer is an error', async () => {
   O._reset(); await assert.rejects(O.ask(db(), {}, { text: 'x' }), { status: 403 }); await assert.rejects(O.ask(db(), own, { text: ' ' }), { status: 400 });
   const b = { text: 'can you put Jorja on 5', people: ['Georgia Blake, 10 & Under'], groups: [], coaches: [], board: 'x' };
-  assert.deepEqual(await O.ask(db(), own, b, { fetch: say('Sure: {"reply":"Georgia is on court 5 {ok}.","ops":[{"op":"place","who":[0],"court":"5"}]} bye') }), { reply: 'Georgia is on court 5 {ok}.', ops: [{ op: 'place', who: [0], court: '5' }] });
+  const a1 = await O.ask(db(), own, b, { fetch: say('Sure: {"reply":"Georgia is on court 5 {ok}.","ops":[{"op":"place","who":[0],"court":"5"}]} bye') }); delete a1.ms; assert.deepEqual(a1, { reply: 'Georgia is on court 5 {ok}.', ops: [{ op: 'place', who: [0], court: '5' }] });
   await assert.rejects(O.ask(db(), own, b, { fetch: say('no json') }), { status: 502 }); await assert.rejects(O.ask(db(), own, b, { fetch: say('', 529) }), { status: 502 });
   IDEAS.forget(); await assert.rejects(O.ask(fakeDb({}), own, b), { status: 409 }); IDEAS.forget();
 });
@@ -24,4 +24,8 @@ test('Olivia on the week board: groups, coaches, attendance, pages and other wee
   assert.deepEqual(c([{ op: 'newgroup', group: 'Camp', coaches: ['Nico', 'Zed'] }, { op: 'join', who: [1], group: 'Camp' }, { op: 'newgroup', group: 'under 14' }, { op: 'editgroup', group: 'Nobody' }]), [{ op: 'newgroup', group: 'Camp', coaches: ['Nico'], signups: false }, { op: 'join', who: [1], group: 'Camp' }]);
   assert.deepEqual(c([{ op: 'show', page: 'players', week: '2027-02-01', group: 'Under 14' }, { op: 'show', page: 'billing' }]), [{ op: 'show', page: 'players', week: '2027-02-01', group: 'Under 14' }, { op: 'show', page: 'courts' }]);
   assert.deepEqual(c([{ op: 'week', who: [0], how: 'last' }, { op: 'coach', who: [0], second: 'Eric' }, { op: 'coach', who: [0], coach: 'Zed' }, { op: 'rename', who: [0, 1], name: 'X' }, { op: 'came', who: [2], came: false, day: 1 }, { op: 'leave', who: [] }]), [{ op: 'week', who: [0], days: [], sessions: [], how: 'last' }, { op: 'coach', who: [0], second: 'Eric' }, { op: 'came', day: 1, who: [2], came: false }]);
+});
+test('Olivia on the week board: she thinks little, and only an owner can name another way', async () => {
+  O._reset(); const sent = []; const f = async (u, o) => { sent.push(JSON.parse(o.body)); return say('{"reply":"y","ops":[]}')(); }; await O.ask(db(), own, { text: 'x', way: 'a' }, { fetch: f }); await O.ask(db(), { email: 'p@x', owner: true }, { text: 'x', way: 'a' }, { fetch: f });
+  assert.notEqual(sent[0].output_config.effort, 'high'); assert.equal(sent[1].output_config.effort, 'high'); O._reset();
 });

@@ -7,7 +7,10 @@
 const S = require('./stripe');
 const IDEAS = require('./ideas');
 
-const MODEL = 'claude-sonnet-5-5';
+/* how she is asked. She was slow (Antonio, Jan 2, 2027: 6 to 7 seconds): without a word about it the model thinks at its deepest for every request.
+   An owner can name another way in a request to compare them; everybody else gets WAY */
+const WAYS = { a: { model: 'claude-sonnet-5-5', effort: 'high' }, b: { model: 'claude-sonnet-5-5', effort: 'low' }, c: { model: 'claude-haiku-5-5', effort: 'low' }, d: { model: 'claude-haiku-5-5', effort: 'medium' } };
+const WAY = 'b';
 const API = 'https://api.anthropic.com/v1/messages';
 const SESSIONS = ['7:45', '9:30', '2:00', '4:00'];
 const COURTS = ['S'].concat(Array.from({ length: 15 }, (_, i) => String(i + 1)));
@@ -19,7 +22,9 @@ const RULES = `You are Olivia, the assistant of the coaches of ProWorld Academy 
 
 THE BOARD. Days are 0 Monday to 5 Saturday of the week on screen. Sessions: "7:45", "9:30" (morning), "2:00", "4:00" (afternoon). Courts: "S" (the Stadium) and "1" to "15". Up to 6 players on a court. Without a day or session in the message, use the ones on screen. A coach usually talks to you, in a hurry and with mistakes of the microphone: "core two", "ICF" for "ITF", "boys it f". Read through them: "close ICF courts, I go court 2 to 4 with Ana, Mia, Zoe and with Leo and Max" means: courts 2, 3 and 4 belong to that ITF group with the coaches Leo and Max, and these players are on them.
 
-WHO IS MEANT. Every player has a number (#). Dictation spells names by ear, so match by sound and by what you know: "Jorja Blayk" is "Georgia Blake", "Kara" is "Cara", "Filip" is "Philip". A full name that sounds like one player IS that player: use the number. A first name alone: prefer a player already in that session, then in the group spoken about, then the only one with that name. If two or more fit equally, do not guess: make no move for that person, do the rest, and ask which one, with the full names. Words like "can you", "please", "hey Olivia", "put", "I would like", "yada yada" are never names. Somebody who is clearly a person and sounds like nobody on the list is {"new":"First Last"}; say in the reply that the name is not in the app.
+GROUPS AS COACHES WRITE THEM. "U14" or "14s" is Under 14, "Boys" or "Boys ITF" is Boys ITF Pro, "Girls" is Girls ITF Pro, "10U" is 10 & Under. More than one group plays in the same session, for instance when it rains. Coaches too are written short or by ear: "Tonio" is Toño.
+
+WHO IS MEANT. "SOUNDS LIKE" in the board gives what the page already matched: use it unless the sentence says otherwise. Every player has a number (#). Dictation spells names by ear, so match by sound and by what you know: "Jorja Blayk" is "Georgia Blake", "Kara" is "Cara", "Filip" is "Philip". A full name that sounds like one player IS that player: use the number. A first name alone: prefer a player already in that session, then in the group spoken about, then the only one with that name. If two or more fit equally, do not guess: make no move for that person, do the rest, and ask which one, with the full names. Words like "can you", "please", "hey Olivia", "put", "I would like", "yada yada" are never names. Somebody who is clearly a person and sounds like nobody on the list is {"new":"First Last"}; say in the reply that the name is not in the app.
 
 MOVES, as JSON objects. <who> is a list of player numbers and/or {"new":"First Last"}. "day" and "session" are optional everywhere they appear.
 {"op":"place","who":<who>,"court":"5","day":0,"session":"9:30"}  puts them there, also from another court. "court":"" means they come, without a court yet.
@@ -105,15 +110,15 @@ const seen = new Map();
 async function ask(db, who, b, opts) {
   if (!(who && who.email)) throw S.err(403, 'team', 'The week board is for the coaches.');
   const text = lines(b && b.text, 2000).trim(); if (!text) throw S.err(400, 'text', 'Write or say something first.');
-  const now = Date.now(); const mine = (seen.get(who.email) || []).filter((x) => now - x < 60000); if (mine.length >= A_MINUTE) throw S.err(429, 'many', 'One moment, please. That was a lot at once.'); mine.push(now); seen.set(who.email, mine);
+  const way = (who.owner && WAYS[b.way]) || WAYS[WAY]; const now = Date.now(); const mine = (seen.get(who.email) || []).filter((x) => now - x < 60000); if (mine.length >= A_MINUTE) throw S.err(429, 'many', 'One moment, please. That was a lot at once.'); mine.push(now); seen.set(who.email, mine);
   const key = String((await IDEAS.settings(db)).anthropicKey || ''); if (!/^sk-ant-/.test(key)) throw S.err(409, 'nokey', 'Olivia has no key yet. An owner adds it on the backend.');
   const people = (Array.isArray(b.people) ? b.people : []).slice(0, 600).map((p) => clip(p, 140)); const list = (x, n) => (Array.isArray(x) ? x : []).slice(0, n).map((s) => clip(s, 40)); const groups = list(b.groups, 20), coaches = list(b.coaches, 60);
   const past = (Array.isArray(b.history) ? b.history : []).slice(-8).map((h) => ({ role: h && h.me ? 'user' : 'assistant', content: clip(h && h.text, 900) })).filter((h) => h.content); while (past.length && past[0].role !== 'user') past.shift();
-  const msgs = []; past.concat([{ role: 'user', content: (b.note ? 'Written in the notes of the session on screen. Turn it into moves; what is only a reminder, keep:\n' : '') + text }]).forEach((m) => { const l = msgs[msgs.length - 1]; if (l && l.role === m.role) l.content += '\n' + m.content; else msgs.push({ role: m.role, content: m.content }); });
+  const msgs = []; past.concat([{ role: 'user', content: (b.note ? 'This is the whole note of the session on screen, as the coach wrote it, from top to bottom. What the coach wrote is right: never move it to another group. A line with a group or with coaches is the heading of the court lines under it, until the next heading. The lines without >> are on the board already, make no moves for them. Turn only the lines marked >> into moves, each read in its place. What is only a reminder, keep:\n' : '') + text }]).forEach((m) => { const l = msgs[msgs.length - 1]; if (l && l.role === m.role) l.content += '\n' + m.content; else msgs.push({ role: m.role, content: m.content }); });
   const system = [{ type: 'text', text: RULES + '\n\nGROUPS: ' + groups.join('; ') + '\nCOACHES: ' + coaches.join('; ') + '\n\nPLAYERS (number, name, program in the app, coach, UTR):\n' + people.map((p, i) => '#' + i + ' ' + p).join('\n'), cache_control: { type: 'ephemeral' } }, { type: 'text', text: 'THE BOARD NOW\n' + lines(b.board, 30000) }];
-  let r; try { r = await ((opts && opts.fetch) || fetch)(API, { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: MODEL, max_tokens: 4000, system, messages: msgs }) }); } catch (e) { throw S.err(502, 'claude', 'Olivia did not answer. Try again.'); }
+  let r; try { r = await ((opts && opts.fetch) || fetch)(API, { method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: way.model, max_tokens: 6000, output_config: { effort: way.effort }, system, messages: msgs }) }); } catch (e) { throw S.err(502, 'claude', 'Olivia did not answer. Try again.'); }
   const j = await r.json().catch(() => ({})); if (!r.ok) { console.error('weekolivia', r.status, clip(j && j.error && j.error.message, 200)); throw S.err(502, 'claude', 'Olivia did not answer. Try again.'); }
   const out = readJson((j.content || []).map((c) => c.text || '').join('')); if (!out) throw S.err(502, 'claude', 'Olivia did not answer clearly. Say it another way.');
-  const ops = clean(out.ops, people.length, groups, coaches); return { reply: clip(out.reply, 700) || (ops.length ? 'Done.' : 'I did not understand that. Say it another way.'), ops };
+  const ops = clean(out.ops, people.length, groups, coaches); return { reply: clip(out.reply, 700) || (ops.length ? 'Done.' : 'I did not understand that. Say it another way.'), ops, ms: Date.now() - now };
 }
 module.exports = { ask, clean, readJson, _reset: () => seen.clear() };
