@@ -7,7 +7,10 @@
    Where the talk with a player stands: to (not texted), wait (no answer yet), part (some days open, ask again on a day), done (the week is set).
      weekBoards/master       { players: { <id>: { gr: 'Girls ITF Pro', co: 'Lorenzo', g: true for a guest, n: a guest's name } },
                                names: [{ n: the group, h: the usual time, c: [coaches], a: days from the sign-ups }] }
-     weekBoards/m<Monday>    { p: { <id>: { st, a, d: [7 x { s: ['9:30', '2:00'], m: '' | '?' | 'x' }] } },     only the weeks set by hand
+                               of a player also: k: 'p' | 'f' | 'g' (player, free, guest), c2: second coach, n: the name as corrected on this board,
+                               aw: { f: first day away, t: last day away, '' = nobody knows yet }
+     weekBoards/g<Monday>    the groups as they were from that week until the next copy: a week that is over shows the groups of then
+     weekBoards/m<Monday>    { nm: { <id>: the name then }, p: { <id>: { st, a, d: [7 x { s: ['9:30', '2:00'], m: '' | '?' | 'x' }] } },     only the weeks set by hand
                                y: { '<day 0-6>_<session>': { c: { '8': [ids] }, g: { '8': 0 }, s: [{ g, k }], x: [ids], n: [ids], w: [ids], f: { at, by } } } }
    The first try of the board (weekBoards/group, weekBoards/<Monday>) is kept as it was and not read any more: everything was started again.
    For everybody who holds the Coach Portal. */
@@ -20,7 +23,8 @@ const PG = require('./program');
 
 const SESSIONS = ['7:45', '9:30', '2:00', '4:00'];
 const COURTS = ['S'].concat(Array.from({ length: 15 }, (_, i) => String(i + 1)));
-const STATES = ['to', 'wait', 'part', 'done', 'g'];
+const STATES = ['to', 'wait', 'no', 'part', 'done', 'g'];   // no = no answer, stuck (Lorenzo, Jan 1, 2027)
+const AHEAD = 53;   // weeks that can be planned from today
 const PER_COURT = 6;
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
 const may = (who) => { if (!(who && who.email)) throw S.err(403, 'team', 'The week board is for the coaches.'); };   // the route already asks for the Coach Portal
@@ -54,20 +58,28 @@ async function signedUp(db, monday) {
   }
   return days;
 }
+/* A week that is over keeps the groups it had: the newest copy that is not younger than the week, or the oldest there is. */
+async function groupsOf(db, week, master) {
+  if (week >= mondayOf(CAL.todayET())) return master; let old = []; try { old = (await db.collection('weekBoards').where('kind', '==', 'g').get()).docs.map((d) => d.data() || {}); } catch (e) { old = []; }
+  const l = old.concat([Object.assign({}, master, { week: master.wk || week })]).sort((a, b) => String(a.week).localeCompare(String(b.week))); return l.filter((x) => x.week <= week).pop() || l[0];
+}
 async function get(db, who, body) {
-  may(who); const week = weekOf(body); const roster = (await CC.roster(db)).filter((p) => p.name && !otherSport(p)); const short = shortNames(roster);
-  const [days, group, now, last, coaches] = [await signedUp(db, week), await read(db, 'master'), await read(db, 'm' + week), await read(db, 'm' + CAL.addDays(week, -7)), await coachNames(db)];
+  may(who); const week = weekOf(body); const over = week < mondayOf(CAL.todayET()); const master = await read(db, 'master'); const group = await groupsOf(db, week, master); const mine = group.players || {};
+  const [days, now, last, coaches] = [await signedUp(db, week), await read(db, 'm' + week), await read(db, 'm' + CAL.addDays(week, -7)), await coachNames(db)];
+  const roster = (await CC.roster(db)).filter((p) => p.name && !otherSport(p)).map((p) => ((mine[p.id] || {}).n ? Object.assign({}, p, { name: mine[p.id].n }) : p));
+  if (over) { const have = new Set(roster.map((p) => p.id)); Object.entries(Object.assign({}, group.nm || {}, now.nm || {})).forEach(([id, name]) => { if (!have.has(id) && name) roster.push({ id, name, left: true }); }); }   /* a player who left since then is still in the weeks he played */
+  const short = shortNames(roster);
   return { week, thisWeek: mondayOf(CAL.todayET()), today: CAL.todayET(), days, coaches,
-    roster: roster.map((p) => Object.assign({ id: p.id, name: p.name, short: short.get(p.id), group: groupOf(p) }, p.coach ? { coach: S.clean(p.coach, 40) } : {}, Number(p.utr) > 0 ? { utr: Number(p.utr) } : {}, COMP.labelOf(p) ? { free: COMP.labelOf(p).toLowerCase() } : {})).sort((a, b) => a.name.localeCompare(b.name)),
-    group: group.players || {}, names: Array.isArray(group.names) ? group.names : GROUPS, p: now.p || {}, y: now.y || {}, last: last.p || {}, rev: `${Number(group.rev) || 0}.${Number(now.rev) || 0}`, byName: now.byName || '' };
+    roster: roster.map((p) => Object.assign({ id: p.id, name: p.name, short: short.get(p.id), group: p.left ? 'Left' : groupOf(p) }, p.coach ? { coach: S.clean(p.coach, 40) } : {}, Number(p.utr) > 0 ? { utr: Number(p.utr) } : {}, !p.left && COMP.labelOf(p) ? { free: COMP.labelOf(p).toLowerCase() } : {})).sort((a, b) => a.name.localeCompare(b.name)),
+    group: group.players || {}, names: Array.isArray(group.names) ? group.names : GROUPS, p: now.p || {}, y: now.y || {}, last: last.p || {}, rev: `${Number(master.rev) || 0}.${Number(now.rev) || 0}`, byName: now.byName || '' };
 }
 async function rev(db, who, body) { may(who); const week = weekOf(body); const [g, w] = [await read(db, 'master'), await read(db, 'm' + week)]; return { rev: `${Number(g.rev) || 0}.${Number(w.rev) || 0}` }; }
 
 /* Save only what changed, so two directors can work on the same week: one entry per player, one per session of a day. */
 async function save(db, who, body) {
-  may(who); const week = weekOf(body); const now = mondayOf(CAL.todayET()); if (week < CAL.addDays(now, -7) || week > CAL.addDays(now, 28)) throw S.err(400, 'week', 'Only this week and the next ones can be changed.');
-  const known = new Set((await CC.roster(db)).map((p) => p.id)); const ok = (id) => known.has(id) || /^g:.{1,60}$/.test(id); const names = await coachNames(db); const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
-  const group = {}; for (const [id, v] of Object.entries(obj(body.group)).slice(0, 400)) { if (!ok(id)) continue; group[id] = v ? Object.assign({ gr: S.clean(v.gr, 30) }, v.co && names.includes(v.co) ? { co: v.co } : {}, id.startsWith('g:') ? { g: true, n: S.clean(v.n || id.slice(2), 60) } : {}) : null; }
+  may(who); const week = weekOf(body); const now = mondayOf(CAL.todayET()); if (week < CAL.addDays(now, -7) || week > CAL.addDays(now, 7 * AHEAD)) throw S.err(400, 'week', 'Only last week, this week and the next ones can be changed.');
+  const before = week < now ? (await read(db, 'm' + week)).nm || {} : {}; const known = new Map((await CC.roster(db)).map((p) => [p.id, p.name])); Object.entries(before).forEach(([id, n]) => { if (!known.has(id)) known.set(id, n); }); const ok = (id) => known.has(id) || /^g:.{1,60}$/.test(id); const names = await coachNames(db); const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+  const group = {}; for (const [id, v] of Object.entries(obj(body.group)).slice(0, 400)) { if (!ok(id)) continue; const aw = obj(v && v.aw); group[id] = v ? Object.assign({ gr: S.clean(v.gr, 30) }, v.co && names.includes(v.co) ? { co: v.co } : {}, v.c2 && v.c2 !== v.co && names.includes(v.c2) ? { c2: v.c2 } : {}, ['p', 'f', 'g'].includes(v.k) ? { k: v.k } : {}, isDate(aw.f) ? { aw: { f: aw.f, t: isDate(aw.t) && aw.t >= aw.f ? aw.t : '' } } : {}, id.startsWith('g:') ? { g: true, n: S.clean(v.n || id.slice(2), 60) } : S.clean(v.n || '', 60) ? { n: S.clean(v.n, 60) } : {}) : null; }
   const p = {}; for (const [id, v] of Object.entries(obj(body.p)).slice(0, 400)) { if (!v && /^.{1,90}$/.test(id)) { p[id] = null; continue; } if (!ok(id) || !v) continue; const d = Array.isArray(v.d) ? v.d : [];
     p[id] = { st: STATES.includes(v.st) ? v.st : 'to', a: Number.isInteger(v.a) && v.a >= 0 && v.a < 7 ? v.a : null, d: Array.from({ length: 7 }, (_, i) => { const x = obj(d[i]); const m = ['?', 'x'].includes(x.m) ? x.m : ''; return { s: m ? [] : SESSIONS.filter((s) => Array.isArray(x.s) && x.s.includes(s)), m }; }), by: who.name || who.email || '', at: Date.now() }; }
   const y = {}; for (const [k, v] of Object.entries(obj(body.y)).slice(0, 28)) { const m = /^([0-6])_(\d{1,2}:\d{2})$/.exec(k); if (!m || !SESSIONS.includes(m[2])) continue; if (!v) { y[k] = null; continue; }   /* back to filling by itself */ const seen = new Set(); const c = {}, g = {}; const segs = (Array.isArray(obj(v).s) ? v.s : []).slice(0, 20).map((s) => ({ g: S.clean(obj(s).g, 30), k: (Array.isArray(obj(s).k) ? s.k : []).filter((n) => names.includes(n)).slice(0, 8) }));
@@ -78,10 +90,10 @@ async function save(db, who, body) {
   const ren = (Array.isArray(body.rename) ? body.rename : []).slice(0, 5).map((r) => [S.clean(obj(r).from, 30), S.clean(obj(r).to, 30)]).filter((r) => r[0] && r[1]);
   const gref = db.doc('weekBoards/master'), wref = db.doc('weekBoards/m' + week); let out = '';
   await db.runTransaction(async (t) => {
-    const gs = await t.get(gref), ws = await t.get(wref); const near = []; if (ren.length) for (let k = -1; k <= 4; k++) { const id = 'm' + CAL.addDays(now, 7 * k); if (id !== 'm' + week) near.push(await t.get(db.doc('weekBoards/' + id))); }   /* a new name of a group reaches the other weeks too */ const G = gs.exists ? gs.data() || {} : {}, W = ws.exists ? ws.data() || {} : {}; let gr = Number(G.rev) || 0, wr = Number(W.rev) || 0;
+    const gs = await t.get(gref), ws = await t.get(wref); const near = []; if (ren.length) for (let k = -1; k <= AHEAD; k++) { const id = 'm' + CAL.addDays(now, 7 * k); if (id !== 'm' + week) near.push(await t.get(db.doc('weekBoards/' + id))); }   /* a new name of a group reaches the other weeks too */ const G = gs.exists ? gs.data() || {} : {}, W = ws.exists ? ws.data() || {} : {}; let gr = Number(G.rev) || 0, wr = Number(W.rev) || 0;
     if (body.rev && String(body.rev) !== `${gr}.${wr}`) throw S.err(409, 'changed', 'Somebody else changed the week.');   // the page reads it again, puts both changes together and saves
-    if (Object.keys(group).length || Object.keys(grp).length) { const pl = Object.assign({}, G.players || {}, group); Object.keys(pl).forEach((id) => { if (!pl[id]) delete pl[id]; }); gr++; const gl = new Map((Array.isArray(G.names) ? G.names : GROUPS).map((x, k) => [x.n, Object.assign({ i: k }, x)])); Object.entries(grp).forEach(([n, v]) => { if (v) gl.set(n, v); else gl.delete(n); }); const list = [...gl.values()].sort((a, b) => a.i - b.i).slice(0, 30).map((x) => ({ n: x.n, h: x.h, c: x.c || [], a: x.a === true })); t.set(gref, { players: pl, names: list, rev: gr, at: Date.now(), byName: who.name || who.email || '' }); }
-    if (Object.keys(p).length || Object.keys(y).length) { wr++; Object.keys(y).forEach((k) => { const was = ((W.y || {})[k] || {}).f; if (y[k] && y[k].f && was) y[k].f = was; }); const ny = Object.assign({}, W.y || {}, y); Object.keys(ny).forEach((k) => { if (!ny[k]) delete ny[k]; }); const np = Object.assign({}, W.p || {}, p); Object.keys(np).forEach((k) => { if (!np[k]) delete np[k]; }); t.set(wref, { week, p: np, y: ny, rev: wr, at: Date.now(), by: who.email || '', byName: who.name || who.email || '' }); }
+    if (Object.keys(group).length || Object.keys(grp).length) { const pl = Object.assign({}, G.players || {}, group); Object.keys(pl).forEach((id) => { if (!pl[id]) delete pl[id]; }); gr++; if (G.players && G.wk && G.wk < now) { const nm = {}; Object.keys(G.players).forEach((id) => { if (known.get(id)) nm[id] = known.get(id); }); t.set(db.doc('weekBoards/g' + G.wk), { kind: 'g', week: G.wk, players: G.players, names: G.names || GROUPS, nm, at: Date.now() }); } const gl = new Map((Array.isArray(G.names) ? G.names : GROUPS).map((x, k) => [x.n, Object.assign({ i: k }, x)])); Object.entries(grp).forEach(([n, v]) => { if (v) gl.set(n, v); else gl.delete(n); }); const list = [...gl.values()].sort((a, b) => a.i - b.i).slice(0, 30).map((x) => ({ n: x.n, h: x.h, c: x.c || [], a: x.a === true })); t.set(gref, { players: pl, names: list, wk: now, rev: gr, at: Date.now(), byName: who.name || who.email || '' }); }
+    if (Object.keys(p).length || Object.keys(y).length) { wr++; Object.keys(y).forEach((k) => { const was = ((W.y || {})[k] || {}).f; if (y[k] && y[k].f && was) y[k].f = was; }); const ny = Object.assign({}, W.y || {}, y); Object.keys(ny).forEach((k) => { if (!ny[k]) delete ny[k]; }); const np = Object.assign({}, W.p || {}, p); Object.keys(np).forEach((k) => { if (!np[k]) delete np[k]; }); const nm = {}; [...Object.keys(np), ...Object.values(ny).flatMap((v) => Object.values(v.c || {}).flat().concat(v.w || [], v.x || []))].forEach((id) => { const n = known.get(id) || (W.nm || {})[id]; if (n) nm[id] = n; }); t.set(wref, { week, p: np, y: ny, nm, rev: wr, at: Date.now(), by: who.email || '', byName: who.name || who.email || '' }); }
     near.forEach((d) => { if (!d.exists) return; const x = d.data() || {}; let hit = false; Object.values(x.y || {}).forEach((v) => (v.s || []).forEach((g) => { const r = ren.find((k) => k[0] === g.g); if (r) { g.g = r[1]; hit = true; } })); if (hit) { x.rev = (Number(x.rev) || 0) + 1; t.set(d.ref, x); } });
     out = `${gr}.${wr}`;
   });
