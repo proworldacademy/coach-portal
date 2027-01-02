@@ -19,3 +19,9 @@ test('Olivia on the week board: signed-in coaches only, words around the answer 
 test('Olivia on the week board: twenty questions a minute for one coach', async () => {
   O._reset(); const d = db(); for (let i = 0; i < 20; i++) await O.ask(d, own, { text: 'x' }, { fetch: say('{"reply":"y","ops":[]}') }); await assert.rejects(O.ask(d, own, { text: 'x' }, { fetch: say('{}') }), { status: 429 }); O._reset(); IDEAS.forget();
 });
+test('Olivia on the week board: groups, coaches, attendance, pages and other weeks', () => {
+  const c = (l) => O.clean(l, 3, ['Under 14'], ['Nico', 'Eric']);
+  assert.deepEqual(c([{ op: 'newgroup', group: 'Camp', coaches: ['Nico', 'Zed'] }, { op: 'join', who: [1], group: 'Camp' }, { op: 'newgroup', group: 'under 14' }, { op: 'editgroup', group: 'Nobody' }]), [{ op: 'newgroup', group: 'Camp', coaches: ['Nico'], signups: false }, { op: 'join', who: [1], group: 'Camp' }]);
+  assert.deepEqual(c([{ op: 'show', page: 'players', week: '2027-02-01', group: 'Under 14' }, { op: 'show', page: 'billing' }]), [{ op: 'show', page: 'players', week: '2027-02-01', group: 'Under 14' }, { op: 'show', page: 'courts' }]);
+  assert.deepEqual(c([{ op: 'week', who: [0], how: 'last' }, { op: 'coach', who: [0], second: 'Eric' }, { op: 'coach', who: [0], coach: 'Zed' }, { op: 'rename', who: [0, 1], name: 'X' }, { op: 'came', who: [2], came: false, day: 1 }, { op: 'leave', who: [] }]), [{ op: 'week', who: [0], days: [], sessions: [], how: 'last' }, { op: 'coach', who: [0], second: 'Eric' }, { op: 'came', day: 1, who: [2], came: false }]);
+});
