@@ -39,3 +39,13 @@ test('week board: a save on an older copy is refused, a new group name reaches t
   await WB.save(db, own, { week: '2027-01-18', y: { '0_4:00': { c: { 1: ['b'] }, g: { 1: 0 }, s: [{ g: 'Under 14', k: [] }], t: 'Bring new balls' } } });
   await WB.save(db, own, { week, m: { 'Under 14': null, U14: { h: '4:00', c: [], a: true, i: 2 } }, rename: [{ from: 'Under 14', to: 'U14' }] }); const n = (await WB.get(db, own, { week: '2027-01-18' })); assert.equal(n.y['0_4:00'].s[0].g, 'U14'); assert.equal(n.y['0_4:00'].t, 'Bring new balls'); assert.equal(n.names[2].n, 'U14');
 });
+
+test('week board: away, type, second coach and a corrected name are kept; a year ahead can be planned; a week that is over keeps its groups', async (t) => {
+  at(t, '2027-01-12'); const db = fakeDb(seed()); const G = { gr: 'Girls ITF Pro', k: 'f', n: 'Anna Rivers', aw: { f: '2027-01-11', t: '' } };
+  await WB.save(db, own, { week: '2027-01-11', group: { a: G, c: { gr: 'After School' } }, p: { a: { st: 'no', d: [{ s: ['9:30'] }] } } });
+  let r = await WB.get(db, own, { week: '2027-01-11' }); assert.deepEqual(r.group.a, G); assert.equal(r.p.a.st, 'no'); assert.equal(r.roster.find((p) => p.id === 'a').name, 'Anna Rivers'); assert.equal((await db.doc('players/a').get()).data().name, 'Ana Rivers');
+  await WB.save(db, own, { week: '2027-04-12', p: { c: { st: 'done', d: [{ s: ['4:00'] }] } } }); await assert.rejects(WB.save(db, own, { week: '2028-03-06', p: {} }), { status: 400 });
+  await WB.save(db, own, { week: '2027-01-11', group: { a: { gr: 'Girls ITF Pro', aw: { f: 'soon', t: 'x' }, k: 'zz', c2: 'Nobody' } } }); assert.deepEqual((await WB.get(db, own, {})).group.a, { gr: 'Girls ITF Pro' });
+  CAL.todayET = () => '2027-01-26'; await WB.save(db, own, { week: '2027-01-25', group: { a: null } });
+  assert.equal((await WB.get(db, own, { week: '2027-01-25' })).group.a, undefined); assert.equal((await WB.get(db, own, { week: '2027-01-11' })).group.a.gr, 'Girls ITF Pro'); assert.equal((await WB.get(db, own, { week: '2027-01-18' })).group.a.gr, 'Girls ITF Pro');
+});
