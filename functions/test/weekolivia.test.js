@@ -29,3 +29,8 @@ test('Olivia on the week board: she thinks little, and only an owner can name an
   O._reset(); const sent = []; const f = async (u, o) => { sent.push(JSON.parse(o.body)); return say('{"reply":"y","ops":[]}')(); }; await O.ask(db(), own, { text: 'x', way: 'a' }, { fetch: f }); await O.ask(db(), { email: 'p@x', owner: true }, { text: 'x', way: 'a' }, { fetch: f });
   assert.notEqual(sent[0].output_config.effort, 'high'); assert.equal(sent[1].output_config.effort, 'high'); O._reset();
 });
+test('Olivia on the week board: an empty answer, or one without a known move, is asked once more', async () => {
+  O._reset(); let n = 0; const f = (first) => async (u, o) => (n++ ? say('{"reply":"Done.","ops":[{"op":"place","who":[0],"court":"5"}]}') : say(first))(u, o); const b = { text: 'x', people: ['Ana A'] };
+  for (const bad of ['{"reply":"","ops":[]}', '{"reply":"Done.","ops":[{"op":"fly"}]}', 'hm']) { n = 0; const r = await O.ask(db(), own, b, { fetch: f(bad) }); assert.equal(n, 2); assert.equal(r.ops.length, 1); }
+  n = 0; const q = await O.ask(db(), own, b, { fetch: async (u, o) => { n++; return say('{"reply":"Nobody.","ops":[]}')(u, o); } }); assert.equal(n, 1); assert.equal(q.reply, 'Nobody.'); O._reset();
+});
