@@ -78,6 +78,21 @@ async function get(db, who, body) {
 }
 async function rev(db, who, body) { may(who); const week = weekOf(body); const [g, w] = [await read(db, 'master'), await read(db, 'm' + week)]; return { rev: `${Number(g.rev) || 0}.${Number(w.rev) || 0}` }; }
 
+/* WHO HAS THE SAME NOTE OPEN (Antonio, Jan 2, 2027). Each open notes page says it is there every 2 seconds; who was silent for 12 seconds is gone.
+   weekBoards/live { u: { <screen>: { n, e, k: '<Monday>|<day>_<session>', v: what is written and not finished, w: writing now, at } } }. Nothing here is the schedule. */
+const QUIET = 12000;
+async function live(db, who, body) {
+  may(who); const week = weekOf(body); const m = /^[0-6]_(\d{1,2}:\d{2})$/.exec(String(body.slot || '')); const id = String(body.id || ''); if (!m || !SESSIONS.includes(m[1]) || !/^[a-z0-9]{6,12}$/.test(id)) throw S.err(400, 'slot', 'Which note?');
+  const k = `${week}|${body.slot}`, now = Date.now(), ref = db.doc('weekBoards/live'); const mine = { n: S.clean(who.name || who.email, 40), e: String(who.email).toLowerCase(), k, v: String(body.v || '').slice(0, 3000), w: body.w === true, at: now };
+  let scr = {}; const u = await db.runTransaction(async (t) => {
+    const s = await t.get(ref); const doc = s.exists ? s.data() || {} : {}; const all = doc.u || {}; scr = Object.assign({}, doc.scr || {}); const was = all[id]; const out = {}; Object.entries(all).forEach(([i, x]) => { if (i !== id && now - x.at < QUIET) out[i] = x; });
+    if (body.off !== true) out[id] = mine; const same = was && body.off !== true && was.k === k && was.v === mine.v && was.w === mine.w && now - was.at < 5000;
+    const sc = S.clean(body.scr || '', 200); if (sc) { const kind = /iphone/i.test(String(body.dev || '')) ? 'iphone' : 'other'; scr[kind] = { s: sc, at: now }; }   /* the sizes a phone reports, to find the empty strip under the menu (Jan 2, 2027); no name in it */
+    if (!same || sc) t.set(ref, { u: out, scr }); return out;
+  });
+  const r = await rev(db, who, { week }); return { rev: r.rev, l: Object.entries(u).filter(([i, x]) => i !== id && x.k === k).map(([, x]) => Object.assign({ n: x.n.split(' ')[0], v: x.v, w: x.w }, x.e === mine.e ? { me: true } : {})).slice(0, 6), ...(who.owner && body.look ? { scr } : {}) };
+}
+
 /* Save only what changed, so two directors can work on the same week: one entry per player, one per session of a day. */
 async function save(db, who, body) {
   may(who); const week = weekOf(body); const now = mondayOf(CAL.todayET()); if (week < CAL.addDays(now, -7) || week > CAL.addDays(now, 7 * AHEAD)) throw S.err(400, 'week', 'Only last week, this week and the next ones can be changed.');
@@ -105,4 +120,4 @@ async function save(db, who, body) {
   });
   return { ok: true, rev: out };
 }
-module.exports = { get, save, rev, shortNames, slotOf, groupOf, mondayOf, SESSIONS };
+module.exports = { get, save, rev, live, shortNames, slotOf, groupOf, mondayOf, SESSIONS };

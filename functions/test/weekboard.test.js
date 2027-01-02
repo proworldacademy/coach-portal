@@ -56,3 +56,13 @@ test('week board: blocked courts and pointers about a player are kept one by one
   let r = await WB.get(db, own, { week }); assert.deepEqual(Object.keys(r.b).sort(), ['0_9:30|3', '0_9:30|S']); assert.equal(r.b['0_9:30|S'].n, 'John Smith'); assert.equal(r.b['0_9:30|3'].r, 'hold'); assert.deepEqual(r.t, { a: 'Needs clay' }); assert.equal(r.group.b.nt, 'Needs matches');
   await WB.save(db, own, { week, b: { '0_9:30|3': null }, t: { a: null } }); r = await WB.get(db, own, { week }); assert.deepEqual(Object.keys(r.b), ['0_9:30|S']); assert.deepEqual(r.t, {});
 });
+
+test('week board: who has the same note open, and what they have not finished', async (t) => {
+  at(t, '2027-01-12'); const db = fakeDb(seed()); const week = '2027-01-11', two = { email: 'two@x.com', name: 'Tess Two' }; const say = (w, id, o) => WB.live(db, w, Object.assign({ week, slot: '0_9:30', id }, o));
+  let r = await say(own, 'aaaaaa', { v: '1. Ana', w: true }); assert.deepEqual(r.l, []); assert.equal(r.rev, '0.0');
+  r = await say(two, 'bbbbbb', {}); assert.deepEqual(r.l, [{ n: 'Olive', v: '1. Ana', w: true }]); r = await say(own, 'cccccc', {}); assert.equal(r.l.find((x) => x.n === 'Olive').me, true); assert.equal(r.l.length, 2);
+  r = await say(two, 'bbbbbb', { slot: '0_2:00' }); assert.deepEqual(r.l, []); await say(own, 'cccccc', { off: true }); r = await say(own, 'aaaaaa', {}); assert.deepEqual(r.l, []);
+  await say(two, 'bbbbbb', {}); const real = Date.now; Date.now = () => real() + 13000; try { assert.deepEqual((await say(own, 'aaaaaa', {})).l, []); } finally { Date.now = real; }
+  assert.equal((await say(own, 'aaaaaa', { scr: 'dvh 800', dev: 'iPhone', look: true })).scr.iphone.s, 'dvh 800'); assert.equal((await say({ email: 'two@x.com', name: 'T' }, 'dddddd', { look: true })).scr, undefined);
+  await assert.rejects(say(own, 'x', {})); await assert.rejects(say({}, 'aaaaaa', {})); await assert.rejects(say(own, 'aaaaaa', { slot: '9_1:00' }));
+});
