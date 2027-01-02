@@ -85,6 +85,7 @@ const PAYROLL2 = require('./lib/payroll2');
 const TIMESHEET = require('./lib/timesheet');
 const COURTSHEET = require('./lib/courtsheet');
 const WEEKBOARD = require('./lib/weekboard');
+const WEEKOLIVIA = require('./lib/weekolivia');
 const CLIENT = require('./lib/client');
 const ASSISTANT = require('./lib/assistant');
 const BRAIN = require('./lib/brain');
@@ -652,6 +653,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       // the week board on its own page, /week (test, Jan 1, 2027): for the coaches; writes only weekBoards/*
       if (route === 'POST /coach/week') return send(res, 200, await WEEKBOARD.get(ctx.db, who, b));
       if (route === 'POST /coach/week/rev') return send(res, 200, await WEEKBOARD.rev(ctx.db, who, b));
+      if (route === 'POST /coach/week/ask') return send(res, 200, await WEEKOLIVIA.ask(ctx.db, who, b));
       if (route === 'POST /coach/week/save') return send(res, 200, await WEEKBOARD.save(ctx.db, who, b));
       if (route === 'POST /coach/roster/mark') { const out = await ATTEND.mark(ctx.db, who, b); logger.info('roster mark', { by: who.email, player: out.player, mark: out.mark || 'cleared' }); return send(res, 200, out); }
       if (route === 'POST /coach/rain/sessions') { const r = await SCHED.rainSessions(ctx.db, S.clean(b.date, 12)); return send(res, 200, { date: r.date, sessions: r.sessions, outcomes: SCHED.RAIN_OUT }); }

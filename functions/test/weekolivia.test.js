@@ -1,0 +1,21 @@
+'use strict';
+const test = require('node:test'); const assert = require('node:assert/strict'); const { fakeDb } = require('./fake-db'); const O = require('../lib/weekolivia'); const IDEAS = require('../lib/ideas');
+const own = { email: 'o@x', name: 'Olive' }; const db = () => { IDEAS.forget(); return fakeDb({ 'settings/ai': { anthropicKey: 'sk-ant-x' } }); };
+const say = (text, status) => async () => ({ ok: !status, status: status || 200, json: async () => (status ? { error: { message: 'no' } } : { content: [{ type: 'text', text }] }) });
+
+test('Olivia on the week board: only moves and values the board knows come back', () => {
+  const c = (l) => O.clean(l, 3, ['Under 14'], ['Nico']);
+  assert.deepEqual(c([{ op: 'place', who: [0, 2, 7, { new: ' Sofia  Nova ' }], court: 5 }]), [{ op: 'place', who: [0, 2, { new: 'Sofia Nova' }], court: '5' }]);
+  assert.deepEqual(c([{ op: 'place', who: [0], court: '99' }, { op: 'place', who: [9], court: '1' }, { op: 'place', who: [0], court: '1', day: 9 }, { op: 'place', who: [0], court: '1', session: '3:00' }, { op: 'drop' }, null, 'x', { op: 'group', courts: ['1'], group: 'Nobody' }, { op: 'week', who: [0], days: [], sessions: ['9:30'] }, { op: 'away', who: [0], until: 'soon' }]), []);
+  assert.deepEqual(c([{ op: 'group', courts: ['s', '1', '77'], group: 'Under 14', coaches: ['Nico', 'Zed'] }]), [{ op: 'group', courts: ['S', '1'], group: 'Under 14', coaches: ['Nico'] }]);
+});
+test('Olivia on the week board: signed-in coaches only, words around the answer do not matter, a bad answer is an error', async () => {
+  O._reset(); await assert.rejects(O.ask(db(), {}, { text: 'x' }), { status: 403 }); await assert.rejects(O.ask(db(), own, { text: ' ' }), { status: 400 });
+  const b = { text: 'can you put Jorja on 5', people: ['Georgia Blake, 10 & Under'], groups: [], coaches: [], board: 'x' };
+  assert.deepEqual(await O.ask(db(), own, b, { fetch: say('Sure: {"reply":"Georgia is on court 5 {ok}.","ops":[{"op":"place","who":[0],"court":"5"}]} bye') }), { reply: 'Georgia is on court 5 {ok}.', ops: [{ op: 'place', who: [0], court: '5' }] });
+  await assert.rejects(O.ask(db(), own, b, { fetch: say('no json') }), { status: 502 }); await assert.rejects(O.ask(db(), own, b, { fetch: say('', 529) }), { status: 502 });
+  IDEAS.forget(); await assert.rejects(O.ask(fakeDb({}), own, b), { status: 409 }); IDEAS.forget();
+});
+test('Olivia on the week board: twenty questions a minute for one coach', async () => {
+  O._reset(); const d = db(); for (let i = 0; i < 20; i++) await O.ask(d, own, { text: 'x' }, { fetch: say('{"reply":"y","ops":[]}') }); await assert.rejects(O.ask(d, own, { text: 'x' }, { fetch: say('{}') }), { status: 429 }); O._reset(); IDEAS.forget();
+});
