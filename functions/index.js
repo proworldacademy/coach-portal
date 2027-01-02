@@ -653,6 +653,7 @@ exports.api = onRequest({ region: REGION, secrets: [STRIPE_SECRET_KEY], minInsta
       // the week board on its own page, /week (test, Jan 1, 2027): for the coaches; writes only weekBoards/*
       if (route === 'POST /coach/week') return send(res, 200, await WEEKBOARD.get(ctx.db, who, b));
       if (route === 'POST /coach/week/rev') return send(res, 200, await WEEKBOARD.rev(ctx.db, who, b));
+      if (route === 'POST /coach/week/live') return send(res, 200, await WEEKBOARD.live(ctx.db, who, b));
       if (route === 'POST /coach/week/ask') return send(res, 200, await WEEKOLIVIA.ask(ctx.db, who, b));
       if (route === 'POST /coach/week/save') return send(res, 200, await WEEKBOARD.save(ctx.db, who, b));
       if (route === 'POST /coach/roster/mark') { const out = await ATTEND.mark(ctx.db, who, b); logger.info('roster mark', { by: who.email, player: out.player, mark: out.mark || 'cleared' }); return send(res, 200, out); }
