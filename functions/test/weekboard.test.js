@@ -49,3 +49,10 @@ test('week board: away, type, second coach and a corrected name are kept; a year
   CAL.todayET = () => '2027-01-26'; await WB.save(db, own, { week: '2027-01-25', group: { a: null } });
   assert.equal((await WB.get(db, own, { week: '2027-01-25' })).group.a, undefined); assert.equal((await WB.get(db, own, { week: '2027-01-11' })).group.a.gr, 'Girls ITF Pro'); assert.equal((await WB.get(db, own, { week: '2027-01-18' })).group.a.gr, 'Girls ITF Pro');
 });
+
+test('week board: blocked courts and pointers about a player are kept one by one, bad ones are dropped', async (t) => {
+  at(t, '2027-01-12'); const db = fakeDb(seed()); const week = '2027-01-11';
+  await WB.save(db, own, { week, b: { '0_9:30|S': { r: 'rent', n: 'John Smith' }, '0_9:30|3': { r: 'zz', n: '' }, '0_9:30|99': { r: 'fix' }, '9_9:30|1': { r: 'fix' } }, t: { a: 'Needs clay', nobody: 'x' }, group: { b: { gr: 'Girls ITF Pro', nt: 'Needs matches' } } });
+  let r = await WB.get(db, own, { week }); assert.deepEqual(Object.keys(r.b).sort(), ['0_9:30|3', '0_9:30|S']); assert.equal(r.b['0_9:30|S'].n, 'John Smith'); assert.equal(r.b['0_9:30|3'].r, 'hold'); assert.deepEqual(r.t, { a: 'Needs clay' }); assert.equal(r.group.b.nt, 'Needs matches');
+  await WB.save(db, own, { week, b: { '0_9:30|3': null }, t: { a: null } }); r = await WB.get(db, own, { week }); assert.deepEqual(Object.keys(r.b), ['0_9:30|S']); assert.deepEqual(r.t, {});
+});
